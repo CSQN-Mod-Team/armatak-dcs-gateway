@@ -65,6 +65,10 @@ OMM does not check the gateway’s release signature. It only checks that the do
 
 On your first flight, a small “DCS Data Gateway is ready” message also shows at the top of the screen for 15 seconds. It shows only once.
 
+&#91;image: A small message at the top of the cockpit view: DCS Data Gateway is ready, press Ctrl+Shift+D to open it\]
+
+The message on your first flight.
+
 The mod has been tested on DCS 2.9.30 to 2.9.34. After a DCS update, check the log before you rely on it.
 
 ### Update or remove it
@@ -260,9 +264,9 @@ The jet’s SPI shows on your TAK device and the Arma map as the callsign follow
 5. Fill in the other lines and press **SEND**. A 9-line’s distance (line 3) is in km for an Apache and in nautical miles for the jets. The label shows which, and a distance already typed is converted when you choose another recipient.
 6. Watch the board at the bottom. It shows SENT, DELIVERED, then WILCO or CANTCO from an A-10C II, or REJECTED with a reason.
 
-&#91;image: The composer window with a filled-in 9-line and a board listing three delivered messages\]
+&#91;image: The DCS DATA GATEWAY window on the DATALINK tab, with a 9-line for an Apache, its distance in km, and a board showing it as delivered\]
 
-The composer with a 9-line filled in. The board shows three messages delivered.
+A 9-line to an Apache, with the distance in km. The board shows it was delivered.
 
 | Type | A-10C II | AH-64D | F/A-18C, F-16C |
 | --- | --- | --- | --- |
@@ -277,6 +281,10 @@ The composer uses hidden DCS chat, so it needs no ports or addresses. Picking F1
 The same window has a **MANUAL** tab with this manual as text. **OPEN PDF WITH PICTURES** opens the full version outside DCS.
 
 The **HELP** tab reports a bug or updates a zip install; see Report a bug under Troubleshooting, and Update from the HELP tab under Install.
+
+&#91;image: The HELP tab with the REPORT A BUG and UPDATES buttons and the installed version, 0.9.0\]
+
+The HELP tab on an Open Mod Manager install. It sends you to OMM for new versions.
 
 ### If your 9-line gets no answer
 
@@ -426,7 +434,7 @@ With the hub or a token, the TGP VIDEO tab shows GETTING LEASE while it waits, t
 
 &#91;image: The TGP VIDEO tab before streaming, with START STREAM and OFF, and while streaming, with STOP STREAM and a running time\]
 
-The TGP VIDEO tab before and after pressing START STREAM. The stream address has been replaced with a placeholder.
+The TGP VIDEO tab before and after pressing START STREAM. This stream goes to a test address on the same PC.
 
 The shortcut changes DCS’s display settings for that session and puts them back when DCS closes. After a crash, start the shortcut again, or open PowerShell and run the line below. Either one puts them back.
 
@@ -722,6 +730,10 @@ Start with the pilot’s log, `Saved Games\DCS\Logs\ArmaTAK-SADL.log`. It record
 3. Press **Open on GitHub**. The report is saved as a zip, and a filled-in page opens in your browser.
 4. Drag the zip into the page and press Submit. You need a GitHub account.
 
+&#91;image: The DCS Data Gateway help window on the Report a bug page, with boxes for the title and what happened, and buttons Open on GitHub, Save the zip only and Copy the report text\]
+
+The Report a bug page of the help window.
+
 Nothing is sent until you submit it, and reports on GitHub are public. The gateway takes out passwords, tokens, stream paths, server names, public internet addresses, and your Windows user and PC names. In-game names and positions stay in, so check the zip first if that matters.
 
 Without GitHub, press **Save the zip only** or **Copy the report text**, and send that to the people who gave you the gateway. Reports are kept in `Saved Games\DCS\ArmaTAK-Gateway\bugreports`.
@@ -730,15 +742,13 @@ Without GitHub, press **Save the zip only** or **Copy the report text**, and sen
 
 The basic 9-line has worked in all four jets. The A-10C II, AH-64D and F/A-18C were confirmed by a pilot, and the F-16C in an automated run. Those tests used versions before 0.8.0.
 
-No pilot has flown 0.9.0 yet. An earlier build of 0.8.1 passed automated runs in DCS 2.9.34 on 24 December 2026, in the A-10C II, F/A-18C, F-16C and AH-64D, with pod video from the A-10C II.
+No pilot has flown 0.9.0 yet. It passed an automated run in DCS 2.9.34 on 26 December 2026, in the A-10C II, F/A-18C, F-16C and AH-64D, with pod video from the A-10C II.
 
 Not tested yet, as of 26 December 2026:
 
 - Versions 0.8.0, 0.8.1 and 0.9.0 with a pilot flying, or together with Arma.
-- The HELP tab inside DCS, an update from it with a real release, and sending a real bug report.
-- The distance box in the composer, which switches between km and nautical miles.
+- An update from the HELP tab with a real release, and sending a real bug report.
 - The desktop shortcut that `Start-DCS-TGP.cmd` makes, after an OMM install.
-- The “DCS Data Gateway is ready” message on the first flight.
 - Installing the display driver and ffmpeg by pressing Yes when `Start-DCS-TGP.cmd` offers them.
 - Pod video with the open-source display driver and a pilot flying. It passed automated tests on one PC.
 - Answers to a JTAC behind a real home router. They worked through a simulated one.
