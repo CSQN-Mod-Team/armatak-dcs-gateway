@@ -144,7 +144,7 @@ the same way.
 | Install | Parsec's installer | `install.ps1 -InstallOpenDriver`, or the project's own Control app |
 | Controlled by | device IOCTLs | named pipe `\\.\pipe\MTTVirtualDisplayPipe` and `C:\VirtualDisplayDriver\vdd_settings.xml` |
 | The display | added for the run, dropped when the pings stop | always there while the device is enabled |
-| Tested here | yes (driver 0x2d) | **not yet on a PC** |
+| Tested here | yes (driver 0x2d) | yes (26.12.2), on one PC |
 
 Which one is used: `"driver"` in `launcher-settings.json`, or
 `armatak_vdd.exe --driver`: `"auto"` (default: Parsec if its adapter is
