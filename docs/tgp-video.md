@@ -19,6 +19,14 @@ Once: run `install.ps1`. Besides the mod it
   `-InstallDriver` / `-InstallOpenDriver` install one without asking,
   `-NoDriver` skips the check.
 
+Installed with Open Mod Manager (OMM), which only copies files? Run
+`Saved Games\DCS\Mods\tech\ArmaTAK-SADL\Start-DCS-TGP.cmd` once: it starts DCS
+and puts the shortcut on the desktop if there is none. It does that only once,
+so a shortcut you delete stays deleted. To get it back, delete
+`Saved Games\DCS\Config\ArmaTAK-TGP-shortcut.txt` and run the `.cmd` again.
+OMM can't remove the shortcut with the mod: delete it by hand (left there, it
+does nothing until the mod is back).
+
 Every time:
 
 1. Start DCS with the **DCS - TGP stream** shortcut.

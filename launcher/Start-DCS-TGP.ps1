@@ -22,6 +22,11 @@ this on the desktop.
   ... -Gpu high|low  for this run, Windows' graphics preference for DCS.exe
                     (high = the discrete GPU); also "gpu" in launcher-settings.json
   ... -Restore      only put back settings a crashed run left behind
+  ... -MakeShortcut only (re)make the desktop shortcut (install.ps1 does)
+
+The first run also puts the "DCS - TGP stream" shortcut on the desktop if there
+is none (Open Mod Manager only copies files). It does that once, and notes it in
+Config\ArmaTAK-TGP-shortcut.txt: a shortcut the pilot deletes stays deleted.
 Log: %TEMP%\armatak_tgp_launcher.log
 #>
 param(
@@ -31,6 +36,7 @@ param(
     [string]$SavedGames = '',
     [ValidateSet('', 'high', 'low')][string]$Gpu = '',
     [switch]$Restore,
+    [switch]$MakeShortcut,
     [switch]$NoWait          # tests: set up, start nothing, restore at once
 )
 $ErrorActionPreference = 'Stop'
@@ -76,6 +82,29 @@ function Find-Dcs {
     }
     foreach ($x in $c) { if ($x -and (Test-Path $x)) { return (Resolve-Path $x).Path } }
     return $null
+}
+
+# ---------------------------------------------------------------- desktop shortcut
+function Save-TgpShortcut([string]$link, [string]$folder, [string]$dcs) {
+    $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+    $lnk.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $lnk.Arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + (Join-Path $folder 'Start-DCS-TGP.ps1') + '"'
+    $lnk.WorkingDirectory = $folder
+    $lnk.Description = 'DCS with a hidden screen for the ArmaTAK TGP video stream'
+    if ($dcs) { $lnk.IconLocation = "$dcs,0" }
+    $lnk.Save()
+}
+# Once per DCS folder: $note says it has been done. A shortcut that is already
+# there is left as it is. A failure leaves no note, so the next run tries again.
+function Add-FirstRunShortcut([string]$desktop, [string]$note, [string]$folder, [string]$dcs) {
+    if (-not $desktop -or (Test-Path -LiteralPath $note)) { return }
+    $link = Join-Path $desktop 'DCS - TGP stream.lnk'
+    if (-not (Test-Path -LiteralPath $link)) {
+        Save-TgpShortcut $link $folder $dcs
+        Log "desktop shortcut made: $link"
+    }
+    New-Item -ItemType Directory -Force (Split-Path $note) | Out-Null
+    Set-Content -LiteralPath $note -Value 'The "DCS - TGP stream" desktop shortcut has been set up. Delete this file to have the next start make it again.'
 }
 
 # ---------------------------------------------------------------- options.lua
@@ -300,6 +329,17 @@ function New-TgpMonitorSetup([string]$baseName, [string]$baseText, [int]$dx, [in
     ) -join $nl) + $nl
 }
 
+$shortcutNote = Join-Path $SavedGames 'Config\ArmaTAK-TGP-shortcut.txt'
+if ($MakeShortcut) {   # asked for: written whether or not there is one
+    $desktop = [Environment]::GetFolderPath('Desktop')
+    if (-not $desktop) { return }   # a server's service account may have none
+    $link = Join-Path $desktop 'DCS - TGP stream.lnk'
+    Save-TgpShortcut $link $here (Find-Dcs)
+    Add-FirstRunShortcut $desktop $shortcutNote $here ''
+    Write-Host "Desktop shortcut: $link"
+    return
+}
+
 # ---------------------------------------------------------------- screens
 Add-Type -TypeDefinition @'
 using System;
@@ -366,6 +406,11 @@ function Get-Screens {
 Log "---- start (saved games $SavedGames)"
 try { Restore-Settings } catch { Log "restore failed: $_" }
 if ($Restore) { return }
+if (-not $NoWait) {
+    # Never in the way of starting DCS.
+    try { Add-FirstRunShortcut ([Environment]::GetFolderPath('Desktop')) $shortcutNote $here (Find-Dcs) }
+    catch { Log "desktop shortcut not made: $_" }
+}
 
 if (Get-Process -Name DCS -ErrorAction SilentlyContinue) {
     Say 'DCS is already running. Quit it first, then use this shortcut to start it with the TGP stream screen.' 'Warning' | Out-Null

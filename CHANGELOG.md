@@ -8,6 +8,11 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
+- TGP video: the first run of `Start-DCS-TGP.cmd` puts the "DCS - TGP stream"
+  shortcut on the desktop, for installs through Open Mod Manager, which only
+  copies files. Delete it and it stays deleted. Removing the mod through Open
+  Mod Manager leaves the shortcut behind: delete it by hand. Not yet tried on a
+  PC.
 - The gateway is now under the GNU General Public License, version 3
   (`LICENSE`).
 - Helicopter 9-lines: line 3 is read as kilometres from a battle position

@@ -117,6 +117,8 @@ $hubHook = Join-Path $SavedGames 'Scripts\Hooks\armatak_hub_server_hook.lua'
 # A server's service account may have no Desktop
 $desktop = [Environment]::GetFolderPath('Desktop')
 $shortcut = if ($desktop) { Join-Path $desktop 'DCS - TGP stream.lnk' }
+# The launcher's note that it has set up the shortcut (Start-DCS-TGP.ps1).
+$shortcutNote = Join-Path $SavedGames 'Config\ArmaTAK-TGP-shortcut.txt'
 if ($Uninstall) {
     $launcher = Join-Path $mod 'Start-DCS-TGP.ps1'
     if (Test-Path $launcher) { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $launcher -Restore }
@@ -125,7 +127,7 @@ if ($Uninstall) {
         $starts = try { (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).Arguments } catch { '' }
         if ("$starts".IndexOf("""$launcher""", [StringComparison]::OrdinalIgnoreCase) -lt 0) { $shortcut = $null }
     }
-    foreach ($f in $hook, $composerHook, $hubHook, $shortcut) { if ($f -and (Test-Path $f)) { Remove-Item $f } }
+    foreach ($f in $hook, $composerHook, $hubHook, $shortcut, $shortcutNote) { if ($f -and (Test-Path $f)) { Remove-Item $f } }
     if (Test-Path $mod) { Remove-Item $mod -Recurse }
     Write-Host "Removed ArmaTAK SADL gateway from $SavedGames"
     return
@@ -214,16 +216,13 @@ if ($dcsFound) {
 } else {
     Write-Host 'TGP stream launcher: DCS.exe not found; run install.ps1 -DcsExe "<path to DCS.exe>"'
 }
-if ($shortcut -and -not $NoShortcut) {
-    $ws = New-Object -ComObject WScript.Shell
-    $lnk = $ws.CreateShortcut($shortcut)
-    $lnk.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    $lnk.Arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + (Join-Path $mod 'Start-DCS-TGP.ps1') + '"'
-    $lnk.WorkingDirectory = $mod
-    $lnk.Description = 'DCS with a hidden screen for the ArmaTAK TGP video stream'
-    if ($dcsFound) { $lnk.IconLocation = "$dcsFound,0" }
-    $lnk.Save()
-    Write-Host "Desktop shortcut: $shortcut"
+# The launcher makes the shortcut, so that a mod manager install gets the same one.
+if ($NoShortcut) {   # and the launcher is not to add it later
+    Set-Content -Path $shortcutNote -Value 'No "DCS - TGP stream" desktop shortcut (install.ps1 -NoShortcut). Delete this file to have the next start make it.'
+} elseif ($shortcut) {
+    $launcherArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $mod 'Start-DCS-TGP.ps1'), '-MakeShortcut')
+    if ($dcsFound) { $launcherArgs += '-DcsExe', $dcsFound }
+    & powershell.exe @launcherArgs
 }
 # The hidden screen: the Parsec Virtual Display Adapter, or the open-source Virtual Display Driver
 $pnp = @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue)
