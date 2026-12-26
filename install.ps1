@@ -117,6 +117,8 @@ $hubHook = Join-Path $SavedGames 'Scripts\Hooks\armatak_hub_server_hook.lua'
 # A server's service account may have no Desktop
 $desktop = [Environment]::GetFolderPath('Desktop')
 $shortcut = if ($desktop) { Join-Path $desktop 'DCS - TGP stream.lnk' }
+# The launcher's note that it has set up the shortcut (Start-DCS-TGP.ps1).
+$shortcutNote = Join-Path $SavedGames 'Config\ArmaTAK-TGP-shortcut.txt'
 $programs = [Environment]::GetFolderPath('Programs')
 $helpShortcut = if ($programs) { Join-Path $programs 'ArmaTAK gateway help.lnk' }
 if ($Uninstall) {
@@ -130,7 +132,7 @@ if ($Uninstall) {
     }
     $shortcut = Get-OwnShortcut $shortcut $launcher
     $helpShortcut = Get-OwnShortcut $helpShortcut (Join-Path $mod 'Gateway-Tools.ps1')
-    foreach ($f in $hook, $composerHook, $hubHook, $shortcut, $helpShortcut) { if ($f -and (Test-Path $f)) { Remove-Item $f } }
+    foreach ($f in $hook, $composerHook, $hubHook, $shortcut, $shortcutNote, $helpShortcut) { if ($f -and (Test-Path $f)) { Remove-Item $f } }
     if (Test-Path $mod) { Remove-Item $mod -Recurse }
     Write-Host "Removed ArmaTAK SADL gateway from $SavedGames"
     return
@@ -221,25 +223,23 @@ if ($dcsFound) {
 } else {
     Write-Host 'TGP stream launcher: DCS.exe not found; run install.ps1 -DcsExe "<path to DCS.exe>"'
 }
-if ($shortcut -and -not $NoShortcut) {
+# The launcher makes the shortcut, so that a mod manager install gets the same one.
+if ($NoShortcut) {   # and the launcher is not to add it later
+    Set-Content -Path $shortcutNote -Value 'No "DCS - TGP stream" desktop shortcut (install.ps1 -NoShortcut). Delete this file to have the next start make it.'
+} elseif ($shortcut) {
+    $launcherArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $mod 'Start-DCS-TGP.ps1'), '-MakeShortcut')
+    if ($dcsFound) { $launcherArgs += '-DcsExe', $dcsFound }
+    & powershell.exe @launcherArgs
+}
+if ($helpShortcut -and -not $NoShortcut) {
     $ws = New-Object -ComObject WScript.Shell
-    $lnk = $ws.CreateShortcut($shortcut)
+    $lnk = $ws.CreateShortcut($helpShortcut)
     $lnk.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    $lnk.Arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + (Join-Path $mod 'Start-DCS-TGP.ps1') + '"'
+    $lnk.Arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + (Join-Path $mod 'Gateway-Tools.ps1') + '"'
     $lnk.WorkingDirectory = $mod
-    $lnk.Description = 'DCS with a hidden screen for the ArmaTAK TGP video stream'
-    if ($dcsFound) { $lnk.IconLocation = "$dcsFound,0" }
+    $lnk.Description = 'Report a bug in the ArmaTAK gateway, or update it'
     $lnk.Save()
-    Write-Host "Desktop shortcut: $shortcut"
-    if ($helpShortcut) {
-        $lnk = $ws.CreateShortcut($helpShortcut)
-        $lnk.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-        $lnk.Arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + (Join-Path $mod 'Gateway-Tools.ps1') + '"'
-        $lnk.WorkingDirectory = $mod
-        $lnk.Description = 'Report a bug in the ArmaTAK gateway, or update it'
-        $lnk.Save()
-        Write-Host "Start menu: ArmaTAK gateway help"
-    }
+    Write-Host "Start menu: ArmaTAK gateway help"
 }
 # The hidden screen: the Parsec Virtual Display Adapter, or the open-source Virtual Display Driver
 $pnp = @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue)

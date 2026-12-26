@@ -18,6 +18,11 @@ release time, rename "Unreleased" to the new version and date.
     press Update now and DCS is closed, and can go back to the version before.
   - Installed with Open Mod Manager: bug reports work the same, but updates
     come from Open Mod Manager, and the window says so.
+- TGP video: the first run of `Start-DCS-TGP.cmd` puts the "DCS - TGP stream"
+  shortcut on the desktop, for installs through Open Mod Manager, which only
+  copies files. Delete it and it stays deleted. Removing the mod through Open
+  Mod Manager leaves the shortcut behind: delete it by hand. Not yet tried with
+  an Open Mod Manager install.
 - The gateway is now under the GNU General Public License, version 3
   (`LICENSE`).
 - Helicopter 9-lines: line 3 is read as kilometres from a battle position
