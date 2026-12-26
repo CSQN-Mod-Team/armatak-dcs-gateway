@@ -33,12 +33,12 @@ import xxhash
 ROOT = Path(__file__).resolve().parent.parent
 PRODUCT = 'armatak-dcs-gateway'
 NAME = 'ArmaTAK-DCS-Gateway'
-CATEGORY = 'ArmaTAK'
-TITLE = 'ArmaTAK DCS Gateway'
+CATEGORY = 'CSQN'
+TITLE = 'DCS Data Gateway'
 MOD = 'Mods/tech/ArmaTAK-SADL'
 HOOKS = ('armatak_sadl_hook.lua', 'armatak_dl_composer_hook.lua', 'armatak_hub_server_hook.lua')
 
-DESCRIPTION = """ArmaTAK DCS Gateway {version}
+DESCRIPTION = """DCS Data Gateway {version}
 
 Set OMM's target folder to your DCS folder in Saved Games
 (for example C:\\Users\\you\\Saved Games\\DCS). Close DCS before you install,
@@ -195,7 +195,7 @@ code{{background:#eee;padding:0 .3em}}</style></head><body>
 <li>In Open Mod Manager, make a channel whose target is your DCS folder in Saved Games
 (for example <code>C:\\Users\\you\\Saved Games\\DCS</code>).</li>
 <li>Choose <b>Add Repository</b>. Base: <code>{html.escape(url)}</code> Name: <code>default</code>.</li>
-<li>With DCS closed, download <b>{TITLE}</b> in Network Library, then select it in Local Library and press Install.</li>
+<li>With DCS closed, download <b>{NAME}</b> in Network Library, then select it in Local Library and press Install.</li>
 </ol>
 <p>If you installed it with <code>install.ps1</code> before, run <code>install.ps1 -Uninstall</code> first.
 Your settings are kept.</p>

@@ -1,6 +1,6 @@
 # Open Mod Manager repository
 
-Pilots can install and update the gateway with
+Pilots can install and update DCS Data Gateway with
 [Open Mod Manager](https://github.com/iquercorb/OpenModMan/releases) (OMM) from
 `https://omm.clearedhot.ca`. It is public: anyone with the address can download
 what is published there.
