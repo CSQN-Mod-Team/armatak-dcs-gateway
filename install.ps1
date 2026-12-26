@@ -5,7 +5,7 @@ into DCS Saved Games.
   .\install.ps1 -Uninstall      # remove it
   .\install.ps1 -SavedGames "D:\Saved Games\DCS.openbeta"
   .\install.ps1 -DcsExe "E:\DCS World\bin-mt\DCS.exe"   # DCS not found by itself
-  .\install.ps1 -NoShortcut    # no "DCS - TGP stream" desktop shortcut
+  .\install.ps1 -NoShortcut    # no "DCS - TGP stream" desktop shortcut, no Start menu entry
   .\install.ps1 -InstallDriver # install the Parsec virtual display driver without asking
   .\install.ps1 -NoDriver      # don't check for or offer a virtual display driver
   .\install.ps1 -InstallOpenDriver   # no virtual display driver yet: install the open-source one without asking
@@ -119,15 +119,20 @@ $desktop = [Environment]::GetFolderPath('Desktop')
 $shortcut = if ($desktop) { Join-Path $desktop 'DCS - TGP stream.lnk' }
 # The launcher's note that it has set up the shortcut (Start-DCS-TGP.ps1).
 $shortcutNote = Join-Path $SavedGames 'Config\ArmaTAK-TGP-shortcut.txt'
+$programs = [Environment]::GetFolderPath('Programs')
+$helpShortcut = if ($programs) { Join-Path $programs 'ArmaTAK gateway help.lnk' }
 if ($Uninstall) {
     $launcher = Join-Path $mod 'Start-DCS-TGP.ps1'
     if (Test-Path $launcher) { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $launcher -Restore }
-    # The shortcut goes only if it starts this copy: another install on this PC keeps its own.
-    if ($shortcut -and (Test-Path $shortcut)) {
-        $starts = try { (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).Arguments } catch { '' }
-        if ("$starts".IndexOf("""$launcher""", [StringComparison]::OrdinalIgnoreCase) -lt 0) { $shortcut = $null }
+    # A shortcut goes only if it starts this copy: another install on this PC keeps its own.
+    function Get-OwnShortcut($link, $script) {
+        if (-not $link -or -not (Test-Path $link)) { return }
+        $starts = try { (New-Object -ComObject WScript.Shell).CreateShortcut($link).Arguments } catch { '' }
+        if ("$starts".IndexOf("""$script""", [StringComparison]::OrdinalIgnoreCase) -ge 0) { $link }
     }
-    foreach ($f in $hook, $composerHook, $hubHook, $shortcut, $shortcutNote) { if ($f -and (Test-Path $f)) { Remove-Item $f } }
+    $shortcut = Get-OwnShortcut $shortcut $launcher
+    $helpShortcut = Get-OwnShortcut $helpShortcut (Join-Path $mod 'Gateway-Tools.ps1')
+    foreach ($f in $hook, $composerHook, $hubHook, $shortcut, $shortcutNote, $helpShortcut) { if ($f -and (Test-Path $f)) { Remove-Item $f } }
     if (Test-Path $mod) { Remove-Item $mod -Recurse }
     Write-Host "Removed ArmaTAK SADL gateway from $SavedGames"
     return
@@ -180,6 +185,8 @@ foreach ($m in 'armatak_sadl_format.lua', 'armatak_dl_link.lua', 'armatak_dl_com
 }
 # Checks and installs the next release zip (its key is trusted because it came with this install).
 Copy-Item (Join-Path $here 'Install-Release.ps1') $mod -Force
+# Bug reports and updates (Ctrl+Shift+D > HELP, or the Start menu).
+Copy-Item (Join-Path $here 'launcher\Gateway-Tools.ps1'), (Join-Path $here 'launcher\Gateway-Lib.ps1') $mod -Force
 # The user manual, for the composer's MANUAL tab.
 New-Item -ItemType Directory -Force (Join-Path $mod 'docs') | Out-Null
 Copy-Item (Join-Path $here 'docs\user-manual.md'), (Join-Path $here 'docs\user-manual.pdf') (Join-Path $mod 'docs') -Force
@@ -223,6 +230,16 @@ if ($NoShortcut) {   # and the launcher is not to add it later
     $launcherArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $mod 'Start-DCS-TGP.ps1'), '-MakeShortcut')
     if ($dcsFound) { $launcherArgs += '-DcsExe', $dcsFound }
     & powershell.exe @launcherArgs
+}
+if ($helpShortcut -and -not $NoShortcut) {
+    $ws = New-Object -ComObject WScript.Shell
+    $lnk = $ws.CreateShortcut($helpShortcut)
+    $lnk.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $lnk.Arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + (Join-Path $mod 'Gateway-Tools.ps1') + '"'
+    $lnk.WorkingDirectory = $mod
+    $lnk.Description = 'Report a bug in the ArmaTAK gateway, or update it'
+    $lnk.Save()
+    Write-Host "Start menu: ArmaTAK gateway help"
 }
 # The hidden screen: the Parsec Virtual Display Adapter, or the open-source Virtual Display Driver
 $pnp = @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue)

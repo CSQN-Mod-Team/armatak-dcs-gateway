@@ -8,6 +8,12 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
+- New HELP tab (Ctrl+Shift+D) and a Start menu entry, "ArmaTAK gateway help":
+  - Report a bug: saves a zip with the logs and a picture of DCS, without
+    passwords, server names or your Windows user name, and opens a filled-in
+    GitHub issue. Nothing is sent unless you submit it.
+  - Updates: looks for a new version once a day, installs a signed one when you
+    press Update now and DCS is closed, and can go back to the version before.
 - TGP video: the first run of `Start-DCS-TGP.cmd` puts the "DCS - TGP stream"
   shortcut on the desktop, for installs through Open Mod Manager, which only
   copies files. Delete it and it stays deleted. Removing the mod through Open

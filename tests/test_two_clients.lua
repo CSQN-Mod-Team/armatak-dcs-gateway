@@ -122,6 +122,7 @@ local function newClient(id, useCallback)
             release = function() end,
             -- TGP video (DLL 0.7.0)
             proc_start = function(cmd)
+                if cmd:find('-Background', 1, true) then nat.checks = (nat.checks or 0) + 1; return 99, 99 end   -- update check
                 nat.procs = nat.procs or {}
                 nat.procs[#nat.procs + 1] = { cmd = cmd, alive = true }
                 return #nat.procs, 5000 + #nat.procs
@@ -416,6 +417,7 @@ local tgpObj = up(gw.tgp_status, 'tgp')
 tgpObj.o.region = { x = 2560, y = 0, w = 600, h = 600 }
 press(pui.tgpBtn)
 frames(4)
+check('one update check per DCS', pilot.native.checks == 1, pilot.native.checks)
 check('START streams', pilot.native.procs and #pilot.native.procs == 1 and pilot.native.procs[1].alive
     and pilot.native.procs[1].cmd:find('output_idx=1', 1, true) ~= nil, pilot.native.procs and pilot.native.procs[1].cmd)
 check('tab shows streaming', pui.tgpShown.state:match('^STREAMING') ~= nil and pui.tgpShown.button == 'STOP STREAM'

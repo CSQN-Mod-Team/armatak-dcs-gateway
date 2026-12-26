@@ -88,6 +88,15 @@ try {
     Check 'zip changed' ((Run $tool $changed $opts) -like '*not the file that was signed*')
     Edit-Sig $changed { param($s) $s.sha256 = (Get-FileHash $changed -Algorithm SHA256).Hash.ToLowerInvariant() }
     Check 'zip and its hash changed' ((Run $tool $changed $opts) -like '*not made with*')
+    Sign $key $zip '0.9.0'
+    Check 'version file: genuine' ((& $tool "$zip.sig.json" -VersionFile) -ceq '0.9.0')
+    foreach ($e in @('version', '9.9.9'), @('size', 5), @('sha256', ('a' * 64)), @('signature', 'AAAA'), @('product', 'tabtak'), @('size', '1 2')) {
+        Sign $key $zip '0.9.0'
+        Edit-Sig $zip { param($s) $s.($e[0]) = $e[1] }
+        $m = try { & $tool "$zip.sig.json" -VersionFile; 'ok' } catch { $_.Exception.Message }
+        Check "version file: $($e[0]) changed to $($e[1])" ($m -like '*signature*') $m
+    }
+    Sign $key $zip '0.9.0'
     Check 'nothing ran so far' (-not (Test-Path $ran))
 
     $r = Run $tool $zip $opts

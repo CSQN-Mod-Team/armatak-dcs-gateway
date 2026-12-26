@@ -300,6 +300,62 @@ local function openManualPdf()
     return 'Opened in your PDF reader'
 end
 
+-- ---------------------------------------------------------------- help tab
+-- Bug reports and updates are done by Gateway-Tools.ps1, outside DCS. Its
+-- background run (once per DCS start, at most one look at GitHub per day)
+-- leaves what this tab shows in status.json.
+local TOOLS = MODDIR .. 'Gateway-Tools.ps1'
+local STATUS = WD .. 'ArmaTAK-Gateway\\status.json'
+local POWERSHELL = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' .. TOOLS .. '"'
+local helpStatus, helpUntil, helpNext
+
+local function readHelpStatus()
+    local fh = io.open(STATUS, 'rb')
+    if not fh then return nil end
+    local s = fh:read('*a')
+    fh:close()
+    local ok, t = pcall(F.json_decode, s)
+    return ok and type(t) == 'table' and t or nil
+end
+
+-- One background run per DCS session. An old status file is not this run's.
+local function startHelpCheck(now)
+    if SHARED.help_checked then helpStatus = SHARED.help_status; return end
+    local gw = SHARED.gateway
+    if not gw or not gw.run_hidden then return end
+    SHARED.help_checked = true
+    pcall(os.remove, STATUS .. '.seen')
+    pcall(os.rename, STATUS, STATUS .. '.seen')
+    local ok, id, err = pcall(gw.run_hidden, POWERSHELL .. ' -Background')
+    if not ok or not id then L(log.WARNING, 'update check not started: ' .. tostring(ok and err or id)); return end
+    helpUntil, helpNext = now + 120, now + 5
+end
+
+local function pollHelp(now)
+    if not helpUntil or now < helpNext then return end
+    helpNext = now + 2
+    local st = readHelpStatus()
+    if not st then
+        if now > helpUntil then helpUntil = nil end
+        return
+    end
+    helpUntil, helpStatus, SHARED.help_status = nil, st, st
+    ui.set_help(st)
+    if st.crash == true then ui.status('DCS crashed in the gateway last time: see the HELP tab to report it') end
+    if st.latest and st.latest ~= '' and st.signed == true then ui.status('Gateway ' .. st.latest .. ' is out: see the HELP tab') end
+end
+
+-- Opens the window outside DCS. Started through cmd's "start", so it lives on
+-- when DCS closes: an update waits for that.
+local function openTools(page)
+    local fh = io.open(TOOLS, 'rb')
+    if not fh then return 'Gateway-Tools.ps1 not found: run install.ps1 again' end
+    fh:close()
+    local ok, err = pcall(os.execute, 'start "" /min ' .. POWERSHELL .. ' -Page ' .. page)
+    if not ok then L(log.ERROR, 'help window: ' .. tostring(err)); return 'Could not open the window' end
+    return 'Opened in a window outside DCS (Alt+Tab)'
+end
+
 local function send(form)
     local rcpt = form.recipient
     if not rcpt then ui.status('No recipient: press REFRESH. Pilots need the ArmaTAK SADL gateway.'); return end
@@ -388,6 +444,8 @@ local function createUi()
         on_tgp_address_clear = tgpAddressClear,
         on_manual = readManual,
         on_manual_pdf = openManualPdf,
+        on_report_bug = function() return openTools('report') end,
+        on_updates = function() return openTools('updates') end,
         on_tab = function(tab) if tab == 'tgp' and ui then ui.set_tgp(tgpStatus()) end end,
     }
     ui = U.create(handlers, { x = cfg.window_x, y = cfg.window_y, callsign = cfg.callsign or me.name or 'JTAC',
@@ -417,6 +475,8 @@ local function createUi()
     if cfg.tgp_hotkey and cfg.tgp_hotkey ~= '' then
         ui.window:addHotKeyCallback(cfg.tgp_hotkey, function() pcall(toggleTgp) end)
     end
+    startHelpCheck(DCS.getRealTime())
+    if helpStatus then ui.set_help(helpStatus) end
     L(log.INFO, 'composer window ready, hotkey ' .. cfg.hotkey)
 end
 
@@ -442,6 +502,7 @@ function cb.onSimulationFrame()
     local t0 = gw and gw.now_us and gw.now_us()
     pcall(pollChat, now)
     pcall(ownSpi, now)
+    pcall(pollHelp, now)
     if now >= nextSubscribe then nextSubscribe = now + (cfg.subscribe_s or 120); pcall(subscribe, now) end
     if now >= nextBoard then nextBoard = now + 1; pcall(refreshBoard, now); pcall(refreshTgp) end
     if t0 then
