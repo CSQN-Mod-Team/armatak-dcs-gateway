@@ -45,8 +45,8 @@ release time, rename "Unreleased" to the new version and date.
 - A slow gateway no longer holds the game back for long. The gateway runs inside the game's frame, so after a slow tick it now waits until its share of the game's time is back under 5 % (a 100 ms tick: the next one comes 2 s later; never more than 5 s). `frame_share` sets the share; 0 turns the wait off.
 - TGP video: the hidden screen can come from the open-source Virtual Display
   Driver (MIT) as well as Parsec's adapter; `install.ps1 -InstallOpenDriver`
-  installs it, `"driver"` in `launcher-settings.json` picks one. Not yet
-  tested on a PC.
+  installs it, `"driver"` in `launcher-settings.json` picks one. Tested
+  on one PC, not yet flown.
 - The gateway is now called DCS Data Gateway, and its server hub the DCS Data
   Gateway hub. Folders, file names and settings are unchanged.
 
