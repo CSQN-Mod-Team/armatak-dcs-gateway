@@ -8,6 +8,8 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
+- User manual: pilots now install, update and remove the gateway with Open Mod
+  Manager. `install.ps1` stays for DCS servers and as the other way.
 - The gateway is now under the GNU General Public License, version 3
   (`LICENSE`).
 - Helicopter 9-lines: line 3 is read as kilometres from a battle position

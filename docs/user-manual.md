@@ -1,6 +1,6 @@
 # DCS Gateway user manual
 
-Dec 24, 2026
+Dec 26, 2026
 
 The gateway puts a JTAC’s 9-line on the datalink pages of a DCS jet, and sends the jet’s position and targeting pod video back to the JTAC.
 
@@ -38,7 +38,58 @@ Where to start:
 
 ## Install
 
-Every pilot installs the mod on their own PC. So does a JTAC who sends from the window inside DCS. ATAK and WinTAK users need nothing extra.
+Install the mod with Open Mod Manager (OMM), a free program that also updates and removes it. Every pilot installs the mod on their own PC. So does a JTAC who sends from the window inside DCS. ATAK and WinTAK users need nothing extra.
+
+A DCS server that runs with the hub is set up from the release zip instead; see Server hosts.
+
+### Install with Open Mod Manager
+
+If you ever installed the gateway with `install.ps1`, remove that copy first; see Move over from install.ps1 below. If you already use OMM, add the repository in step 4 to a channel that targets your `Saved Games\DCS` folder, then go on to step 5.
+
+1. **Get OMM.** On its [releases page](https://github.com/iquercorb/OpenModMan/releases/latest), download the file ending in `x64_setup.exe` and run it. It is not signed, so Windows may warn you.
+2. **Make a hub.** In OMM, choose File > New > Mod Hub. Name it DCS and pick a folder outside your DCS folders, such as Documents.
+3. **Make a channel.** Say Yes when OMM offers to add one. Set its target to `C:\Users\<you>\Saved Games\DCS`, not the folder where DCS is installed. Leave the library and backup folders as they are.
+4. **Add the gateway’s repository.** Choose Channel > Add Repository and press Next. Set the base address to `https://omm.clearedhot.ca`, leave the name as `default` and press Next. When it says the repository is valid, press Finish.
+5. **Download the gateway.** Close DCS. On the Network Library tab, press Query. Select `ArmaTAK-DCS-Gateway` and press Download.
+6. **Install it.** On the Local Library tab, select it and press Install.
+
+OMM does not check the gateway’s release signature. It only checks that the download matches the repository’s list.
+
+### Check the install
+
+1. Start DCS and take a slot in a supported jet.
+2. Press **Ctrl+Shift+D**. The gateway window opens.
+3. Open `Saved Games\DCS\Logs\ArmaTAK-SADL.log`. A working install shows `armatak_sadl 0.8.1 loaded`, then your unit’s name after `player unit:`.
+
+The mod has been tested on DCS 2.9.30 to 2.9.34. After a DCS update, check the log before you rely on it.
+
+### Update or remove it
+
+Close DCS first. If DCS crashed while you were using the pod video shortcut, put its display settings back before you go on; see Stream in flight.
+
+- **Update:** choose Channel > Query Repositories, then download the newer version on the Network Library tab. Select it on the Local Library tab and press Install. The download removes the old version, so the gateway is missing until you press Install.
+- **Remove:** on the Local Library tab, select the gateway and press Uninstall.
+
+OMM never changes your settings file, `Saved Games\DCS\Config\ArmaTAK-SADL.lua`.
+
+### Move over from install.ps1
+
+Remove the old copy before you install with OMM. Otherwise OMM treats the old files as originals and puts them back when you remove the gateway.
+
+1. Close DCS.
+2. Open PowerShell in the unzipped release folder you installed from, and run the line below. If you no longer have the folder, unzip the release again. If you installed with `-SavedGames`, add the same option here.
+
+```
+powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall
+```
+
+3. Install with OMM as above. Your settings are kept.
+
+This also removes the “DCS - TGP stream” desktop shortcut. If you stream pod video, make a new one; see Set up once under Targeting pod video. From then on, update with OMM only.
+
+### Install from the release zip
+
+Use this for a DCS server, or if you do not want OMM. Do not use both ways on one PC: to change from OMM to the zip, uninstall the gateway in OMM first.
 
 1. Close DCS.
 2. Download the gateway release zip. Right-click it, choose Properties, tick **Unblock**, then unzip it.
@@ -49,8 +100,7 @@ powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
 4. Read what the installer reports about DCS, the Parsec Virtual Display Adapter and ffmpeg. The last two are only needed for targeting pod video.
-5. Start DCS and take a slot in a supported jet.
-6. Open `Saved Games\DCS\Logs\ArmaTAK-SADL.log`. A working install shows `armatak_sadl 0.8.1 loaded`, then your unit’s name after `player unit:`.
+5. Start DCS and follow Check the install above.
 
 If you work from the source code instead of a release, run `build.cmd` before step 3. It needs the Visual Studio C++ build tools.
 
@@ -64,7 +114,7 @@ The installer keeps an existing settings file, so you can run it again to update
 | `-ServerOnly` | You are setting up a DCS server whose hub runs on another machine; see Server hosts |
 | `-Uninstall` | You want to remove the mod; your settings file stays |
 
-To update from a signed release, close DCS and download two files into the same folder: the gateway zip and the file with the same name ending in `.sig.json`. Do not unzip anything. Then open PowerShell and run:
+To update a zip install and check the release signature, close DCS and download two files into the same folder: the gateway zip and the file with the same name ending in `.sig.json`. Do not unzip anything. Then open PowerShell and run:
 
 ```
 powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\Saved Games\DCS\Mods\tech\ArmaTAK-SADL\Install-Release.ps1" "<path to the zip>"
@@ -72,9 +122,7 @@ powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\Saved Games\DCS\Mods\
 
 It says `Genuine: ArmaTAK DCS gateway` and the version, then installs it. If it says `NOT INSTALLED`, the zip is damaged or did not come from us: download it again, and ask before you install it another way. Add `-CheckOnly` to check without installing. It also refuses a release older than the one you have, unless you add `-AllowOlder`. The other options above work too, except `-Uninstall` and `-ServerOnly`.
 
-The check is part of the mod from version 0.8.1 on, so it cannot check your first install or an update from an older version. For those, use the steps at the top. Your settings file is kept either way.
-
-The mod has been tested on DCS 2.9.30 to 2.9.34. After a DCS update, check the log before you rely on it.
+The check is part of the mod from version 0.8.1 on, so it cannot check your first install or an update from an older version. For those, use the numbered steps above. An OMM install does not include it. Your settings file is kept either way.
 
 ## Pilots
 
@@ -256,10 +304,12 @@ Video server · JTAC anywhere online
 
 ### Set up once
 
-1. Install the free Parsec Virtual Display Adapter. It provides the hidden screen.
-2. Install ffmpeg 6.1 or later. The mod’s installer offers to do this for you.
-3. Run `install.ps1` again. It puts a shortcut named “DCS - TGP stream” on your desktop.
-4. Decide where the video goes, using the table below, and edit `Saved Games\DCS\Config\ArmaTAK-SADL.lua`.
+1. Install the free Parsec Virtual Display Adapter, which provides the hidden screen. Open PowerShell, run `winget install Parsec.ParsecVDD` and accept the Windows prompt.
+2. Install ffmpeg 6.1 or later, which records the display: run `winget install Gyan.FFmpeg`.
+3. Make a desktop shortcut. In `Saved Games\DCS\Mods\tech\ArmaTAK-SADL`, right-click `Start-DCS-TGP.cmd` and choose Send to > Desktop (create shortcut). On Windows 11, choose Show more options first. Name the shortcut “DCS - TGP stream”.
+4. Decide where the video goes, using the table below, and edit `Saved Games\DCS\Config\ArmaTAK-SADL.lua`. If you have no such file, see Settings.
+
+If you installed from the release zip, `install.ps1` already made the shortcut and offered to install ffmpeg.
 
 | Your JTAC is | Setting |
 | --- | --- |
@@ -319,7 +369,7 @@ The token stays on the server. Pilots only receive the stream address.
 **Your own CloudTAK token**
 
 1. In CloudTAK, open Settings, then API Tokens, and make a token. A normal account is enough, and safer than an admin one.
-2. Add it to `Saved Games\DCS\Config\ArmaTAK-SADL.lua` and restart DCS:
+2. Add it to `Saved Games\DCS\Config\ArmaTAK-SADL.lua` (if you have no such file, see Settings) and restart DCS:
 
 ```
 tgp_video = { cloudtak = { url = 'https://<your CloudTAK server>', token = '<API token>' } }
@@ -344,7 +394,11 @@ With the hub or a token, the TGP VIDEO tab shows GETTING LEASE while it waits, t
 
 The TGP VIDEO tab before and after pressing START STREAM. The stream address has been replaced with a placeholder.
 
-The shortcut changes DCS’s display settings for that session and puts them back when DCS closes. After a crash, start the shortcut again or run `Start-DCS-TGP.ps1 -Restore` from `Saved Games\DCS\Mods\tech\ArmaTAK-SADL`. Either one puts them back.
+The shortcut changes DCS’s display settings for that session and puts them back when DCS closes. After a crash, start the shortcut again, or open PowerShell and run the line below. Either one puts them back.
+
+```
+& "$env:USERPROFILE\Saved Games\DCS\Mods\tech\ArmaTAK-SADL\Start-DCS-TGP.cmd" -Restore
+```
 
 ### Watch the video
 
@@ -375,6 +429,8 @@ TCP 17300\
 17302
 
 ### Set up the hub
+
+Set up the hub and the DCS server from the gateway release zip. The Open Mod Manager package is for pilots and does not include the hub.
 
 The server PC must let you run extra programs. It needs Python 3.11 or later, and openssl to make a certificate. Git for Windows includes openssl.
 
@@ -488,8 +544,8 @@ Use the 0.8.1 gateway with an ArmaTAK build from the 0.8.0 release. There is no 
 
 | PC | Needs |
 | --- | --- |
-| Pilot | Gateway 0.8.1 |
-| DCS server and hub | Gateway 0.8.1, which includes the hub |
+| Pilot | Gateway 0.8.1, from Open Mod Manager or the release zip |
+| DCS server and hub | Gateway 0.8.1 release zip, which includes the hub |
 | JTAC in Arma, standard edition | ArmaTAK from `armatak-1.1.1.0-gw0.8.0.zip` |
 | JTAC in Arma, cTab edition | ArmaTAK from `armatak-ctab-1.1.1.0-gw0.8.0.zip` |
 | Arma server that checks signatures | The new `.bikey` from that zip’s `keys` folder, copied to the server’s `keys` folder |
@@ -530,6 +586,8 @@ If step 2 or 5 fails, see Hub and server under Troubleshooting.
 ## Settings
 
 The pilot’s settings are in `Saved Games\DCS\Config\ArmaTAK-SADL.lua`. Most people never need to change them. Delete a line to go back to its default, and restart DCS after any change.
+
+Open Mod Manager does not create this file, and the gateway runs on its defaults without it. To make one, copy `ArmaTAK-SADL.example.lua` from `Saved Games\DCS\Mods\tech\ArmaTAK-SADL` to `Saved Games\DCS\Config` and rename the copy to `ArmaTAK-SADL.lua`.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -574,7 +632,7 @@ Start with the pilot’s log, `Saved Games\DCS\Logs\ArmaTAK-SADL.log`. It record
 
 | What you see | Cause | Fix |
 | --- | --- | --- |
-| No log file | The mod is not installed, or DCS has not restarted | Run `install.ps1` with DCS closed, then start DCS |
+| No log file | The mod is not installed, is in the wrong folder, or DCS has not restarted | Close DCS. In OMM, check that the channel’s target is your `Saved Games\DCS` folder and that the gateway is installed on the Local Library tab, then start DCS |
 | Jet missing from the ATAK map | Different network, or multicast blocked | Put both on the same network, allow DCS through Windows Firewall, or use the hub |
 | `input cot: nothing received in 60 s` | Nothing from ATAK reaches the PC | As above |
 | `bind failed (10013)` | WinTAK holds port 6969 | Close WinTAK, or use port 4349 (see Settings) |
@@ -585,6 +643,14 @@ Start with the pilot’s log, `Saved Games\DCS\Logs\ArmaTAK-SADL.log`. It record
 | `refused (not in input_allow)` | The sender’s address is not allowed | Add it to `input_allow` |
 | REJECTED for a TEXT message | Hornets and Vipers cannot show text | Send the 9-line, and pass the text by radio |
 | `mark relay not loaded` | The server blocks F10 mark picking | See Server hosts |
+
+### Open Mod Manager
+
+| What you see | Fix |
+| --- | --- |
+| The gateway is not listed on the Network Library tab | Press Query. If it is still missing, check that the repository’s address is `https://omm.clearedhot.ca` and its name is `default` |
+| The gateway is gone after an update | Select the new version on the Local Library tab and press Install |
+| An old version comes back after you uninstall | It was installed with `install.ps1` before OMM. Remove it with `install.ps1 -Uninstall`, then install with OMM again |
 
 ### Hub and server
 
@@ -608,8 +674,9 @@ Start with the pilot’s log, `Saved Games\DCS\Logs\ArmaTAK-SADL.log`. It record
 | TRYING AGAIN | The video server is away or refuses the stream. Read the reason on the tab, then check the video address and your connection. The mod keeps trying by itself; to try at once, press STOP STREAM, then START STREAM |
 | FAILED | Read `Logs\ArmaTAK-TGP-ffmpeg.log`, then check the video address and your connection |
 | STREAMING, but the picture is not the pod | Put the TGP page back on the right-hand display |
-| DCS opens with the wrong screen size | Close DCS and run `Start-DCS-TGP.ps1 -Restore` |
+| DCS opens with the wrong screen size | Close DCS and run `Start-DCS-TGP.cmd -Restore`; see Stream in flight for the full line |
 | NO VIDEO LEASE | Read the reason on the tab, then check the CloudTAK address and token in your settings, or ask the server host to check the hub’s |
+| DCS.exe not found, when you start the shortcut | Right-click the shortcut, choose Properties, and add a space and this to the end of Target: `-DcsExe "<DCS folder>\bin-mt\DCS.exe"` |
 
 ## Known limits
 
@@ -632,6 +699,8 @@ Not tested yet, as of 24 December 2026:
 - The hub with a real TAK Server, and ATAK, WinTAK or TABTAK connected to it with certificates.
 - Map placement, automatic stand-in aircraft, and chat and markers from ArmaTAK, in a real mission.
 - TRYING AGAIN and the shorter video delay, with a real video server.
+
+Open Mod Manager, as of 26 December 2026: downloading, installing and removing the gateway worked on Windows with the portable version of OMM 1.3.6. Its setup program, an update to a newer gateway, and flying with an OMM install have not been tested.
 
 Limits of DCS itself:
 
