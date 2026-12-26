@@ -151,7 +151,7 @@ DEFAULTS: dict[str, Any] = {
     # token stays here. Off until cloudtak_url and cloudtak_token are set.
     "video": {"cloudtak_url": "", "cloudtak_token": "",
               "hours": 24,                    # CloudTAK allows a normal user up to 24
-              "name": "DCS TGP {callsign}",   # {callsign} {unit} {player}
+              "name": "DCS TGP {player}",     # {player}; {callsign} {unit} are the jet at the first request
               "secure": False, "channel": "", "share": False, "publish": False, "recording": False,
               "source_type": "fixedwing",
               "renew_min": 60,                # a kept lease with less than this left is replaced
@@ -701,8 +701,18 @@ def http_json(method: str, url: str, token: str, body: Optional[dict], timeout: 
 
 
 class VideoLeases:
-    """CloudTAK video leases for the jets' TGP streams, one per unit, kept in a
-    file so a jet keeps its address for the lease's life (hub restarts included)."""
+    """CloudTAK video leases for the pilots' TGP streams, one per pilot (keyed
+    by pilot_key), kept in a file so a pilot keeps one address for the lease's
+    life: across jets, reconnects and hub restarts."""
+
+    @staticmethod
+    def pilot_key(ucid: str, name: str, unit: str) -> str:
+        """The lease's owner: the pilot's DCS account (UCID). Without one, the
+        player name in that jet, so two pilots never share a lease."""
+        ucid = str(ucid or "").strip()
+        if ucid:
+            return "ucid:" + ucid
+        return "anon:" + json.dumps([str(name or ""), str(unit or "")])
 
     def __init__(self, cfg: dict, log_dir: str, http: Callable = http_json):
         self.cfg = cfg
@@ -727,8 +737,11 @@ class VideoLeases:
             with open(self.file, "r", encoding="utf-8") as f:
                 kept = json.load(f)
             if isinstance(kept, dict) and kept.get("server") == self.base and isinstance(kept.get("leases"), dict):
+                # entries from before leases belonged to pilots were keyed by the
+                # jet's unit name: those are not handed to anyone
                 self.leases = {k: v for k, v in kept["leases"].items()
-                               if isinstance(v, dict) and LEASE_PATH_RE.match(str(v.get("path", "")))}
+                               if isinstance(k, str) and k.startswith(("ucid:", "anon:"))
+                               and isinstance(v, dict) and LEASE_PATH_RE.match(str(v.get("path", "")))}
         except (OSError, ValueError):
             pass
 
@@ -808,8 +821,9 @@ class VideoLeases:
         self.granted += 1
         return self.accept(r)
 
-    async def lease(self, key: str, name: str) -> dict:
-        """The answer for one jet. Requests for the same jet share one CloudTAK call."""
+    async def lease(self, key: str, name: str, player: str = "") -> dict:
+        """The answer for one pilot (key: pilot_key). Requests for the same pilot
+        share one CloudTAK call. player: the name shown on the status page."""
         if not self.enabled:
             return {"type": "video_lease", "ok": False, "reason": self.problem}
         fut = self.busy.get(key)
@@ -824,6 +838,7 @@ class VideoLeases:
         except OSError as e:
             return {"type": "video_lease", "ok": False,
                     "reason": f"the hub cannot reach CloudTAK ({str(getattr(e, 'reason', e))[:120]})"}
+        lease["player"] = str(player or "")[:80]
         if self.leases.get(key) != lease:
             self.leases[key] = lease
             self.save()
@@ -1377,8 +1392,8 @@ class Hub:
                 s.pos_t = time.monotonic()
             self.cot_broadcast(self.jet_cot(with_stream_endpoint(restamp(xml, ev)), self.cfg["cot_tcp"]["frame"]), s.side, None)
         elif t == "video_lease":
-            # the pilot pressed START STREAM: a CloudTAK lease for this jet
-            if not self.video.rate.ok(s.unit, time.monotonic()):
+            # the pilot pressed START STREAM: that pilot's CloudTAK lease
+            if not self.video.rate.ok(VideoLeases.pilot_key(s.ucid, s.name, s.unit), time.monotonic()):
                 sess.send({"type": "video_lease", "ok": False, "reason": "too many lease requests, wait a moment"})
                 return
             task = asyncio.ensure_future(self.video_lease(sess, s))
@@ -1387,11 +1402,12 @@ class Hub:
 
     async def video_lease(self, sess: ClientSession, s: Slot):
         fields = {"callsign": s.cot_callsign or s.callsign or s.unit, "unit": s.unit, "player": s.name}
-        name = str(self.cfg["video"].get("name") or "DCS TGP {callsign}")
+        name = str(self.cfg["video"].get("name") or "DCS TGP {player}")
         for k, v in fields.items():
             name = name.replace("{" + k + "}", re.sub(r'[\x00-\x1f"\\]', "", str(v)))
         try:
-            out = await self.video.lease(s.unit, name.strip()[:80] or "DCS TGP")
+            out = await self.video.lease(VideoLeases.pilot_key(s.ucid, s.name, s.unit),
+                                         name.strip()[:80] or "DCS TGP", s.name)
         except Exception as e:  # never let a lease problem take the client's connection down
             log.exception("video lease for %s", s.unit)
             out = {"type": "video_lease", "ok": False, "reason": f"hub error ({type(e).__name__})"}
@@ -1922,8 +1938,10 @@ class Hub:
             "tak_server": self.tak.status() if self.tak else None,
             "video": {"enabled": self.video.enabled, "problem": self.video.problem or None,
                       "server": self.video.base or None, "granted": self.video.granted,
-                      "leases": [{"unit": k, "name": v.get("name"), "expires": v.get("expires") and now_iso(v["expires"])}
-                                 for k, v in self.video.leases.items()]},
+                      # by player name: the key is the pilot's UCID, which is not shown
+                      "leases": [{"player": v.get("player"), "name": v.get("name"),
+                                  "expires": v.get("expires") and now_iso(v["expires"])}
+                                 for v in self.video.leases.values()]},
         }
 
     async def http_status(self, writer, path: str, headers: Optional[dict] = None):

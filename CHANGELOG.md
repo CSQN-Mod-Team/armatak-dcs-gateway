@@ -8,6 +8,10 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
+- Hub video leases belong to the pilot (their DCS account), not the jet. A
+  pilot keeps one address across jets, and the next pilot in a jet gets their
+  own lease instead of the last pilot's. Leases are named after the player
+  by default. Leases kept by an older hub are not handed out again.
 - Pilots can install and update the gateway with Open Mod Manager from
   `https://omm.clearedhot.ca` (docs/omm.md).
 - User manual: calls the gateway DCS Data Gateway. Pilots now install, update and
