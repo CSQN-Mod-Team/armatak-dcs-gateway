@@ -1,0 +1,8 @@
+{
+  "coord_frame": "wgs84",
+  "dcs_unit": "Hog 1-1",
+  "own_tn": "0101",
+  "reason": "broadcast off",
+  "type": "spi_stop",
+  "version": 1
+}

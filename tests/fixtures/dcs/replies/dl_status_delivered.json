@@ -1,0 +1,10 @@
+{
+  "dcs_unit": "Hog 1-1",
+  "id": "fixture-dl_status_delivered",
+  "kind": "text",
+  "own_tn": "0101",
+  "sender_tn": "36345",
+  "status": "delivered",
+  "type": "dl_status",
+  "version": 1
+}

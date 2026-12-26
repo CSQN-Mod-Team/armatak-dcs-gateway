@@ -1,0 +1,12 @@
+# Which lookup finds a K05.01 track on DCS 2.9.34? (run with --sadl-tap)
+track 0101
+track 7208
+inject K05.01,7300,1573,42.17310,42.96620,0,0,0
+sleep 2
+track 7300
+track 07300
+track 7300.0
+track K7300
+sleep 6
+track 7208
+shot probe_end

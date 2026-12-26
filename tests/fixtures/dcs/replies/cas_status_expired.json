@@ -1,0 +1,8 @@
+{
+  "dcs_unit": "Hog 1-1",
+  "id": "fixture-cas_status_expired",
+  "reason": "no WILCO/CANTCO in 600 s",
+  "status": "expired",
+  "type": "cas_status",
+  "version": 1
+}

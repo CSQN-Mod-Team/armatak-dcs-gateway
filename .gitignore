@@ -1,0 +1,12 @@
+out/
+recon/out/
+tests/fake_writedir/
+*.log
+*.obj
+*.exp
+*.lib
+*.dll
+*.exe
+__pycache__/
+tools/link-decoders/captures/*.jsonl
+eud-certs/

@@ -1,0 +1,11 @@
+{
+  "dcs_unit": "Hog 1-1",
+  "elevation_ft": 50,
+  "elevation_source": "sender",
+  "id": "fixture-cas_status_delivered",
+  "own_tn": "0101",
+  "sender_tn": "36345",
+  "status": "delivered",
+  "type": "cas_status",
+  "version": 1
+}

@@ -1,0 +1,346 @@
+# TGP video to ATAK (ROVER-style)
+
+The gateway can stream the jet's targeting pod picture so a JTAC watches it
+in ATAK, the way a ROVER terminal shows the pod's video. The pilot starts it
+from the **TGP VIDEO** tab of the in-game window.
+
+## Quick start (one click)
+
+Once: run `install.ps1`. Besides the mod it
+
+- puts a **DCS - TGP stream** shortcut on the desktop (`-NoShortcut` skips it),
+- finds DCS (registry, `D:\DCS World`, ...; else `install.ps1 -DcsExe "<path>\bin-mt\DCS.exe"`),
+- finds ffmpeg, or offers to install it with `winget install Gyan.FFmpeg`,
+- says whether the Parsec Virtual Display Adapter (the hidden screen) is there.
+
+Every time:
+
+1. Start DCS with the **DCS - TGP stream** shortcut.
+2. Take an A-10C II, A-10C, F/A-18C, F-16C, AH-64D or OH-58D slot and put the
+   TGP on the right MFCD / DDI / MFD (AH-64D: the CPG's TEDAC; OH-58D: the
+   mast mounted sight on the right MFD).
+3. Press **Ctrl+Shift+D**. In a jet that can stream, the window opens on the
+   **TGP VIDEO** tab. Press **START STREAM**. The tab shows the state
+   (STREAMING and how long), the address ATAK opens, where the MFCD is drawn
+   (a hidden screen, or your main screen) and what to fix when something is
+   missing. **STOP STREAM** stops it; the choice holds for the rest of the
+   DCS session. Optional: `composer = { tgp_hotkey = 'Ctrl+Shift+V' }` in
+   `Config\ArmaTAK-SADL.lua` toggles the stream without opening the window.
+4. In ATAK, tap the jet and pick its video, or open the **Video** tool, where
+   the feed is listed as `<callsign> TGP`.
+
+What the shortcut does (`Start-DCS-TGP.ps1`, log `%TEMP%\armatak_tgp_launcher.log`):
+
+1. `bin\armatak_vdd.exe` adds a Parsec virtual display (1920x1080) **above**
+   the main monitor and keeps it alive until DCS exits. If a monitor is
+   already there, it goes right of the DCS window, else below it, else right
+   of the rightmost monitor: the first place that touches a monitor and
+   overlaps none.
+2. For this run it sets DCS's display settings: in `Config\options.lua`
+   one window over your usual one and the hidden screen (e.g. 2560 x 1440
+   plus 1080 above = 2560 x 2520) and its aspect, windowed, Monitors =
+   **ArmaTAK TGP**; in `Config\appSettings.lua` the window placement (DCS
+   otherwise keeps its window one monitor wide); in `options.lua` the DCS
+   Launcher off, so DCS starts straight away. It writes the **ArmaTAK TGP**
+   monitor setup for the run: your own monitor setup (the one selected in
+   Options > System > Monitors, at your usual resolution, so your views and
+   exported displays stay where they are on your monitors) with the TGP
+   display added on the hidden screen. If your setup exports `RIGHT_MFCD` or
+   `TEDAC` itself, that export moves to the hidden screen for the run. The
+   old values go to `tgp-restore.json` and the old monitor setup file to
+   `tgp-monitor-backup.lua` first.
+3. It starts DCS and waits for it to exit (a restart of DCS is fine).
+4. It puts the settings back, so starting DCS the usual way is unchanged.
+   After a crash, the next start of the shortcut (or `Start-DCS-TGP.ps1
+   -Restore`) puts them back first.
+
+If the virtual screen does not come up (no Parsec driver), it says so and
+offers to start DCS the usual way. `Start-DCS-TGP.cmd` in the mod folder does
+the same as the shortcut. Settings for the launcher are in
+`Mods\tech\ArmaTAK-SADL\launcher-settings.json`: `"dcs_exe"`, `"width"` and
+`"height"` of the hidden screen, `"gpu"`, and `"position"`, the first place
+tried for the hidden screen: `"above"` (default), `"right"`, `"below"` or
+`"rightmost"`.
+
+Nothing in `Config\ArmaTAK-SADL.lua` is needed: `tgp_video` defaults work.
+`tgp_video = { enabled = false }` removes the feature, `autostart = true`
+streams on every spawn without the button.
+
+## How it works
+
+1. DCS draws the TGP page on an MFCD. A monitor setup exports the right MFCD
+   (`RIGHT_MFCD`; the AH-64D CPG's `TEDAC`) to a fixed rectangle of DCS's
+   window. With the shortcut that is the top-left of the hidden screen: the
+   launcher writes the setup from your own one and adds `ARMATAK_WINDOW`,
+   where the window starts on the desktop (e.g. `0, -1080` with the hidden
+   screen above), which the gateway adds to find the rectangle. Without the
+   shortcut it is `monitor/ArmaTAK-TGP.lua` (installed into
+   `Saved Games\DCS\Config\MonitorSetup`).
+2. On START STREAM the gateway starts ffmpeg (hidden). ffmpeg captures that
+   rectangle (Desktop Duplication), encodes H.264 (NVIDIA, AMD or Intel
+   hardware encoder, else x264) and sends MPEG-TS to the stream address.
+   ffmpeg stops when you leave the jet, press STOP or quit, and dies with DCS.
+3. The jet's CoT PPLI (the `cot` output) then carries a `<__video>`
+   ConnectionEntry, which is how ATAK lists the feed.
+4. While the TGP owns the SPI (A-10C II), the PPLI also carries a `<sensor>`
+   with the pod's line of sight, and ATAK draws its field of view on the map.
+
+The picture is the MFCD as the pilot sees it, symbology included: whatever
+page is on the right MFCD goes out, so keep the TGP there.
+
+## Manual set-up (no shortcut)
+
+1. ffmpeg 6.1 or newer for Windows. `ffmpeg = 'auto'` (the default) finds it
+   in the mod's `bin`, `C:\ffmpeg\*\bin`, winget, scoop or chocolatey
+   installs, `Program Files\ffmpeg`, else on PATH; or set the full path.
+2. In DCS: Options > System > Monitors = **ArmaTAK TGP**. One monitor: the
+   MFCD appears as a 600 px square in the bottom-right corner (the pilot sees
+   it). A second monitor to the right: set DCS's resolution to both monitors
+   together (e.g. 3840x1080) and `MAIN_W` in the monitor setup file, so the
+   MFCD goes on the second monitor.
+3. **Hidden from the pilot** needs a virtual screen: DCS draws an exported
+   display only inside its own window, and a part of a window past the screen
+   edge is not drawn (tested: it captures black). The shortcut above is the
+   way to do it. By hand: run `bin\armatak_vdd.exe --width 1920 --height 1080
+   --until-exit DCS.exe`, set `VIRTUAL_W = 1920` in your copy of the monitor
+   setup, and DCS's resolution across both screens. ddagrab finds the virtual
+   screen on its own (`monitor = 'auto'`), on whichever adapter Windows lists
+   it under. Tested with the Parsec Virtual Display Adapter (driver 0x2d) on a
+   hybrid laptop: the virtual screen is listed under the GPU that drives the
+   desktop (the AMD iGPU, output 1) and streams live at 25 fps with libx264
+   and NVENC. Parsec's driver drops a virtual display within a few seconds
+   unless a program keeps it alive (armatak_vdd.exe does), and Windows may add
+   it detached (armatak_vdd.exe extends the desktop onto it). The helper logs
+   to `%TEMP%\armatak_vdd.log`; `armatak_vdd.exe --stop` removes the display.
+4. Fly. `Logs\ArmaTAK-SADL.log` shows `video: streaming ...` with the ffmpeg
+   command; ffmpeg's own messages go to `Logs\ArmaTAK-TGP-ffmpeg.log`.
+
+## Settings (`tgp_video`)
+
+| Key | Default | |
+|---|---|---|
+| `enabled` | `true` | `false`: no TGP streaming (the tab says so) |
+| `autostart` | `false` | `true`: stream on every spawn, no START STREAM needed |
+| `ffmpeg` | `'auto'` | searches the usual install places, then PATH; or a full path |
+| `url` | `'udp://239.255.17.40:17400'` | where ffmpeg sends (below) |
+| `advertise_url` | `nil` | what ATAK opens, when it is not `url` |
+| `region` | `'auto'` | read from the selected monitor setup; or `{ x, y, w, h }` in screen pixels |
+| `viewport` | right MFCD; Apache TEDAC | viewport names tried for `'auto'` |
+| `aspect` | `{ OH58D = 4 / 3 }` | the display's real width / height per aircraft type, when DCS stretches it over the exported rectangle; the stream is scaled back to it |
+| `sensor_name` | `TGP`; OH-58D `MMS` | the feed's name in ATAK after the callsign |
+| `aircraft` | `{}` | fixed region per aircraft type |
+| `capture` | `'ddagrab'` | `'gfxcapture'` captures the DCS window (ffmpeg 8.1+; not the part past the screen edge); `'gdigrab'` for ffmpeg older than 6.1 (needs 100 % display scaling) |
+| `window_exe` | `'DCS.exe'` | gfxcapture: which window |
+| `priority` | `'normal'` | ffmpeg's process priority |
+| `monitor` | `'auto'` | ddagrab output; `'auto'` finds the one holding the region |
+| `window_x`, `window_y` | `0` | DCS window's top-left on the desktop, when not fullscreen at 0,0 |
+| `fps`, `height`, `bitrate_k` | `25`, `480`, `1500` | |
+| `encoder` | `'auto'` | tries `h264_nvenc`, `h264_amf`, `h264_qsv`, `libx264` in turn |
+| `types` | A-10C II, A-10C, F/A-18C, F-16C, AH-64D, OH-58D | aircraft that stream |
+| `sensor`, `sensor_fov` | `true`, `4` | `<sensor>` line of sight while the TGP owns the SPI |
+| `alias` | `'<callsign> TGP'` (OH-58D `MMS`) | name of the feed in ATAK |
+| `mediamtx` | `nil` | publish to a MediaMTX server (below); sets `url` and `advertise_url` |
+| `cloudtak` | `nil` | get a CloudTAK video lease with your own API token when you press START (below) |
+| `hub_lease` | `true` | use the lease the server's SADL hub hands out, when it offers one; `false`: never |
+| `extra_args` | `''` | extra ffmpeg output options (not a second `-vf`). They come after the gateway's encoder and timing options, so one you give here replaces the gateway's (`-muxdelay`, `-delay`, `-b:v` and so on). The output format and its flags (`-f`, `-flush_packets`, `-rtsp_transport`) come after yours and stay the gateway's |
+| `mux_delay_s` | `0.1` | UDP and SRT: seconds the pictures are stamped ahead of the stream clock. ffmpeg's own value is 0.7, which most players show as 0.7 s of delay. `false` leaves it to ffmpeg; try that if a player stutters |
+| `restart_s`, `probe_s` | `5`, `8` | seconds before a stopped stream is started again (1 at least); a stream that stops sooner than `probe_s` counts as one that did not start |
+
+A stream that stops is started again by itself. With `encoder = 'auto'` one that
+stops within `probe_s` is tried with the next encoder. When no encoder is left,
+or the encoder has already run in this mission, the cause is usually a stream
+server that is away or refuses the stream, so the gateway waits and tries
+again: after 5 s, then 10, 20, 40 and from then on every 60 s. The TGP VIDEO
+tab shows TRYING AGAIN with the reason, and keeps showing it during each try
+until the stream has stayed up for `probe_s`. The stream comes back by itself
+when the server does. STOP STREAM then START STREAM tries at once.
+
+`probe_s` is 8 because ffmpeg waits 3 s for an SRT server that does not
+answer before it stops, and SRT is how the gateway publishes to a MediaMTX
+server or a video lease: such a try must not count as a stream. Until one
+try has stopped at once the gateway cannot tell the two apart, so the tab
+still shows STREAMING during the first round after START STREAM (about 3 s
+for each encoder it tries: four with `encoder = 'auto'`), and during the
+first restart of a stream that had been running (STARTING for `restart_s`,
+then STREAMING for about 3 s). From then on it says TRYING AGAIN.
+With your own `rtsp://` or `rtmp://` address ffmpeg may wait longer than
+`probe_s` for a server that does not answer. Such a try counts as a short
+stream: it is tried again every `restart_s`, and the tab shows STREAMING
+during each try. None of this has been tried against a real server yet.
+
+### Stream address
+
+| `url` | What it is | ATAK |
+|---|---|---|
+| `udp://239.255.17.40:17400` | MPEG-TS multicast on the LAN, any number of viewers, no server | opens `udp://239.255.17.40:17400` |
+| `udp://192.168.1.50:17400` | MPEG-TS straight to one EUD | opens `udp://192.168.1.50:17400` on that EUD |
+| `rtsp://127.0.0.1:8554/hog11` + `advertise_url = 'rtsp://<this PC>:8554/hog11'` | push to an RTSP server such as MediaMTX on this PC (the same set-up ArmaTAK's UAV video uses); best over Wi-Fi and the WAN | opens the RTSP address |
+| `srt://0.0.0.0:17400` + `advertise_url = 'srt://<this PC>:17400'` | SRT listener, one viewer | opens the SRT address |
+
+`{unit}` in `url` or `advertise_url` is the player's DCS unit name (letters,
+digits, `-` and `_` only), so one setting can give each jet its own path.
+
+Give each jet on the same network its own port (or path). Multicast over
+Wi-Fi drops packets at higher bitrates; use unicast or RTSP for a phone on
+Wi-Fi.
+
+### MediaMTX / CloudTAK video server
+
+To reach ATAK, WinTAK and TABTAK users anywhere (and the Arma side through
+ArmaTAK), publish to a MediaMTX server, such as the one CloudTAK runs for its
+video leases. ffmpeg calls the server over SRT; viewers read RTSP from it.
+
+```lua
+tgp_video = {
+    mediamtx = { host = 'video.example.com', path = '<lease path>' },
+}
+```
+
+That is the same as
+
+```lua
+url = 'srt://video.example.com:8890?streamid=publish:<lease path>&latency=200000&mode=caller',
+advertise_url = 'rtsp://video.example.com:8554/<lease path>',
+```
+
+| `mediamtx` key | Default | |
+|---|---|---|
+| `host` | | the server's name or address |
+| `path` | | the stream path: a CloudTAK lease's path, or e.g. `'tgp-{unit}'` |
+| `srt_port`, `rtsp_port` | `8890`, `8554` | |
+| `latency_ms` | `200` | SRT latency |
+| `publish_user`, `publish_pass` | none | the lease's publish login, when it has one (`streamid=publish:path:user:pass`) |
+| `read_user`, `read_pass` | none | the lease's read login; goes into the advertised RTSP address |
+
+CloudTAK by hand: create a video lease in CloudTAK (Videos > new lease) and
+use its path. A lease is one stream, so give each jet its own lease. A plain
+MediaMTX server that accepts any path can use `path = 'tgp-{unit}'` instead.
+
+### Pasting a lease address in the TGP tab
+
+The TGP VIDEO tab has a box for the pilot's own stream address, so a lease
+made for them needs no edit of the settings file. Paste the lease's address
+and press SAVE ADDRESS:
+
+- `rtsp://[user:pass@]host[:8554]/<lease path>`, as CloudTAK shows it, or
+- `srt://host[:8890]?streamid=publish:<lease path>[:user:pass]`.
+
+A login inside the address is the one for streaming (CloudTAK's stream
+login). The Viewer login box takes the lease's read login as
+`user:password`; ATAK needs it to watch a lease that has logins.
+
+The address is checked before it is used (server name, port, path and
+logins may only hold characters that are safe on ffmpeg's command line); a
+refused paste changes nothing. It is saved in
+`Saved Games\DCS\Config\ArmaTAK-TGP-address.txt`, one `key=value` per
+line, and read (and checked again) at the next start; `ArmaTAK-SADL.lua` is
+never rewritten. Other `mediamtx` keys in the settings, such as
+`latency_ms`, still apply. A running stream restarts on the new address.
+CLEAR deletes the file and returns to the order below. Passwords are shown
+as `***` in the tab and left out of the log; the file holds them in plain
+text, like the settings file does.
+
+### CloudTAK lease, automatic
+
+The gateway can get the lease itself when the pilot presses START STREAM, so
+nobody creates leases or pastes paths. There are two ways, and both can be
+set at once:
+
+| | Who holds the CloudTAK token | Pilot sets |
+|---|---|---|
+| **Server hub** | the DCS server's SADL hub (`[video]` in `sadl-hub.toml`, [hub.md](hub.md#tgp-video-leases)) | nothing |
+| **Own token** | each pilot, in `Config\ArmaTAK-SADL.lua` | `tgp_video.cloudtak` |
+
+Order on START STREAM:
+
+1. **The pilot's own address**. First one saved in the TGP tab (below),
+   then one in the settings: a lease path in `mediamtx` (for example a
+   permanent lease an admin made for a regular pilot) or a `url`. No lease
+   is asked for.
+2. **The hub's lease**, when the pilot is linked to a hub that offers one.
+3. **The pilot's own token** (single player, a server without a hub, a hub
+   without CloudTAK).
+4. Otherwise the default LAN multicast address.
+ The TGP tab shows which lease is in use, how long
+it has left, and what went wrong if there is none.
+
+Own token: in CloudTAK open *Settings > API Tokens*, create a token, and put
+it in the settings once:
+
+```lua
+tgp_video = {
+    cloudtak = { url = 'https://map.example.com', token = 'etl.eyJ...' },
+}
+```
+
+On START the gateway asks `POST /api/video/lease` for a 24 hour lease named
+after the player, streams to it and advertises its RTSP address in the jet's
+CoT. The lease is kept in `Config\ArmaTAK-TGP-lease.json` and used again
+(after asking CloudTAK that it still exists) until it has less than an hour
+left, so ATAK keeps one address for the day; then a new one is asked for.
+The request is made by Windows' own `curl.exe` in the background. The token
+is never written to the log or put on a command line. Treat the settings
+file like a password all the same: the token can do whatever your CloudTAK
+login can.
+
+| `cloudtak` key | Default | |
+|---|---|---|
+| `url` | | the CloudTAK server, `https://...` |
+| `token` | | your CloudTAK API token |
+| `hours` | `24` | lease length; CloudTAK allows a normal user up to 24 |
+| `name` | `'DCS TGP {player}'` | the lease's name in CloudTAK |
+| `secure` | `false` | separate publish and read logins on the lease |
+| `channel`, `share`, `publish` | none, `false`, `false` | a TAK channel that may manage the lease / sees it in TAK Server's video list |
+| `recording` | `false` | CloudTAK records the stream |
+| `renew_min` | `60` | a kept lease with less than this many minutes left is replaced |
+| `media_host` | the `url` host | the video (MediaMTX) host, when it differs |
+| `curl` | `'curl.exe'` | or a full path |
+
+The `mediamtx` keys `srt_port`, `rtsp_port` and `latency_ms` still apply to a
+leased stream.
+
+**Arma (ArmaTAK).** The Arma proxy of the jet carries the same stream on its
+icon when the server's CBA setting *ArmaTAK > DCS > DCS TGP video URL
+template* is the read address, e.g. `rtsp://video.example.com:8554/<lease path>`
+(one jet) or `rtsp://video.example.com:8554/tgp-{dcsUnit}` (ArmaTAK's
+`{dcsUnit}` is the same name as the gateway's `{unit}`). TABTAK shows
+*Watch video* on the icon.
+
+Check the stream from any PC: `ffplay -rtsp_transport tcp rtsp://video.example.com:8554/<lease path>`.
+
+### Which client plays which address
+
+With no lease and no address set, the stream is UDP multicast. A media server
+(`mediamtx`, `cloudtak` or the hub's lease) is published to over SRT and
+advertised as **RTSP**; so is your own `rtsp://` server. The gateway
+advertises SRT only when you set an `srt://` address yourself.
+
+| Address in the jet's CoT | ATAK | TABTAK video window | `ffplay` / VLC |
+|---|---|---|---|
+| `rtsp://` | yes | yes | yes |
+| `udp://` multicast or unicast | yes, on the same LAN | not tested | yes |
+| `srt://` | depends on the ATAK version | no | yes |
+
+For viewers on TABTAK, or away from the LAN, use a media server.
+
+A plain `srt://` URL with a `streamid=` also calls out (`mode=caller`);
+without one it listens (`mode=listener`), as before.
+
+## Limits
+
+- The stream is only as good as the exported MFCD: its size sets the detail.
+- The pod's zoom is not read, so the drawn field of view uses `sensor_fov`.
+- With the SADL hub, the PPLI reaches ATAK through the hub, but the video does
+  not: `url` / `advertise_url` must be reachable from the EUD (RTSP server on
+  the WAN, or a VPN). A CloudTAK lease (above) is such a server.
+- A lease that runs out while streaming is replaced when the stream next
+  restarts; ATAK then gets the new address with the jet's next PPLI.
+- AH-64D: `TEDAC` is the CPG's; in the pilot seat set
+  `viewport = { ['AH-64D_BLK_II'] = { 'RIGHT_MFCD' } }` and put the TADS
+  video on the right MPD.
+- OH-58D (not yet flown with the stream): the right MFD (`RIGHT_MFCD`) is streamed, so put the
+  mast mounted sight on it. The Kiowa's MFDs are 4:3 and DCS stretches them
+  over the square export; the stream is scaled back to 4:3 (`aspect`). For
+  the left seat's MFD set `viewport = { OH58D = { 'LEFT_MFCD' } }` and export
+  `LEFT_MFCD` in your own monitor setup. No sight line is drawn on the map:
+  the gateway does not read where the sight looks.

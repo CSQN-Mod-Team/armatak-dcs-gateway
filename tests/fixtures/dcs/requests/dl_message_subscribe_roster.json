@@ -1,0 +1,7 @@
+{
+  "kind": "subscribe",
+  "reply_to": "source",
+  "roster": true,
+  "type": "dl_message",
+  "version": 1
+}

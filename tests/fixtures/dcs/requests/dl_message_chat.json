@@ -1,0 +1,17 @@
+{
+  "from": "ZU1",
+  "id": "TX1-fixture-dl_message_chat",
+  "kind": "text",
+  "lines": [
+    "Say when ready for a new tasking, then",
+    "hold at your present position"
+  ],
+  "recipient": {
+    "callsign": "HOG11",
+    "contact_uid": "DCS-Hog_1-1",
+    "dcs_unit": "Hog 1-1"
+  },
+  "reply_to": "source",
+  "type": "dl_message",
+  "version": 1
+}

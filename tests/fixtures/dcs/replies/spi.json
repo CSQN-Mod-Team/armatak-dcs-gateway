@@ -1,0 +1,13 @@
+{
+  "alt_m": 300,
+  "broadcast_on": true,
+  "broadcast_set": true,
+  "coord_frame": "wgs84",
+  "dcs_unit": "Hog 1-1",
+  "lat": 42.01,
+  "lon": 42,
+  "own_tn": "0101",
+  "source": "TGP",
+  "type": "spi",
+  "version": 1
+}

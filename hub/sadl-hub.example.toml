@@ -1,0 +1,112 @@
+# ArmaTAK SADL hub config. Copy to sadl-hub.toml and run:
+#   python sadl_hub.py --gen-cert hub.example.org -c sadl-hub.toml   (once: self-signed cert, prints the pin)
+#   python sadl_hub.py -c sadl-hub.toml
+# Every key is optional except hub.admin_token. See docs/hub.md.
+
+[hub]
+# What pilots' clients dial (sent to them in the pairing line). Use the hub
+# machine's public name or IP, and forward this TCP port to it.
+public_url = "wss://hub.example.org:17300/sadl"
+# Shared secret with the server hook (Saved Games\DCS\Config\ArmaTAK-SADL-hub.lua).
+# Also opens https://<host>:17300/status (JSON) with "Authorization: Bearer <token>".
+admin_token = "change-me-to-a-long-random-string"
+log_dir = "logs"            # JSON-lines event log, one file per UTC day
+log_keep_days = 14
+pair_resend_s = 30          # re-send a pairing line until the client links; the wait doubles each time, to 10 min
+client_timeout_s = 45
+
+[clients]                   # pilots' client mods (TLS WebSocket, outbound from them)
+host = "0.0.0.0"
+port = 17300
+tls = true                  # false only for LAN tests (then public_url = "ws://...")
+cert = "hub-cert.pem"
+key = "hub-key.pem"
+max_conns_per_addr = 16     # open connections per address (players behind one router share one)
+max_conns = 256
+
+[server_hook]               # the DCS server's hook on this machine; keep it on localhost
+host = "127.0.0.1"
+port = 17302
+# true when the DCS server is another machine: its hook then connects to
+# public_url over TLS and proves itself with admin_token (16 characters or more).
+remote = false
+
+[jtac_udp]                  # ArmaTAK / composer cas_request + dl_message JSON
+enabled = true
+host = "0.0.0.0"
+port = 17200
+reply_port = 17201          # replies go to the sender's host on this port, or to
+                            # the port it sent from if it asks ("reply_to": "source")
+coalition = "blue"          # "blue", "red" or "any": which jets this input may task
+# Who may send (docs/hub.md, "Who can task the jets"). Not set: loopback and
+# private LAN only. List your JTACs' public addresses here; ["any"] = anyone.
+# allow = ["127.0.0.1/32", "203.0.113.7/32"]
+spi_subscribe_s = 600       # a sender gets jets' SPI this long after its last message
+frame = "arma"              # positions from and to these senders when they do not say ("arma" or "wgs84")
+roster_interval_s = 3       # jet list to senders that ask (ArmaTAK): repeated this often,
+roster_subscribe_s = 90     # until this long after their last ask
+
+[cot_tcp]                   # ATAK / WinTAK connect here as a TAK "server" (TCP, plain XML CoT)
+enabled = true
+host = "0.0.0.0"
+port = 8087
+coalition = "blue"
+# allow = ["127.0.0.1/32", "203.0.113.7/32"]   # as above; not set: LAN only
+max_conns_per_addr = 4
+max_conns = 64
+idle_timeout_s = 300        # close an EUD connection that sent nothing for this long (0 = never)
+tls = false                 # true: TLS with cert/key below, or clients.cert/key
+# TLS for TABTAK, ATAK and WinTAK: `python sadl_hub.py -c sadl-hub.toml --eud-certs <host> --eud <name>`
+# writes the files and prints these lines (docs/hub.md, JTACs).
+# cert = "eud-certs/eud-server.pem"
+# key = "eud-certs/eud-server.key"
+# client_ca = "eud-certs/eud-ca.pem"   # refuse a EUD without a certificate from this CA
+relay_between_euds = true   # EUDs see each other's CoT through the hub
+frame = "wgs84"             # "arma" when the EUDs' map is fed by ArmaTAK, "wgs84" on the DCS theatre map
+
+[placement]                 # where the Arma terrain sits on the DCS theatre (docs/hub.md)
+# Point at the mission's SRS_A3_Map.hpp (made with SRS-A3 tools/Map-placement.html),
+# relative to this config file ...
+# file = "SRS_A3_Map.hpp"
+# ... or give the same values here. Nothing set: positions are not shifted.
+# world = "salkhad"
+# mode = 0
+# shift = [0.0, 0.0]        # degrees latitude, longitude added to an Arma position
+
+[tak_server]                # the hub as a client of your TAK Server (docs/hub.md, "TAK Server")
+enabled = false
+# host = "tak.example.org"
+port = 8089                 # the TLS streaming port
+# cert = "sadl-hub.pem"     # the hub's own client certificate and key (PEM, not .p12)
+# key = "sadl-hub.key"      # full Windows paths go in single quotes: 'C:\tak\sadl-hub.key'
+# key_password = ""         # the key's passphrase, if it has one
+# ca = "ca.pem"             # the server's CA, PEM
+# server_name = ""          # the name in the server's certificate, when it is not `host`
+check_hostname = true       # false: check the CA only (TAK's own certificates often carry no address)
+coalition = "blue"          # "blue", "red" or "any": which jets appear there and may be tasked
+
+[video]                     # TGP video: CloudTAK leases for the pilots, asked for by the hub
+# When a pilot presses START STREAM, the hub asks this CloudTAK server for a
+# video lease for that jet and sends the pilot only the stream address. The
+# token stays on this machine. Leave both empty to switch it off (pilots can
+# then use their own CloudTAK token, docs/tgp-video.md).
+# cloudtak_url = "https://map.example.org"
+# cloudtak_token = "etl...."   # CloudTAK > Settings > API Tokens, of the account that should own the leases
+hours = 24                  # lease length; CloudTAK allows a normal user up to 24
+name = "DCS TGP {callsign}" # the lease's name in CloudTAK: {callsign} {unit} {player}
+secure = false              # true: separate publish / read logins on each lease
+# channel = "Blue"          # with share / publish: a TAK channel that may manage / list the streams
+# share = false
+# publish = false
+renew_min = 60              # a kept lease with less than this many minutes left is replaced
+# media_host = "video.example.org"   # the MediaMTX host, when it is not the CloudTAK host
+srt_port = 8890
+rtsp_port = 8554
+
+[routing]
+pending_ttl_s = 900         # forget a tasking with no reply after this long
+unassigned_ttl_s = 600
+fallback = "f10"            # jet without the mod: "f10" (mark + group text) or "none"
+rate_per_10s = 6            # taskings per JTAC address per 10 s
+max_skew_s = 3600           # refuse a 9-line this far behind the hub's clock (0 = never)
+repeat_s = 30               # the same 9-line for a jet within this long goes in once

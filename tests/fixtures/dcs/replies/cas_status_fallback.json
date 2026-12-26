@@ -1,0 +1,8 @@
+{
+  "dcs_unit": "Hog 1-1",
+  "id": "fixture-cas_status_fallback",
+  "reason": "jet has no SADL mod; sent as F10 mark and text",
+  "status": "fallback",
+  "type": "cas_status",
+  "version": 1
+}

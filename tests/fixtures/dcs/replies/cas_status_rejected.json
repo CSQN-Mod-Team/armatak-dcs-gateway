@@ -1,0 +1,8 @@
+{
+  "dcs_unit": "Hog 1-1",
+  "id": "fixture-cas_status_rejected",
+  "reason": "unknown coord_frame mgrs",
+  "status": "rejected",
+  "type": "cas_status",
+  "version": 1
+}

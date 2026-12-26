@@ -1,0 +1,1015 @@
+-- armatak_tgp_video.lua -- streams the targeting pod picture to ATAK (ROVER-style).
+--
+-- DCS draws the TGP page on an MFCD. Exported to its own viewport (Options >
+-- System > Monitors, a MonitorSetup file that places e.g. RIGHT_MFCD), that
+-- MFCD is a fixed rectangle of the screen. ffmpeg captures the rectangle,
+-- encodes H.264 and sends it as MPEG-TS (UDP, unicast or multicast), to an
+-- RTSP/RTMP server, or as an SRT listener. The jet's CoT PPLI then carries a
+-- <__video> ConnectionEntry (ATAK: tap the jet, or the Video tool, to watch)
+-- and, while the TGP owns the SPI, a <sensor> with the pod's line of sight
+-- (ATAK draws the sensor's field of view on the map).
+--
+-- Pure Lua over the native module's proc_* (armatak_sadl.dll), so it can be
+-- tested with mocks.
+--   local TV = require('armatak_tgp_video')
+--   local s = TV.new(cfg.tgp_video, native, log)
+--   s:set_on(true)              -- the pilot's START STREAM (or autostart = true)
+--   s:tick(now, unit_type)      -- each frame: starts / restarts / stops ffmpeg
+--   s:detail(pos, spi_snap)     -- extra CoT <detail> XML for the PPLI ('' when off)
+--   s:status(now, unit_type)    -- what the composer window's TGP tab shows
+--   s:stop(reason)
+local M = {}
+
+M.DEFAULTS = {
+    -- false: no TGP streaming at all (the TGP tab says so).
+    enabled = true,
+    -- false: the pilot starts the stream from the TGP tab of the composer
+    -- window (Ctrl+Shift+D); true: it starts on every spawn in a listed type.
+    autostart = false,
+    -- 'auto': the first ffmpeg.exe found in the mod's bin folder, C:\ffmpeg\*,
+    -- winget / scoop / chocolatey installs, Program Files, else on PATH.
+    -- Or a full path.
+    ffmpeg = 'auto',
+    -- 'ddagrab' (Desktop Duplication, ffmpeg 6.1+, physical pixels, cheap),
+    -- 'gfxcapture' (Windows.Graphics.Capture of the DCS window itself, ffmpeg
+    -- 8.1+; a part of the window past the screen edge comes out black), or 'gdigrab'
+    -- (any ffmpeg; Windows display scaling must be 100%).
+    capture = 'ddagrab',
+    window_exe = 'DCS.exe',     -- gfxcapture: the window to capture (regex on the exe name)
+    priority = 'normal',        -- ffmpeg's process priority ('below_normal' starved it on a busy PC)
+    -- ddagrab: 'auto' finds the monitor that holds the region (any adapter,
+    -- virtual monitors included); or a number (ffmpeg's output_idx on
+    -- `adapter`), then the region is relative to it.
+    monitor = 'auto',
+    adapter = 0,
+    -- Where DCS's window starts on the desktop (fullscreen / borderless: the
+    -- main monitor's top-left, 0, 0). Viewport positions are inside the window.
+    window_x = 0, window_y = 0,
+    -- The exported MFCD's rectangle, in screen pixels. 'auto': read it from
+    -- the monitor setup selected in DCS (Config\options.lua) and its file in
+    -- Saved Games\DCS\Config\MonitorSetup (or the DCS install's), using the
+    -- viewport named in `viewport`. Or a fixed { x =, y =, w =, h = }.
+    region = 'auto',
+    -- The exported viewport that shows the pod (A-10C II, F/A-18C, F-16C:
+    -- the right MFCD/DDI/MFD; AH-64D: the CPG's TEDAC, else the right MPD;
+    -- OH-58D: the right MFD with the mast mounted sight on it, else the left).
+    viewport = { default = { 'RIGHT_MFCD' }, ['AH-64D_BLK_II'] = { 'TEDAC', 'RIGHT_MFCD' },
+                 OH58D = { 'RIGHT_MFCD', 'LEFT_MFCD' } },
+    -- The display's real shape (width / height) where it is not the shape of
+    -- the exported rectangle: the OH-58D's MFD is 4:3 and DCS stretches it
+    -- over a square export. The stream is scaled back to this shape.
+    aspect = { OH58D = 4 / 3 },
+    -- What the feed is called in ATAK ('<callsign> TGP', '<callsign> MMS').
+    sensor_name = { default = 'TGP', OH58D = 'MMS' },
+    aircraft = {},              -- fixed region per type, e.g. { ['FA-18C_hornet'] = { x = 1920, y = 0, w = 640, h = 640 } }
+    -- Stream only in these aircraft (DCS type names).
+    types = { 'A-10C_2', 'A-10C', 'FA-18C_hornet', 'F-16C_50', 'AH-64D_BLK_II', 'OH58D' },
+    fps = 25,
+    height = 480,               -- output picture height (width keeps the aspect)
+    bitrate_k = 1500,
+    -- 'auto' tries the hardware encoders, then x264; or name one.
+    encoder = 'auto',
+    encoders = { 'h264_nvenc', 'h264_amf', 'h264_qsv', 'libx264' },
+    -- Where ffmpeg sends: udp://host:port (MPEG-TS; a 224-239.x.x.x group is
+    -- multicast), rtsp://server:8554/path, rtmp://..., srt://0.0.0.0:port (listener).
+    url = 'udp://239.255.17.40:17400',
+    ttl = 1,                    -- multicast hops
+    -- What ATAK opens, when it is not `url` (an RTSP server's read address,
+    -- or srt://<this PC's LAN IP>:port for the SRT listener).
+    advertise_url = nil,
+    alias = nil,                -- video name in ATAK (default '<callsign> TGP'; OH-58D '<callsign> MMS')
+    -- Publish to a MediaMTX server (e.g. CloudTAK's video service) instead:
+    -- sets url (SRT publish) and advertise_url (RTSP read) from one path.
+    --   mediamtx = { host = 'map.example.com', path = 'hog11' }
+    -- Optional keys: srt_port (8890), rtsp_port (8554), latency_ms (200),
+    -- publish_user/publish_pass, read_user/read_pass (a CloudTAK lease's
+    -- logins, when it has any). {unit} in path, url or advertise_url is the
+    -- player's DCS unit name (letters, digits, - and _), the same as
+    -- ArmaTAK's {dcsUnit}, so one setting serves every jet.
+    mediamtx = nil,
+    -- Or let the gateway get a CloudTAK video lease by itself when the pilot
+    -- presses START STREAM (armatak_tgp_lease.lua; it fills mediamtx in):
+    --   cloudtak = { url = 'https://map.example.com', token = 'etl....' }
+    -- token: the pilot's own CloudTAK API token. Optional keys: hours (24),
+    -- name ('DCS TGP {player}'), secure, channel, renew_min (60), media_host.
+    cloudtak = nil,
+    -- On a server whose SADL hub hands out video leases (docs/hub.md) the
+    -- hub's lease is used instead, with nothing to set here. false: never.
+    -- Order: an address set above (mediamtx with a path, or url) always
+    -- wins; then the hub's lease; then the cloudtak token.
+    hub_lease = true,
+    sensor = true,              -- <sensor> line of sight while the TGP owns the SPI
+    sensor_fov = 4,             -- degrees (the pod's zoom is not read)
+    sensor_types = { TGP = true },
+    restart_s = 5,              -- restart a stream that stopped (1 at least; the wait doubles, to a minute, while it stops at once)
+    -- A stream that stops sooner is tried again with the next encoder ('auto')
+    -- or after a longer wait. Well over the 3 s ffmpeg waits for an SRT server
+    -- that does not answer, so that such a try never counts as a stream.
+    probe_s = 8,
+    extra_args = '',            -- added before the output (e.g. '-vf hue=s=0'); an option given here replaces the gateway's own
+    -- UDP and SRT (MPEG-TS): seconds the pictures are stamped ahead of the
+    -- stream clock. ffmpeg's own 0.7 is that much delay in most players;
+    -- false leaves it to ffmpeg, for a player that stutters with less.
+    mux_delay_s = 0.1,
+    log_path = nil,             -- ffmpeg's own output (default Logs\ArmaTAK-TGP-ffmpeg.log)
+}
+
+local function copy(t)
+    local o = {}
+    for k, v in pairs(t) do o[k] = type(v) == 'table' and copy(v) or v end
+    return o
+end
+
+-- Defaults overlaid with the user's settings (nested tables key by key).
+function M.options(user)
+    local o = copy(M.DEFAULTS)
+    for k, v in pairs(user or {}) do
+        if type(v) == 'table' and type(o[k]) == 'table' and v[1] == nil and o[k][1] == nil then
+            for k2, v2 in pairs(v) do o[k][k2] = v2 end
+        else
+            o[k] = v
+        end
+    end
+    return o
+end
+
+local function esc(s)
+    return (tostring(s or ''):gsub('&', '&amp;'):gsub('"', '&quot;'):gsub('<', '&lt;'):gsub('>', '&gt;'))
+end
+
+-- {unit} -> the DCS unit name, made safe for a URL path (same rule as
+-- ArmaTAK's {dcsUnit}: anything but letters, digits, - and _ is dropped).
+function M.expand(s, vars)
+    if type(s) ~= 'string' then return s end
+    local unit = tostring((vars or {}).unit or ''):gsub('[^%w%-_]', '')
+    return (s:gsub('{unit}', function() return unit end))
+end
+
+-- The options with mediamtx turned into url/advertise_url and {unit}
+-- filled in. -> options copy | nil, why
+function M.resolve(o, vars)
+    local m = o.mediamtx
+    local uses = false
+    local tpl = { o.url or '', o.advertise_url or '', type(m) == 'table' and tostring(m.path or '') or '' }
+    for i = 1, 3 do
+        if tpl[i]:find('{unit}', 1, true) then uses = true end
+    end
+    if uses and M.expand('{unit}', vars) == '' then return nil, '{unit} used but the player unit name is unknown' end
+    local r = {}
+    for k, v in pairs(o) do r[k] = v end
+    if type(m) == 'table' then
+        local host = tostring(m.host or ''):match('^%s*(.-)%s*$')
+        local path = M.expand(tostring(m.path or ''), vars):gsub('^/+', '')
+        if host == '' or path == '' then return nil, 'mediamtx needs host and path' end
+        if path:find('[%s?&:#"]') then return nil, 'bad mediamtx path ' .. path end
+        local sid = 'publish:' .. path
+        if m.publish_user and m.publish_user ~= '' then
+            sid = sid .. ':' .. tostring(m.publish_user) .. ':' .. tostring(m.publish_pass or '')
+        end
+        r.url = string.format('srt://%s:%d?streamid=%s&latency=%d&mode=caller', host,
+            math.floor(tonumber(m.srt_port) or 8890), sid, math.floor((tonumber(m.latency_ms) or 200) * 1000))
+        local login = ''
+        if m.read_user and m.read_user ~= '' then
+            login = tostring(m.read_user) .. ':' .. tostring(m.read_pass or '') .. '@'
+        end
+        r.advertise_url = string.format('rtsp://%s%s:%d/%s', login, host, math.floor(tonumber(m.rtsp_port) or 8554), path)
+    else
+        r.url = M.expand(o.url, vars)
+        r.advertise_url = M.expand(o.advertise_url, vars)
+    end
+    return r
+end
+
+-- 'udp://239.1.2.3:5000?pkt_size=1316' -> 'udp', '239.1.2.3', 5000, '', query
+function M.parse_url(url)
+    if type(url) ~= 'string' then return nil end
+    local proto, rest = url:match('^%s*(%a[%w+.-]*)://(.-)%s*$')
+    if not proto then return nil end
+    local query = rest:match('%?(.*)$') or ''
+    rest = rest:gsub('%?.*$', '')
+    local auth, path = rest:match('^([^/]*)(/.*)$')
+    if not auth then auth, path = rest, '' end
+    auth = auth:gsub('^.*@', '')
+    local host, port = auth:match('^%[(.-)%]:(%d+)$')
+    if not host then host, port = auth:match('^(.-):(%d+)$') end
+    if not host then host = auth end
+    if host == '' then return nil end
+    return proto:lower(), host, tonumber(port), path, query
+end
+
+function M.is_multicast(host)
+    local a = tonumber(tostring(host):match('^(%d+)%.%d+%.%d+%.%d+$'))
+    return a ~= nil and a >= 224 and a <= 239
+end
+
+local function q(s)   -- quote one command-line argument
+    s = tostring(s)
+    if s ~= '' and not s:find('[%s"]') then return s end
+    return '"' .. s:gsub('"', '\\"') .. '"'
+end
+
+-- Runs a DCS settings file (options.lua, a MonitorSetup) in an empty
+-- environment. -> env | nil, why
+local function runFile(path, env, read)
+    local src = read(path)
+    if not src then return nil, 'cannot read ' .. path end
+    if src:sub(1, 3) == '\239\187\191' then src = src:sub(4) end
+    local chunk, err = loadstring(src, '@' .. path)
+    if not chunk then return nil, err end
+    setfenv(chunk, setmetatable(env, { __index = { math = math, string = string, table = table,
+        pairs = pairs, ipairs = ipairs, tonumber = tonumber, tostring = tostring, type = type } }))
+    local ok, e = pcall(chunk)
+    if not ok then return nil, e end
+    return env
+end
+
+local function readFile(path)
+    local f = io.open(path, 'rb')
+    if not f then return nil end
+    local s = f:read('*a')
+    f:close()
+    return s
+end
+
+-- The viewport rectangle from DCS's selected monitor setup.
+-- writedir: Saved Games\DCS\ ; installdir: the DCS install (optional).
+-- -> { x, y, w, h, name } | nil, why
+function M.monitor_viewport(names, writedir, installdir, read)
+    read = read or readFile
+    local env, err = runFile(writedir .. 'Config\\options.lua', {}, read)
+    if not env then return nil, 'options.lua: ' .. tostring(err) end
+    local g = type(env.options) == 'table' and env.options.graphics or nil
+    if type(g) ~= 'table' then return nil, 'options.lua has no graphics' end
+    local setup = g.multiMonitorSetup
+    if not setup or setup == '' then return nil, 'no monitor setup selected' end
+    local w, h = tonumber(g.width), tonumber(g.height)
+    if not w or not h then return nil, 'options.lua has no resolution' end
+    local screen = { width = w, height = h, aspect = w / h }
+    local file, why
+    for _, dir in ipairs({ writedir, installdir }) do
+        if dir then
+            local p = dir .. 'Config\\MonitorSetup\\' .. setup .. '.lua'
+            if read(p) then
+                file, why = runFile(p, { screen = screen, _ = function(x) return x end }, read)
+                if file then break end
+            end
+        end
+    end
+    if not file then return nil, 'monitor setup "' .. setup .. '": ' .. tostring(why or 'file not found') end
+    for _, n in ipairs(type(names) == 'table' and names or { names }) do
+        local v = file[n]
+        if type(v) == 'table' and tonumber(v.width) and tonumber(v.height) then
+            -- the launcher's setup says where the window starts (above / left of the main monitor)
+            local win = type(file.ARMATAK_WINDOW) == 'table' and file.ARMATAK_WINDOW or nil
+            local wx, wy = win and tonumber(win.x) or 0, win and tonumber(win.y) or 0
+            return { x = (tonumber(v.x) or 0) + wx, y = (tonumber(v.y) or 0) + wy, w = tonumber(v.width),
+                     h = tonumber(v.height), name = n, setup = setup, wx = wx, wy = wy }
+        end
+    end
+    return nil, 'monitor setup "' .. setup .. '" does not export ' .. table.concat(type(names) == 'table' and names or { names }, ' or ')
+end
+
+-- The capture rectangle for an aircraft type. -> { x, y, w, h } | nil, why
+function M.region_for(o, unit_type, dirs)
+    local r = (o.aircraft or {})[unit_type] or o.region
+    if r == 'auto' or r == nil then
+        local vp = o.viewport or {}
+        local names = type(vp) == 'string' and { vp } or vp[unit_type] or vp.default or { 'RIGHT_MFCD' }
+        if not dirs or not dirs.writedir then return nil, 'region auto: no Saved Games path' end
+        local why
+        r, why = M.monitor_viewport(names, dirs.writedir, dirs.installdir, dirs.read)
+        if not r then return nil, why end
+    end
+    if type(r) ~= 'table' then return nil, 'bad region' end
+    local function even(v, d) v = math.floor(tonumber(v) or d); return v - v % 2 end
+    return { x = math.floor((tonumber(r.x) or 0) + (tonumber(o.window_x) or 0)),
+             y = math.floor((tonumber(r.y) or 0) + (tonumber(o.window_y) or 0)),
+             w = even(r.w, 600), h = even(r.h, 600), name = r.name, setup = r.setup,
+             wx = (tonumber(r.wx) or 0) + (tonumber(o.window_x) or 0), wy = (tonumber(r.wy) or 0) + (tonumber(o.window_y) or 0) }
+end
+
+-- The display output (native.display_outputs()) holding a desktop rectangle.
+-- outputs: a list or a function returning one. -> output | nil, why
+function M.pick_output(outputs, x, y, w, h)
+    if type(outputs) == 'function' then
+        local ok, l = pcall(outputs)
+        outputs = ok and l or nil
+    end
+    if type(outputs) ~= 'table' or #outputs == 0 then return nil, 'no display outputs (set monitor = <number>)' end
+    for _, o in ipairs(outputs) do
+        if x >= o.x and y >= o.y and x + w <= o.x + o.w and y + h <= o.y + o.h then return o end
+    end
+    return nil, string.format('region %d,%d %dx%d is not inside one monitor', x, y, w, h)
+end
+
+-- How long a stream must stay up to count as started (tgp_video.probe_s).
+local function probe_s(o)
+    local p = tonumber(o.probe_s)
+    if not p or p ~= p or p < 0 then p = M.DEFAULTS.probe_s end
+    return p
+end
+
+local ENCODER_ARGS = {
+    libx264 = '-c:v libx264 -preset ultrafast -tune zerolatency',
+    -- -delay 0: without it NVENC holds two frames back (80 ms at 25 fps)
+    h264_nvenc = '-c:v h264_nvenc -preset p1 -tune ll -zerolatency 1 -delay 0',
+    h264_amf = '-c:v h264_amf -usage lowlatency -quality speed',
+    -- -async_depth 1: without it QSV holds four frames back
+    h264_qsv = '-c:v h264_qsv -preset veryfast -async_depth 1',
+}
+
+-- The ffmpeg command line for one encoder. -> string | nil, why
+function M.command(o, unit_type, encoder, dirs)
+    local r, rwhy = M.region_for(o, unit_type, dirs)
+    if not r then return nil, rwhy end
+    if r.w < 16 or r.h < 16 then return nil, 'capture region too small' end
+    local proto, host, port = M.parse_url(o.url)
+    if not proto then return nil, 'bad url ' .. tostring(o.url) end
+    local fps = math.max(1, math.floor(tonumber(o.fps) or 25))
+    local h = math.floor(tonumber(o.height) or r.h)
+    h = h - h % 2
+    local asp = type(o.aspect) == 'table' and tonumber(o.aspect[unit_type]) or tonumber(o.aspect)
+    local sw = -2
+    if asp and asp > 0 then sw = math.floor(h * asp + 0.5); sw = sw - sw % 2 end
+    -- setsar: a stretched export scaled back to the display's shape has square pixels again
+    local scale = string.format('scale=%d:%d:flags=bilinear,%sformat=yuv420p', sw, h, sw > 0 and 'setsar=1,' or '')
+    local ff = o.ffmpeg
+    if ff == nil or ff == '' or ff == 'auto' then ff = 'ffmpeg' end
+    -- o.keys: ffmpeg's stdin is a pipe and a 'q' in it ends the stream (S:stop)
+    local args = { q(ff), '-hide_banner -loglevel warning' .. (o.keys and '' or ' -nostdin') }
+    if o.capture == 'gdigrab' then
+        args[#args + 1] = string.format('-f gdigrab -framerate %d -draw_mouse 0 -offset_x %d -offset_y %d -video_size %dx%d -i desktop',
+            fps, r.x, r.y, r.w, r.h)
+        args[#args + 1] = '-vf ' .. q(scale)
+    elseif o.capture == 'gfxcapture' then
+        -- window client area: the viewport's own coordinates, no window offset
+        local wx = r.x - math.floor(r.wx or 0)   -- window client area: back to viewport coordinates
+        local wy = r.y - math.floor(r.wy or 0)
+        args[#args + 1] = '-f lavfi -i ' .. q(string.format(
+            'gfxcapture=window_exe=%s:capture_cursor=0:max_framerate=%d', o.window_exe or 'DCS.exe', fps))
+        args[#args + 1] = '-r ' .. fps .. ' -vf ' .. q(string.format('hwdownload,format=bgra,crop=%d:%d:%d:%d,', r.w, r.h, wx, wy) .. scale)
+    elseif o.capture == 'ddagrab' or o.capture == nil then
+        local idx, ox, oy, adapter = tonumber(o.monitor), r.x, r.y, tonumber(o.adapter) or 0
+        if not idx then
+            local out, why = M.pick_output(dirs and dirs.outputs, r.x, r.y, r.w, r.h)
+            if not out then return nil, why end
+            idx, ox, oy, adapter = out.idx, r.x - out.x, r.y - out.y, out.adapter or 0
+        end
+        -- ddagrab as a filter-graph source, so it captures on the adapter
+        -- that owns the monitor (a virtual monitor has its own).
+        -- ffmpeg hands an encoder the first device of a type it can use: NVENC
+        -- would take the capture adapter's D3D11 device (e.g. an AMD iGPU) and
+        -- fail with "no encode device", so give it a CUDA device (after the
+        -- D3D11 one: the other order breaks ddagrab).
+        args[#args + 1] = string.format('-init_hw_device d3d11va=tgp:%d%s -filter_hw_device tgp', math.floor(adapter),
+            encoder == 'h264_nvenc' and ' -init_hw_device cuda=nv' or '')
+        args[#args + 1] = '-filter_complex ' .. q(string.format(
+            'ddagrab=output_idx=%d:framerate=%d:draw_mouse=0:offset_x=%d:offset_y=%d:video_size=%dx%d,hwdownload,format=bgra,',
+            math.floor(idx), fps, ox, oy, r.w, r.h) .. scale)
+    else
+        return nil, 'unknown capture ' .. tostring(o.capture)
+    end
+    local enc = ENCODER_ARGS[encoder]
+    if not enc then return nil, 'unknown encoder ' .. tostring(encoder) end
+    local kb = math.max(100, math.floor(tonumber(o.bitrate_k) or 1500))
+    args[#args + 1] = string.format('%s -bf 0 -g %d -b:v %dk -maxrate %dk -bufsize %dk -an', enc, fps * 2, kb, kb, math.floor(kb / 2))
+    -- MPEG-TS (UDP and SRT): ffmpeg stamps every picture 0.7 s ahead of the
+    -- stream clock, and a player that follows the clock shows them that much later.
+    if (proto == 'udp' or proto == 'srt') and o.mux_delay_s ~= false then
+        local d = tonumber(o.mux_delay_s)
+        if not d or d ~= d or d < 0 or d > 10 then d = M.DEFAULTS.mux_delay_s end
+        args[#args + 1] = string.format('-muxdelay %g', d)
+    end
+    -- The pilot's own options come after everything set above: ffmpeg keeps
+    -- the last value it is given, so theirs stand.
+    if o.extra_args and o.extra_args ~= '' then args[#args + 1] = o.extra_args end
+    local out
+    if proto == 'udp' then
+        local opts = 'pkt_size=1316'
+        if M.is_multicast(host) then opts = opts .. '&ttl=' .. math.floor(tonumber(o.ttl) or 1) end
+        local base = o.url:gsub('%?.*$', '')
+        local given = o.url:match('%?(.*)$')
+        out = '-f mpegts -mpegts_flags resend_headers -flush_packets 1 ' .. q(base .. '?' .. (given and (given .. '&') or '') .. opts)
+    elseif proto == 'srt' then
+        local given = o.url:match('%?(.*)$')
+        local url = o.url
+        -- a streamid means publishing to a server (MediaMTX: publish:<path>),
+        -- so call it; otherwise listen for one viewer
+        local mode = (given and given:find('streamid=')) and 'caller' or 'listener'
+        if not (given and given:find('mode=')) then url = url .. (given and '&' or '?') .. 'mode=' .. mode end
+        out = '-f mpegts -flush_packets 1 ' .. q(url)
+    elseif proto == 'rtsp' then
+        out = '-f rtsp -rtsp_transport tcp ' .. q(o.url)
+    elseif proto == 'rtmp' or proto == 'rtmps' then
+        out = '-f flv ' .. q(o.url)
+    else
+        return nil, 'unsupported url ' .. proto .. '://'
+    end
+    args[#args + 1] = out
+    return table.concat(args, ' ')
+end
+
+-- The URL ATAK should open. -> url | nil, why
+function M.view_url(o)
+    local u = o.advertise_url
+    if u and u ~= '' then return u end
+    local proto, host = M.parse_url(o.url)
+    if not proto then return nil, 'bad url' end
+    if host == '0.0.0.0' or host == '127.0.0.1' or host == 'localhost' then
+        return nil, 'set advertise_url (ffmpeg ' .. proto .. ' on ' .. host .. ' is not reachable from ATAK)'
+    end
+    return (o.url:gsub('%?.*$', ''))
+end
+
+-- <__video> with a ConnectionEntry (what ATAK's VideoDetailHandler reads).
+function M.video_detail(url, uid, alias)
+    local proto, host, port, path = M.parse_url(url)
+    if not proto then return '' end
+    return string.format('<__video uid="%s" url="%s"><ConnectionEntry uid="%s" alias="%s" protocol="%s" address="%s" port="%d" path="%s"'
+        .. ' roverPort="-1" rtspReliable="%d" ignoreEmbeddedKLV="false" networkTimeout="12000" bufferTime="-1"/></__video>',
+        esc(uid), esc(url), esc(uid), esc(alias), esc(proto), esc(host), port or -1, esc(path),
+        proto == 'rtsp' and 1 or 0)
+end
+
+-- Bearing (deg true), elevation (deg, negative = down) and slant range (m)
+-- from the jet to a ground point (flat-earth locally: fine at pod ranges).
+function M.look(pos, pt)
+    local R = 6371000
+    local la1, la2 = math.rad(pos.lat), math.rad(pt.lat)
+    local dlo = math.rad(pt.lon - pos.lon)
+    local y = math.sin(dlo) * math.cos(la2)
+    local x = math.cos(la1) * math.sin(la2) - math.sin(la1) * math.cos(la2) * math.cos(dlo)
+    local az = math.deg(math.atan2(y, x)) % 360
+    local a = math.sin((la2 - la1) / 2) ^ 2 + math.cos(la1) * math.cos(la2) * math.sin(dlo / 2) ^ 2
+    local ground = 2 * R * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+    local dz = (pt.alt_m or 0) - (pos.alt_m or 0)
+    return az, math.deg(math.atan2(dz, ground)), math.sqrt(ground * ground + dz * dz)
+end
+
+function M.sensor_detail(pos, pt, fov)
+    local az, el, rng = M.look(pos, pt)
+    fov = tonumber(fov) or 4
+    return string.format('<sensor azimuth="%.1f" elevation="%.1f" roll="0.0" fov="%.2f" vfov="%.2f" range="%d"'
+        .. ' north="0.0" model="TGP" type="r-e" version="0.6"/>', az, el, fov, fov, math.floor(rng + 0.5))
+end
+
+-- Where ffmpeg.exe is, for ffmpeg = 'auto'. fs = { exists = fn(path) -> bool,
+-- dir = fn(path) -> list of names, getenv = fn(name) -> string, mod = the
+-- mod folder }. -> path (or 'ffmpeg', meaning PATH), where
+function M.find_ffmpeg(fs)
+    fs = fs or {}
+    local exists = fs.exists or function() return false end
+    local dir = fs.dir or function() return {} end
+    local env = function(n) local ok, v = pcall(fs.getenv or os.getenv, n); return ok and v or nil end
+    local function slash(p) return (p:match('[\\/]$') and p or (p .. '\\')) end
+    local cands = {}
+    local function add(p, where) if p then cands[#cands + 1] = { p, where } end end
+    local function under(base, pattern, sub, where)
+        if not base then return end
+        local ok, names = pcall(dir, base)
+        if not ok or type(names) ~= 'table' then return end
+        table.sort(names, function(a, b) return a > b end)   -- newest version first
+        for _, n in ipairs(names) do
+            if n:lower():match(pattern) then add(slash(base) .. n .. sub, where) end
+        end
+    end
+    if fs.mod then add(slash(fs.mod) .. 'bin\\ffmpeg.exe', 'mod bin') end
+    add('C:\\ffmpeg\\bin\\ffmpeg.exe', 'C:\\ffmpeg')
+    under('C:\\ffmpeg', '^ffmpeg', '\\bin\\ffmpeg.exe', 'C:\\ffmpeg')
+    local la = env('LOCALAPPDATA')
+    if la then
+        add(slash(la) .. 'Microsoft\\WinGet\\Links\\ffmpeg.exe', 'winget')
+        local pk = slash(la) .. 'Microsoft\\WinGet\\Packages'
+        local ok, names = pcall(dir, pk)
+        if ok and type(names) == 'table' then
+            for _, n in ipairs(names) do
+                if n:lower():match('ffmpeg') then under(pk .. '\\' .. n, '^ffmpeg', '\\bin\\ffmpeg.exe', 'winget') end
+            end
+        end
+    end
+    local up = env('USERPROFILE')
+    if up then add(slash(up) .. 'scoop\\shims\\ffmpeg.exe', 'scoop') end
+    local pd = env('ProgramData') or 'C:\\ProgramData'
+    add(slash(pd) .. 'chocolatey\\bin\\ffmpeg.exe', 'chocolatey')
+    local pf = env('ProgramFiles') or 'C:\\Program Files'
+    add(slash(pf) .. 'ffmpeg\\bin\\ffmpeg.exe', 'Program Files')
+    for _, c in ipairs(cands) do
+        local ok, yes = pcall(exists, c[1])
+        if ok and yes then return c[1], c[2] end
+    end
+    return 'ffmpeg', 'PATH'
+end
+
+-- ---------------------------------------------------------------- pasted address
+-- A stream address the pilot pastes into the TGP tab (a CloudTAK lease):
+--   rtsp://[user:pass@]host[:8554]/<lease path>      what CloudTAK shows
+--   srt://host[:8890]?streamid=publish:<lease path>[:user:pass]
+-- A login in the address is the one for streaming (publishing). viewer:
+-- 'user:pass' for watching, when the lease has logins. Everything is
+-- checked here, because it ends up on ffmpeg's command line.
+-- -> mediamtx table { host, path, rtsp_port | srt_port, logins } | nil, why
+local function unpct(s)
+    return (s:gsub('%%(%x%x)', function(h) return string.char(tonumber(h, 16)) end))
+end
+local function loginOk(s) return #s >= 1 and #s <= 128 and s:find('^[%w%-_%.~!%*%+=,]+$') ~= nil end
+local function splitLogin(s, what)
+    local u, p = s:match('^([^:]*):(.*)$')
+    if not u then return nil, nil, what .. ' must be user:password' end
+    u, p = unpct(u), unpct(p)
+    if not loginOk(u) or not loginOk(p) then
+        return nil, nil, what .. ' has characters that cannot be used (letters, digits and - _ . ~ ! * + = , only)'
+    end
+    return u, p
+end
+function M.parse_address(text, viewer)
+    if type(text) ~= 'string' then return nil, 'no address' end
+    local a = text:match('^%s*(.-)%s*$'):gsub('^["\'<]+', ''):gsub('["\'>]+$', '')
+    if a == '' then return nil, 'paste the rtsp:// address of your video lease first' end
+    if #a > 400 then return nil, 'the address is too long' end
+    if a:find('[%s%c"\'`<>|^\\]') then return nil, 'the address has a space or a character that cannot be used' end
+    local proto, rest = a:match('^(%a+)://(.+)$')
+    proto = proto and proto:lower()
+    if proto ~= 'rtsp' and proto ~= 'srt' then
+        return nil, 'the address must start with rtsp:// (or srt://), as CloudTAK shows it for the lease'
+    end
+    local m = {}
+    local query = rest:match('%?(.*)$') or ''
+    rest = rest:gsub('[?#].*$', '')
+    local auth, path = rest:match('^([^/]*)/?(.*)$')
+    local login, hostport = auth:match('^(.*)@([^@]*)$')
+    if not login then hostport = auth end
+    local host, port = hostport:match('^(.-):(%d+)$')
+    if not host then host = hostport end
+    if host == '' or #host > 253 or not host:find('^[%w%.%-]+$') or host:find('^[%.%-]') then
+        return nil, 'the address has no usable server name'
+    end
+    if port then
+        port = tonumber(port)
+        if not port or port < 1 or port > 65535 then return nil, 'the port in the address is not a port number' end
+    end
+    m.host = host
+    if proto == 'rtsp' then
+        m.rtsp_port = port
+        if login then
+            local why
+            m.publish_user, m.publish_pass, why = splitLogin(login, 'the login in the address')
+            if not m.publish_user then return nil, why end
+        end
+    else
+        m.srt_port = port
+        local sid = unpct(query:match('streamid=([^&]*)') or '')
+        local parts = {}
+        for part in (sid .. ':'):gmatch('(.-):') do parts[#parts + 1] = part end
+        if parts[1] ~= 'publish' or not parts[2] or #parts > 4 or #parts == 3 then
+            return nil, 'an srt:// address needs ?streamid=publish:<lease path>'
+        end
+        path = parts[2]
+        if parts[3] then
+            if not loginOk(parts[3]) or not loginOk(parts[4]) then return nil, 'the login in the address has characters that cannot be used' end
+            m.publish_user, m.publish_pass = parts[3], parts[4]
+        end
+    end
+    path = path:gsub('^/+', ''):gsub('/+$', '')
+    if path == '' then return nil, 'the address has no lease path after the server name' end
+    if #path > 200 or not path:find('^[%w%-_%./]+$') or path:find('%.%.', 1) or path:find('//', 1, true) then
+        return nil, 'the lease path has characters that cannot be used'
+    end
+    m.path = path
+    if type(viewer) == 'string' and viewer:match('^%s*(.-)%s*$') ~= '' then
+        local why
+        m.read_user, m.read_pass, why = splitLogin(viewer:match('^%s*(.-)%s*$'), 'the viewer login')
+        if not m.read_user then return nil, why end
+    end
+    return m
+end
+
+-- ---------------------------------------------------------------- streamer
+local S = {}
+S.__index = S
+
+-- dirs = { writedir = 'C:\\...\\Saved Games\\DCS\\', installdir = 'D:\\DCS World\\' } for region 'auto'.
+function M.new(user, native, log, dirs)
+    local o = M.options(user)
+    local enc = {}
+    if o.encoder == 'auto' or o.encoder == nil then
+        for _, e in ipairs(o.encoders) do enc[#enc + 1] = e end
+    else
+        enc[1] = o.encoder
+    end
+    local self = setmetatable({ o = o, N = native, log = log or function() end, encs = enc, ei = 1, dirs = dirs,
+                          id = nil, started = nil, next_try = 0, unit_type = nil, dead = false,
+                          proven = false, fails = 0,     -- see S:tick
+                          last_why = nil, on = o.autostart == true }, S)
+    self.user_mediamtx = o.mediamtx      -- what the settings say, before any lease
+    local d = dirs or {}
+    self:address_load()
+    -- The pilot's own address (a lease path pasted into mediamtx, or a url)
+    -- comes first: no lease is asked for, from the hub or with a token.
+    local u = type(user) == 'table' and user or {}
+    if u.url ~= nil or u.advertise_url ~= nil or (type(u.mediamtx) == 'table' and u.mediamtx.path ~= nil and u.mediamtx.path ~= '') then
+        self.own_address = true
+        if o.cloudtak ~= nil then self.log('video: tgp_video has its own stream address; cloudtak is not used') end
+        return self
+    end
+    local okL, LS = pcall(require, 'armatak_tgp_lease')
+    local okF, F = pcall(require, 'armatak_sadl_format')
+    if not okL or not okF then
+        if o.cloudtak ~= nil or d.hub_send then self.log('video: leases off (' .. tostring(not okL and LS or F) .. ')') end
+        return self
+    end
+    -- the pilot's own CloudTAK token
+    if type(o.cloudtak) == 'table' and (o.cloudtak.url or o.cloudtak.token) then
+        self.lease = LS.new(o.cloudtak, { native = native, log = self.log, dir = d.writedir, decode = F.json_decode,
+                                          encode = F.json_encode, time = d.time, read = d.lease_read,
+                                          write = d.lease_write, remove = d.lease_remove })
+    end
+    -- a lease from the server's SADL hub (o.hub_lease = false: never)
+    if d.hub_send and o.hub_lease ~= false then
+        self.hub_lease = LS.hub(type(o.hub_lease) == 'table' and o.hub_lease or {},
+                                { send = d.hub_send, log = self.log, time = d.time })
+    end
+    if self:lease_source() then o.mediamtx = nil end
+    return self
+end
+
+-- Where the stream's address comes from. An address in the pilot's settings
+-- (M.new) comes first: then there is no source at all. Otherwise the hub
+-- while it offers a lease, else the pilot's own token, else nil (the default
+-- LAN multicast url).
+function S:lease_source()
+    if self.ui_address then return nil end
+    if self.hub_lease and self.hub_lease:active() then return self.hub_lease end
+    return self.lease
+end
+
+-- The hub link's side: its welcome (offers leases or not) and its answers.
+function S:hub_offer(on)
+    if not self.hub_lease then return end
+    local before = self:lease_source()
+    self.hub_lease:offer(on)
+    if self:lease_source() ~= before then self:lease_changed() end
+end
+
+function S:hub_message(m, now)
+    if self.hub_lease then self.hub_lease:on_message(m, now) end
+end
+
+-- Another source took over: a stopped stream starts on its address (a
+-- running one keeps the lease it has until it stops).
+function S:lease_changed()
+    if self.id then return end
+    self.o.mediamtx = (not self:lease_source()) and self:own_mediamtx() or nil
+    self:fresh()
+end
+
+-- The lease for this stream, as o.mediamtx (the user's own mediamtx keys,
+-- e.g. latency_ms, stay). -> true | false, why
+function S:lease_ready(now)
+    local src = self:lease_source()
+    if not src then
+        self.o.mediamtx = self:own_mediamtx()
+        return true
+    end
+    local player = self.dirs and type(self.dirs.player) == 'function' and select(2, pcall(self.dirs.player)) or nil
+    local m, why = src:get(now, { player = type(player) == 'string' and player or '' })
+    if not m then return false, why end
+    local mm = {}
+    for k, v in pairs(type(self.user_mediamtx) == 'table' and self.user_mediamtx or {}) do mm[k] = v end
+    for _, k in ipairs({ 'host', 'path', 'publish_user', 'publish_pass', 'read_user', 'read_pass' }) do mm[k] = m[k] end
+    for _, k in ipairs({ 'srt_port', 'rtsp_port' }) do if m[k] then mm[k] = m[k] end end
+    self.o.mediamtx = mm
+    return true
+end
+
+-- The pilot's own address as mediamtx: the one saved from the TGP tab over
+-- the settings' mediamtx (whose other keys, e.g. latency_ms, stay).
+function S:own_mediamtx()
+    if not self.ui_address then return self.user_mediamtx end
+    local mm = {}
+    for k, v in pairs(type(self.user_mediamtx) == 'table' and self.user_mediamtx or {}) do mm[k] = v end
+    for _, k in ipairs({ 'host', 'path', 'publish_user', 'publish_pass', 'read_user', 'read_pass' }) do mm[k] = self.ui_address[k] end
+    for _, k in ipairs({ 'srt_port', 'rtsp_port' }) do if self.ui_address[k] then mm[k] = self.ui_address[k] end end
+    return mm
+end
+
+-- The address saved from the TGP tab lives in its own small file, so the
+-- pilot's settings file is never rewritten.
+function S:address_file()
+    local d = self.dirs or {}
+    return d.address_file or (d.writedir and (d.writedir .. 'Config\\ArmaTAK-TGP-address.txt')) or nil
+end
+
+local ADDRESS_KEYS = { 'host', 'path', 'rtsp_port', 'srt_port', 'publish_user', 'publish_pass', 'read_user', 'read_pass' }
+
+-- The saved file is one 'key=value' per line; it is checked again on the
+-- way in, like a pasted address.
+function S:address_load()
+    local d, path = self.dirs or {}, self:address_file()
+    if not path then return end
+    local ok, src = pcall(d.address_read or readFile, path)
+    if not ok or type(src) ~= 'string' then return end
+    local t = {}
+    for k, v in src:gmatch('([%w_]+)=([^\r\n]*)') do t[k] = v end
+    local login = t.publish_user and (t.publish_user .. ':' .. tostring(t.publish_pass or '') .. '@') or ''
+    local m, why = M.parse_address('rtsp://' .. login .. tostring(t.host or '') .. '/' .. tostring(t.path or ''),
+        t.read_user and (t.read_user .. ':' .. tostring(t.read_pass or '')) or nil)
+    if not m then self.log('video: the saved stream address is not used (' .. tostring(why) .. ')'); return end
+    for _, k in ipairs({ 'rtsp_port', 'srt_port' }) do
+        local p = tonumber(t[k])
+        if p and p >= 1 and p <= 65535 then m[k] = math.floor(p) end
+    end
+    self.ui_address = m
+    self.o.mediamtx = self:own_mediamtx()
+    self.log('video: using the stream address saved from the TGP tab (' .. m.host .. ')')
+end
+
+-- SAVE in the TGP tab. A running stream restarts on the new address.
+-- -> true | false, why
+function S:set_address(text, viewer)
+    local m, why = M.parse_address(text, viewer)
+    if not m then return false, why end
+    local d, path = self.dirs or {}, self:address_file()
+    local saved = false
+    if path then
+        local L = {}
+        for _, k in ipairs(ADDRESS_KEYS) do if m[k] ~= nil then L[#L + 1] = k .. '=' .. tostring(m[k]) end end
+        local body = table.concat(L, '\n') .. '\n'
+        local write = d.address_write or function(p, s)
+            local f = io.open(p, 'wb')
+            if not f then return false end
+            f:write(s); f:close()
+            return true
+        end
+        local ok, done = pcall(write, path, body)
+        saved = ok and done ~= false
+    end
+    self:stop('new stream address')
+    self.ui_address = m
+    self.o.mediamtx = self:own_mediamtx()
+    self:fresh(true)
+    self.log('video: stream address set from the TGP tab (' .. m.host .. (saved and '' or ', not saved to disk') .. ')')
+    if not saved then return true, 'in use, but it could not be saved: paste it again after a DCS restart' end
+    return true
+end
+
+-- CLEAR in the TGP tab: back to the settings file, the hub or the token.
+function S:clear_address()
+    if not self.ui_address then return false end
+    local d, path = self.dirs or {}, self:address_file()
+    if path then pcall(d.address_remove or os.remove, path) end
+    self:stop('stream address cleared')
+    self.ui_address = nil
+    self.o.mediamtx = (not self:lease_source()) and self.user_mediamtx or nil
+    self:fresh(true)
+    self:leases_retry()
+    self.log('video: stream address from the TGP tab cleared')
+    return true
+end
+
+function S:leases_retry()
+    if self.lease then self.lease:retry() end
+    if self.hub_lease then self.hub_lease:retry() end
+end
+
+function S:running() return self.id ~= nil end
+
+-- Can this aircraft stream at all (enabled, and a listed type)?
+function S:supports(unit_type)
+    if not self.o.enabled or not unit_type then return false end
+    for _, t in ipairs(self.o.types or {}) do if t == unit_type then return true end end
+    return false
+end
+
+function S:wanted(unit_type) return self.on and self:supports(unit_type) end
+
+-- The pilot's START / STOP STREAM. Starting again clears an earlier failure
+-- and tries every encoder; the choice holds until changed (missions included).
+function S:set_on(on)
+    on = on and true or false
+    if on == self.on then return end
+    self.on = on
+    if on then
+        self:fresh(true)
+        self:leases_retry()
+        self.log('video: stream on (pilot)')
+    else
+        self:stop('stream off (pilot)')
+    end
+end
+
+-- The ffmpeg to run: the configured path, or the 'auto' search (cached).
+function S:ffmpeg()
+    local f = self.o.ffmpeg
+    if f ~= 'auto' and f ~= nil and f ~= '' then return f, 'config' end
+    if not self.ff then
+        self.ff, self.ff_where = M.find_ffmpeg(self.dirs and self.dirs.fs)
+        self.log('video: ffmpeg = ' .. tostring(self.ff) .. ' (' .. tostring(self.ff_where) .. ')')
+    end
+    return self.ff, self.ff_where
+end
+
+-- For the TGP tab: where things stand and what to do about it.
+-- -> { enabled, on, streaming, supported, aircraft, encoder, url, why,
+--      seconds, region, output, hidden, ffmpeg }
+function S:status(now, unit_type, unit_name)
+    local st = { enabled = self.o.enabled and true or false, on = self.on, streaming = self.id ~= nil,
+                 aircraft = unit_type, supported = self:supports(unit_type), dead = self.dead,
+                 encoder = self.id and self.encs[self.ei] or nil, why = self.last_why }
+    -- Trying again after a stream that stopped at once (S:tick): waiting for
+    -- the next try, or in a try that has not lasted probe_s yet. `why` says
+    -- what happened.
+    local settled = self.id and not (self.started and now and now - self.started < probe_s(self.o))
+    st.retrying = (not self.dead and (self.fails or 0) > 0 and not settled) and true or nil
+    -- Each try begins with no reason, for the stream it may become. While it
+    -- still counts as trying again, the tab goes on saying why.
+    if st.retrying and not st.why then st.why = self.retry_why end
+    st.ffmpeg, st.ffmpeg_where = self:ffmpeg()
+    if self.id and self.started and now then st.seconds = math.max(0, now - self.started) end
+    local src = self:lease_source()
+    if src then st.lease = src:status() end
+    -- with a lease on the way there is no address yet
+    local ro = (not src or self.o.mediamtx) and M.resolve(self.o, { unit = unit_name or self.unit_name }) or nil
+    if ro then st.url = M.view_url(ro) end
+    if st.url then st.url_shown = M.redact(st.url) end
+    -- where the address comes from, for the TGP tab's address box
+    if self.ui_address then
+        st.address = { from = 'window', shown = st.url_shown, publish_login = self.ui_address.publish_user ~= nil,
+                       viewer_login = self.ui_address.read_user ~= nil }
+    elseif self.own_address then
+        st.address = { from = 'settings', shown = st.url_shown }
+    end
+    local d = self:display(now, unit_type)
+    st.region, st.region_why, st.output, st.hidden = d.region, d.region_why, d.output, d.hidden
+    return st
+end
+
+-- Where the display to capture is, for the TGP tab: the region from the
+-- monitor setup and the screen it is on. Finding them reads two settings
+-- files and walks every graphics adapter, and the tab asks once a second, so
+-- the answer is kept for DISPLAY_KEEP_S (and dropped by S:fresh, so START
+-- STREAM shows what is there now). The stream itself always looks afresh.
+local DISPLAY_KEEP_S = 10
+function S:display(now, unit_type)
+    local d = self.kept_display
+    if d and now and d.type == unit_type and now >= d.at and now - d.at < DISPLAY_KEEP_S then return d end
+    d = { type = unit_type, at = now }
+    local r, rwhy = M.region_for(self.o, unit_type or 'default', self.dirs)
+    if r then
+        d.region = r
+        if self.o.capture == 'ddagrab' or self.o.capture == nil then
+            local out = M.pick_output(self.dirs and self.dirs.outputs, r.x, r.y, r.w, r.h)
+            if out then
+                d.output = out
+                -- the primary monitor is the one at the desktop's origin
+                d.hidden = not (out.x == 0 and out.y == 0)
+            else
+                d.region_why = 'the MFCD is not inside one screen'
+            end
+        end
+    else
+        d.region_why = rwhy
+    end
+    self.kept_display = now and d or nil
+    return d
+end
+
+-- ffmpeg is asked to quit, so it closes the encoder and the screen capture
+-- itself; killing it in the middle of them could upset the graphics driver.
+-- The DLL ends one that is still there after QUIT_MS. Nothing waits here: the
+-- next stream starts once the old ffmpeg has gone (S:tick).
+local QUIT_MS = 10000
+function S:stop(reason)
+    if self.id then
+        local ok, asked = false, false
+        if self.N.proc_quit then ok, asked = pcall(self.N.proc_quit, self.id, QUIT_MS) end
+        if ok and asked then self.closing = self.id
+        else pcall(self.N.proc_stop, self.id) end
+        self.log('video: stopped (' .. tostring(reason) .. ')')
+    end
+    self.id, self.started = nil, nil
+end
+
+-- Mission end: stop, and try again (every encoder) in the next mission.
+function S:reset(reason)
+    self:stop(reason)
+    self.unit_type, self.unit_name = nil, nil
+    self:fresh(true)
+    self:leases_retry()
+end
+
+function S:note(why)
+    if why ~= self.last_why then self.last_why = why; self.log('video: ' .. why) end
+end
+
+-- Forget an earlier failure and its waits: the next tick tries at once. With
+-- `encoders`, every encoder is tried again from the first.
+function S:fresh(encoders)
+    self.dead, self.next_try, self.last_why, self.fails = false, 0, nil, 0
+    self.kept_display = nil
+    if encoders then self.ei, self.proven = 1, false end
+end
+
+-- unit_name: the player's DCS unit name, for {unit} in the stream address.
+function S:tick(now, unit_type, unit_name)
+    if self.closing then
+        local ok, alive, code = pcall(self.N.proc_alive, self.closing)
+        if not (ok and alive) then
+            self.closing = nil
+            if code == 1000 then self.log('video: ffmpeg did not quit when asked, so it was ended') end
+        end
+    end
+    if unit_type ~= self.unit_type or unit_name ~= self.unit_name then
+        if self.id then self:stop('aircraft ' .. tostring(unit_type) .. ' ' .. tostring(unit_name)) end
+        self.unit_type, self.unit_name = unit_type, unit_name
+        self:fresh()
+    end
+    if not self:wanted(unit_type) then
+        if self.id then self:stop('not wanted') end
+        return
+    end
+    if self.id then
+        local ok, alive, code = pcall(self.N.proc_alive, self.id)
+        if ok and alive then return end
+        local age = now - (self.started or now)
+        self.id, self.started = nil, nil
+        self.log(string.format('video: ffmpeg (%s) exited with %s after %.1f s; see %s',
+            tostring(self.encs[self.ei]), tostring(code), age, tostring(self.o.log_path)))
+        local base = tonumber(self.o.restart_s) or 5
+        if not (base >= 1) then base = 1 end    -- 0, below 0 or not a number: never start it tick after tick
+        if age >= probe_s(self.o) then
+            -- It ran, so this encoder works: whatever stopped it came later.
+            self.proven, self.fails = true, 0
+            self.next_try = now + base
+        elseif #self.encs > 1 and not self.proven and self.ei < #self.encs then
+            self.ei = self.ei + 1               -- 'auto': the next encoder, at once
+            self.next_try = now
+        else
+            -- It stopped at once and no other encoder is left to try. That is
+            -- seldom the encoders: a stream server that is away or refuses the
+            -- stream looks the same. So never give up: wait (restart_s, doubling
+            -- to a minute) and try again, every encoder unless one has run. An
+            -- encoder that ran and then stops at once three times in a row is
+            -- no longer trusted, and the others get their turn again.
+            local every = #self.encs > 1 and not self.proven
+            if every then self.ei = 1 end
+            self.fails = (self.fails or 0) + 1
+            if self.fails >= 3 then self.proven = false end
+            local wait = math.min(base * 2 ^ (self.fails - 1), math.max(60, base))
+            self.next_try = now + wait
+            self:note(string.format(every
+                and 'no encoder kept running; trying them all again in %.0f s. If the stream server is away or refuses the stream, that is the cause: see %s'
+                or 'the stream stopped as soon as it started; trying again in %.0f s. The stream server may be away or refusing the stream: see %s',
+                wait, tostring(self.o.log_path)))
+            self.retry_why = self.last_why      -- for S:status while the next try runs; set anew by every stop at once
+        end
+    end
+    if self.dead or self.closing or now < self.next_try then return end
+    local okL, lwhy = self:lease_ready(now)
+    if not okL then self:note('lease: ' .. tostring(lwhy)); return end
+    local ro, rwhy = M.resolve(self.o, { unit = unit_name })
+    if not ro then self.dead = true; self:note('off: ' .. tostring(rwhy)); return end
+    ro.ffmpeg = self:ffmpeg()
+    ro.keys = self.N.proc_quit ~= nil
+    local cmd, why = M.command(ro, unit_type, self.encs[self.ei], self.dirs)
+    if not cmd then self.dead = true; self:note('off for ' .. tostring(unit_type) .. ': ' .. tostring(why)); return end
+    local id, info = self.N.proc_start(cmd, self.o.log_path or '', self.o.priority or 'normal', ro.keys)
+    if not id then
+        self.dead = true
+        self:note('ffmpeg did not start (' .. tostring(info) .. '): check tgp_video.ffmpeg = ' .. tostring(ro.ffmpeg))
+        return
+    end
+    self.id, self.started = id, now
+    self.last_why = nil
+    self.log('video: streaming ' .. tostring(unit_type) .. ' (pid ' .. tostring(info) .. '): ' .. M.redact(cmd))
+end
+
+-- The ffmpeg command as it may be logged: without the publish password
+-- (SRT streamid=publish:path:user:pass, or user:pass@host in any URL).
+function M.redact(cmd)
+    cmd = tostring(cmd)
+    cmd = cmd:gsub('(streamid=publish:[^:%s"&]*:[^:%s"&]*:)[^%s"&]+', '%1***')
+    cmd = cmd:gsub('(%a[%w+.-]*://[^/%s"@:]*:)[^/%s"@]+@', '%1***@')
+    return cmd
+end
+
+-- Extra CoT detail for the jet's PPLI. spi: the gateway's SPI snapshot (any
+-- source; the sensor is drawn only while a sensor_types source owns it).
+function S:detail(pos, spi)
+    if not self.id or not pos then return '' end
+    local ro, rwhy = M.resolve(self.o, { unit = self.unit_name })
+    if not ro then self:note('not advertised: ' .. tostring(rwhy)); return '' end
+    local url, why = M.view_url(ro)
+    if not url then self:note('not advertised: ' .. tostring(why)); return '' end
+    local uid = 'DCS-' .. tostring(pos.unit or 'UNKNOWN'):gsub('[^%w%-_%.]', '_') .. '.TGP'
+    local sn = self.o.sensor_name
+    sn = type(sn) == 'table' and (sn[self.unit_type or ''] or sn.default) or sn or 'TGP'
+    local alias = self.o.alias or (tostring(pos.callsign or pos.unit or 'DCS') .. ' ' .. tostring(sn))
+    local x = M.video_detail(url, uid, alias)
+    if self.o.sensor and type(spi) == 'table' and spi.lat and spi.lon
+        and (self.o.sensor_types or {})[spi.source or ''] then
+        x = x .. M.sensor_detail(pos, spi, self.o.sensor_fov)
+    end
+    return x
+end
+
+return M

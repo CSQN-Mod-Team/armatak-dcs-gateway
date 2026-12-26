@@ -1,0 +1,8 @@
+{
+  "dcs_unit": "Hog 1-1",
+  "id": "fixture-cas_response_acknowledged",
+  "response": "ACKNOWLEDGED",
+  "seconds": 4.2,
+  "type": "cas_response",
+  "version": 1
+}

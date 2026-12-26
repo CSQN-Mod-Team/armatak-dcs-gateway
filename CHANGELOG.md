@@ -1,0 +1,148 @@
+# Changelog
+
+What changed in each release, newest first. Full notes, install steps and
+checksums are on the [Releases page](https://github.com/CSQN-Mod-Team/armatak-dcs-gateway/releases).
+
+Add a line under "Unreleased" in the same pull request as the change. At
+release time, rename "Unreleased" to the new version and date.
+
+## Unreleased
+
+- Helicopter 9-lines: line 3 is read as kilometres from a battle position
+  too, not only from a keyhole, and the Apache shows it in km
+  (`3 DIST 5.0 KM`). 9-lines through ArmaTAK need the ArmaTAK build with the
+  same change. Not yet flown.
+- Composer: the 9-line's distance box asks for km when the 9-line goes to an
+  Apache and nm for the jets. A distance already typed is converted when you
+  pick another recipient. Not yet tried in DCS.
+
+## 0.8.1 - 2026-12-24 (prerelease)
+
+Use it with the ArmaTAK builds released with 0.8.0; there is no new ArmaTAK
+build.
+
+- TGP VIDEO tab: paste the `rtsp://` address of your video lease and press
+  SAVE ADDRESS, instead of editing the settings file. It is checked, kept in
+  its own file (`Config\ArmaTAK-TGP-address.txt`), used before any other
+  address, and CLEAR removes it. Passwords are masked in the tab.
+- The hub, the DCS server and the TAK Server can each run on a different
+  machine: the DCS server's hook connects out to the hub over TLS
+  (`server_hook.remote`). `install.ps1 -ServerOnly` sets up a DCS server that
+  does not run the hub.
+- OH-58D: the mast mounted sight video streams like a targeting pod (right
+  MFD, scaled back to its 4:3 shape). Not yet flown.
+- Releases are signed. `Install-Release.ps1` checks that a downloaded zip is
+  genuine before it installs it.
+- A jet shows on TAK maps as the aircraft it is (type and airframe name), not
+  always as an A-10. `cot_output.type` still overrides it.
+- Hub: jets' positions are dated by the hub's clock, and a jet leaves the map
+  at once when its pilot leaves or changes slot.
+- Removing a server copy, or a copy in another Saved Games folder, no longer
+  deletes the desktop shortcut of the main install.
+- Clearer TAK Server setup steps, with what each log message means.
+- A-10C: on DCS 2.9.34 the log wrongly said a JTAC's position was not in the
+  jet (`in SADL store false, id -2, on TAD false`) although the symbol was on
+  the TAD. The check now finds it and says how (`found by urn`).
+- The log now says what the gateway costs the game. Once a minute
+  `ArmaTAK-SADL.log` gets a line like `tick time: gateway mean 41 us, max
+  310 us, 300 ticks; composer mean 12 us, max 900 us, 240 ticks`: how long the
+  gateway's own work took, in microseconds, by a new clock in the DLL (see the
+  README, "Every `link_stats_s`"). No figures from the game yet.
+- Hub on Windows: a click in the hub's console window can no longer stop the
+  hub. In the classic console a click starts a text selection and the window
+  takes no output until Enter is pressed; the hub's next log line then
+  waited, and every jet and JTAC with it. The hub now writes its log from a
+  thread of its own, and switches mouse selection off in its window while it
+  runs (`docs/hub.md`, "The hub's window on Windows"). Ctrl+C still stops a
+  hub whose window takes no output. The freeze and the fix were shown with
+  the hub's output going to a pipe that nobody reads; switching selection off
+  and back on was run in a real Windows console. Not yet seen on a server.
+- Less work inside the game. A 9-line no longer makes DCS hand over the whole
+  mission again each time one arrives (in a large mission that is megabytes of
+  it): the mission's date and map, and the Apache's datalink ids, are read
+  once per mission and kept. The TGP VIDEO tab no longer reads the monitor
+  setup from disk every time it refreshes. Not measured in a flight.
+- DCS server: no more half-second freeze every five seconds while the hub is
+  not running. The server hook's connection to a hub on the same machine or
+  the LAN no longer waits for an answer. (A hub on another machine, reached
+  with `url` in `Config\ArmaTAK-SADL-hub.lua`, was never affected.) Not yet
+  run on a DCS server.
+- TGP video arrives sooner. Over UDP, and over SRT straight to a viewer, a
+  player that follows the stream clock (VLC and most others) showed the
+  picture about 0.6 s late; that is gone. NVIDIA encoding no longer holds two
+  frames back, and Intel Quick Sync no longer holds four. Through a stream
+  server only the encoder part is expected to show. The 0.6 s was measured
+  with ffmpeg; the two encoder settings come from ffmpeg's source and were
+  not tried on either card. Not yet flown. If a player stutters, set
+  `tgp_video = { mux_delay_s = false }`. An encoder or timing option of your
+  own in `extra_args` (`-b:v`, `-g`, `-muxdelay` and the like) now replaces
+  the gateway's.
+- Hub: a pilot who flies without the gateway no longer gets the pairing line
+  in chat every 30 seconds for the whole mission. It is sent again after 30 s,
+  then at twice the wait each time, up to every ten minutes. A link that drops
+  still gets a new line at once. Shown in the hub's tests, not yet seen on a
+  DCS server.
+- TGP video keeps trying when the stream server is away. Until now a server
+  that was gone for a few seconds ended the stream for the rest of the
+  mission ("no encoder worked"). Now the gateway waits 5 s, then 10, 20, 40
+  and from then on 60 s between tries, the TGP VIDEO tab shows TRYING AGAIN
+  with the reason (also during each try, until the stream has stayed up for
+  8 s), and the stream comes back by itself. A stream now counts as started
+  after 8 s, not 4 (`probe_s`): ffmpeg waits 3 s for a server that does not
+  answer. Not yet flown, and not tried against a real stream server.
+- Logs are rotated inside DCS now. When DCS starts, an `ArmaTAK-SADL.log`
+  or a server's `ArmaTAK-SADL-hub.log` that is over 5 MB is kept as `.log.1`
+  and a new one is begun. Until now this silently did nothing in the game, so
+  the logs grew without end. Not yet run in DCS.
+- TGP VIDEO tab: the answer to SAVE ADDRESS and CLEAR has two lines of its
+  own under the buttons. Beside the buttons, the end of a longer answer was
+  cut off, as in `Saved. It is used from now on, and after a re`. Not yet
+  seen in DCS.
+- STOP STREAM asks ffmpeg to finish (the `q` key) instead of killing it, and
+  the game does not wait for it. ffmpeg has 10 s to close the encoder and the
+  screen capture; it normally takes about 1 s, and after 10 s it is ended as
+  before. On an NVIDIA PC the graphics driver logged an error (`nvlddmkm` 153)
+  at about 5 in 100 of the old stops, and DCS crashed once with the same
+  error. In DCS, 102 stops the new way gave no such error.
+
+## 0.8.0 - 2026-12-22 (prerelease)
+
+Use it with the ArmaTAK builds released with it, standard or cTab.
+
+- One map placement for Arma and DCS, applied both ways, from the mission's
+  `SRS_A3_Map.hpp` (#45).
+- 9-lines from Arma take the target height from the DCS terrain; altitudes are
+  converted between MSL and HAE (#30, #59).
+- 9-line headings use the theatre's magnetic variation for the mission date (#62).
+- A 9-line is no longer rejected because a PC's clock is wrong (#57), and one
+  forwarded by several ArmaTAK clients reaches the jet once (#58).
+- Direct mode sends the SPI to the JTACs that send (#60).
+- Hub: jet list for ArmaTAK's stand-in aircraft (#44), TAK Server as a JTAC
+  input and output (#48), client certificates on the EUD port (#61).
+- The user manual opens inside DCS (#39).
+- A point keeps its label when its id is long (#46).
+- Each WILCO/CANTCO chat reply has its own id again; on Windows they all had
+  the same one (#64).
+- One-command test suite (#47) and contract tests with ArmaTAK (#63).
+
+## 0.7.1 - 2026-12-22 (prerelease)
+
+- WILCO/CANTCO now reaches JTACs behind a home router: the hub answers on the
+  port the 9-line came from (#38). Needs the matching ArmaTAK build.
+- The JTAC gets a message when a 9-line is not delivered, not in the cockpit,
+  cancelled or never answered (ArmaTAK side).
+
+## 0.7.0 - 2026-12-22 (prerelease)
+
+First packaged build.
+
+- 9-line line 3 is read as nautical miles after a point IP (#37).
+- Hub and hooks hardened: forged pairing lines, stalled or flooding
+  connections and malformed messages are refused; logs rotate (#34).
+- TGP video: START STREAM can get a CloudTAK video address by itself (#36);
+  one-click launcher and TGP VIDEO tab (#33, #35); pod video to ATAK (#31).
+- SADL hub for multiplayer over the internet (#23, #29).
+
+Earlier work (A-10C SADL injection, composer, Link 16 marker, Apache IDM,
+CoT input and output) was not released as a package; see the merged pull
+requests.

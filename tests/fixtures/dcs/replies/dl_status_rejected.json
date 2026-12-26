@@ -1,0 +1,9 @@
+{
+  "dcs_unit": "Hog 1-1",
+  "id": "fixture-dl_status_rejected",
+  "kind": "point",
+  "reason": "lat/lon out of range",
+  "status": "rejected",
+  "type": "dl_status",
+  "version": 1
+}

@@ -1,0 +1,7 @@
+{
+  "id": "fixture-cas_status_unassigned",
+  "reason": "no aircraft named",
+  "status": "unassigned",
+  "type": "cas_status",
+  "version": 1
+}
