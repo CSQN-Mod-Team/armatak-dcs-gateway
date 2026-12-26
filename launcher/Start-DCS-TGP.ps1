@@ -90,7 +90,7 @@ function Save-TgpShortcut([string]$link, [string]$folder, [string]$dcs) {
     $lnk.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $lnk.Arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + (Join-Path $folder 'Start-DCS-TGP.ps1') + '"'
     $lnk.WorkingDirectory = $folder
-    $lnk.Description = 'DCS with a hidden screen for the ArmaTAK TGP video stream'
+    $lnk.Description = 'DCS with a hidden screen for the DCS Data Gateway TGP video stream'
     if ($dcs) { $lnk.IconLocation = "$dcs,0" }
     $lnk.Save()
 }
