@@ -1081,11 +1081,11 @@ class VideoLeaseTest(HubBase):
         self.assertEqual(m["mediamtx"], {"host": "map.example.com", "path": "0f8fad5b-d9cb-469f-a165-000000000001",
                                          "srt_port": 8890, "rtsp_port": 8554})
         self.assertAlmostEqual(m["expires"], time.time() + 86400, delta=5)
-        self.assertEqual(m["name"], "DCS TGP Hog 11")
+        self.assertEqual(m["name"], "DCS TGP pilot1")
         self.assertNotIn("HUBTOKEN", json.dumps(m) + json.dumps(welcome))
         method, url, token, body = fake.calls[0]
         self.assertEqual((method, url, token), ("POST", "https://map.example.com/api/video/lease", "etl.HUBTOKEN"))
-        self.assertEqual((body["duration"], body["name"], body["secure"], body["permanent"]), (86400, "DCS TGP Hog 11", False, False))
+        self.assertEqual((body["duration"], body["name"], body["secure"], body["permanent"]), (86400, "DCS TGP pilot1", False, False))
         # START again: the same lease, checked with CloudTAK, no new one
         await asyncio.sleep(0)
         c.send({"type": "video_lease"})
@@ -1094,7 +1094,7 @@ class VideoLeaseTest(HubBase):
         self.assertEqual([x[0] for x in fake.calls], ["POST", "GET"])
         # kept across a hub restart, and not in the event log
         kept = H.VideoLeases(self.hub.cfg["video"], self.tmp, http=fake)
-        self.assertIn("Hog 1-1", kept.leases)
+        self.assertEqual(list(kept.leases), ["ucid:ucid1"])
         self.hub.events.f.flush()
         logged = open(self.hub.events.f.name, encoding="utf-8").read()
         self.assertIn('"video_lease"', logged)
@@ -1102,8 +1102,9 @@ class VideoLeaseTest(HubBase):
         self.assertNotIn("HUBTOKEN", logged)
         st = self.hub.status()["video"]
         self.assertTrue(st["enabled"])
-        self.assertEqual((st["granted"], st["leases"][0]["unit"]), (1, "Hog 1-1"))
+        self.assertEqual((st["granted"], st["leases"][0]["player"]), (1, "pilot1"))
         self.assertNotIn("0f8fad5b", json.dumps(st))
+        self.assertNotIn("ucid1", json.dumps(st))
 
     async def test_lease_gone_or_running_out_is_replaced(self):
         fake = self.cloudtak(secure=True, media_host="video.example.com", srt_port=9000)
@@ -1118,13 +1119,54 @@ class VideoLeaseTest(HubBase):
         c.send({"type": "video_lease"})
         m2 = await c.recv_type("video_lease")
         self.assertNotEqual(m2["mediamtx"]["path"], m["mediamtx"]["path"])
-        self.hub.video.leases["Hog 1-1"]["expires"] = time.time() + 600   # under renew_min
+        self.hub.video.leases["ucid:ucid1"]["expires"] = time.time() + 600   # under renew_min
         c.send({"type": "video_lease"})
         m3 = await c.recv_type("video_lease")
         self.assertNotEqual(m3["mediamtx"]["path"], m2["mediamtx"]["path"])
         self.assertEqual([x[0] for x in fake.calls], ["POST", "GET", "POST", "POST"])
 
-    async def test_each_jet_its_own_lease(self):
+    async def test_lease_follows_the_pilot_not_the_jet(self):
+        fake = self.cloudtak()
+        r, w = await self.server_hook()
+        a = await self.paired_client(r, w, 1, "Hog 1-1")
+        a.send({"type": "video_lease"})
+        ma = await a.recv_type("video_lease")
+        # another pilot takes the same jet: a lease of their own
+        self.roster(w, [self.player(2, "Hog 1-1")])
+        b = await self.link(await self.read_json(r, "pair"))
+        b.send({"type": "video_lease"})
+        mb = await b.recv_type("video_lease")
+        self.assertTrue(ma["ok"] and mb["ok"])
+        self.assertNotEqual(mb["mediamtx"]["path"], ma["mediamtx"]["path"])
+        self.assertEqual(mb["name"], "DCS TGP pilot2")
+        # the first pilot in a different jet: the lease they had
+        self.roster(w, [self.player(2, "Hog 1-1"), self.player(1, "Hog 1-2")])
+        a2 = await self.link(await self.read_json(r, "pair"))
+        a2.send({"type": "video_lease"})
+        ma2 = await a2.recv_type("video_lease")
+        self.assertEqual(ma2["mediamtx"]["path"], ma["mediamtx"]["path"])
+        self.assertEqual(len(fake.leases), 2)
+        self.assertEqual(sorted(self.hub.video.leases), ["ucid:ucid1", "ucid:ucid2"])
+
+    def test_pilot_key(self):
+        k = H.VideoLeases.pilot_key
+        self.assertEqual(k("abc", "Rob", "Hog 1-1"), "ucid:abc")
+        self.assertEqual(k("abc", "Other", "Hog 1-2"), "ucid:abc")
+        # no UCID: never shared between two names or two jets
+        self.assertNotEqual(k("", "Rob", "Hog 1-1"), k("", "Bob", "Hog 1-1"))
+        self.assertNotEqual(k("", "Rob", "Hog 1-1"), k("", "Rob", "Hog 1-2"))
+        self.assertNotEqual(k("", "a", "b|c"), k("", "a|b", "c"))
+        self.assertTrue(k("", "Rob", "Hog 1-1").startswith("anon:"))
+
+    def test_leases_kept_per_jet_by_an_older_hub_are_not_handed_out(self):
+        path = "0f8fad5b-d9cb-469f-a165-000000000009"
+        cfg = H.merge(H.DEFAULTS["video"], {"cloudtak_url": "https://map.example.com", "cloudtak_token": "etl.T"})
+        with open(os.path.join(self.tmp, "video-leases.json"), "w", encoding="utf-8") as f:
+            json.dump({"server": "https://map.example.com",
+                       "leases": {"Hog 1-1": {"path": path}, "ucid:ucid7": {"path": path}}}, f)
+        self.assertEqual(list(H.VideoLeases(cfg, self.tmp, http=FakeCloudTak()).leases), ["ucid:ucid7"])
+
+    async def test_each_pilot_their_own_lease(self):
         fake = self.cloudtak()
         r, w = await self.server_hook()
         self.roster(w, [self.player(1, "Hog 1-1"), self.player(2, "Hog 1-2")])
