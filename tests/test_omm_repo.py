@@ -84,6 +84,21 @@ class Repository(unittest.TestCase):
         with zipfile.ZipFile(self.build(str(old), '--unsigned') / package) as z:
             self.assertEqual([n for n in three if n in z.namelist()], [])
 
+    def test_shortcut_advice_follows_the_launcher(self):
+        newer = self.tmp / 'new' / self.zip.name
+        newer.parent.mkdir()
+        with zipfile.ZipFile(self.zip) as src, zipfile.ZipFile(newer, 'w') as dst:
+            for n in src.namelist():
+                data = src.read(n)
+                if n == 'gw/launcher/Start-DCS-TGP.ps1':
+                    data += b'function Add-FirstRunShortcut {}'
+                dst.writestr(n, data)
+        site = self.build(str(newer), '--unsigned')
+        with zipfile.ZipFile(site / 'files' / 'ArmaTAK-DCS-Gateway_v9.8.7.ozp') as z:
+            text = z.read('ModPack.xml').decode()
+        self.assertIn('the first start puts a shortcut', text)
+        self.assertNotIn('make a shortcut', text)
+
     def test_reference(self):
         site = self.build(str(self.zip), '--unsigned')
         repo = ET.parse(site / 'default.xml').getroot()

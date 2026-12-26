@@ -143,6 +143,10 @@ def build_package(zip_path, version, out_dir, note=''):
         files = installed_files(release, top)
 
     description = DESCRIPTION.format(version=version)
+    # A launcher that makes the desktop shortcut itself needs no such advice.
+    if b'Add-FirstRunShortcut' in files[f'{MOD}/Start-DCS-TGP.ps1']:
+        description = description.replace('(make a shortcut to it if you like).',
+                                          '(the first start puts a shortcut on the desktop).')
     if note:
         description = description.replace('\n\n', f'\n\n{note}\n\n', 1)
     definition = ('<?xml version="1.0" encoding="UTF-8"?>\n<Open_Mod_Manager_Package>\n'
