@@ -364,7 +364,7 @@ cloudtak_url = "https://<your CloudTAK server>"
 cloudtak_token = "<API token>"
 ```
 
-3. Pilots set nothing. Pressing START STREAM gets the jet’s lease from the hub.
+3. Pilots set nothing. Pressing START STREAM gets the pilot’s lease from the hub. The lease belongs to the pilot, not the jet: it follows them to another jet, and the next pilot in that jet gets their own.
 
 The token stays on the server. Pilots only receive the stream address.
 
@@ -381,7 +381,7 @@ tgp_video = { cloudtak = { url = 'https://<your CloudTAK server>', token = '<API
 
 Treat the settings file like a password, because the token can do whatever your CloudTAK login can. Do not share the file or post it when asking for help.
 
-With the hub or a token, the TGP VIDEO tab shows GETTING LEASE while it waits, then the hours left. The same lease is reused until it has less than an hour left, so ATAK normally keeps one address per jet for the day.
+With the hub or a token, the TGP VIDEO tab shows GETTING LEASE while it waits, then the hours left. The same lease is reused until it has less than an hour left, so ATAK normally keeps one address per pilot for the day.
 
 ### Stream in flight
 
