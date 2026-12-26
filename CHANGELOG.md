@@ -10,6 +10,12 @@ release time, rename "Unreleased" to the new version and date.
 
 - User manual: pilots now install, update and remove the gateway with Open Mod
   Manager. `install.ps1` stays for DCS servers and as the other way.
+- New HELP tab (Ctrl+Shift+D) and a Start menu entry, "ArmaTAK gateway help":
+  - Report a bug: saves a zip with the logs and a picture of DCS, without
+    passwords, server names or your Windows user name, and opens a filled-in
+    GitHub issue. Nothing is sent unless you submit it.
+  - Updates: looks for a new version once a day, installs a signed one when you
+    press Update now and DCS is closed, and can go back to the version before.
 - The gateway is now under the GNU General Public License, version 3
   (`LICENSE`).
 - Helicopter 9-lines: line 3 is read as kilometres from a battle position

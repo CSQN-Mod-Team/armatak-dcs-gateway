@@ -1024,6 +1024,13 @@ ARMATAK_SADL_GATEWAY.tgp_address_clear = function()
     return tgp:clear_address()
 end
 
+-- Runs a command without a window or console, e.g. the daily update check
+-- (composer hook). It ends with DCS. -> id | nil, why
+ARMATAK_SADL_GATEWAY.run_hidden = function(cmd)
+    if not N.proc_start then return nil, 'DLL without proc_start' end
+    return N.proc_start(cmd, '', 'below_normal')
+end
+
 -- ---------------------------------------------------------------- hub link (WAN)
 local okHL, HL = pcall(require, 'armatak_hub_link')
 local function newHub()
