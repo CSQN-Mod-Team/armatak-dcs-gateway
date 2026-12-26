@@ -6,6 +6,9 @@ into DCS Saved Games.
   .\install.ps1 -SavedGames "D:\Saved Games\DCS.openbeta"
   .\install.ps1 -DcsExe "E:\DCS World\bin-mt\DCS.exe"   # DCS not found by itself
   .\install.ps1 -NoShortcut    # no "DCS - TGP stream" desktop shortcut
+  .\install.ps1 -InstallDriver # install the Parsec virtual display driver without asking
+  .\install.ps1 -NoDriver      # don't check for or offer a virtual display driver
+  .\install.ps1 -InstallOpenDriver   # no virtual display driver yet: install the open-source one without asking
 Lua changes take effect the next time DCS starts.
 
 On a DCS server, with the hub on another machine (docs\hub.md):
@@ -16,6 +19,10 @@ param(
     [string]$SavedGames = (Join-Path $env:USERPROFILE 'Saved Games\DCS'),
     [string]$DcsExe = '',
     [switch]$NoShortcut,
+    [switch]$InstallDriver,
+    [switch]$NoDriver,
+    [switch]$InstallOpenDriver,
+    [string]$OpenDriverStage = '',   # internal: the elevated half of -InstallOpenDriver
     [switch]$Uninstall,
     [switch]$ServerOnly,
     [string]$HubUrl = '',
@@ -23,6 +30,75 @@ param(
     [string]$HubToken = ''
 )
 $ErrorActionPreference = 'Stop'
+
+# ---------------------------------------------------------------- open-source virtual display driver
+# The hidden screen for the TGP stream can come from VirtualDrivers/Virtual-Display-Driver
+# (MIT licence, SignPath-signed) instead of Parsec's adapter. Pinned release and
+# checksums; nefcon (MIT) creates the Root\MttVDD device, as the driver's own
+# "Community Scripts/silent-install.ps1" does. Nothing of either is in this repository.
+$openDriver = @{
+    version      = '26.12.2'
+    url          = 'https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/download/26.12.2/VirtualDisplayDriver-x64.Driver.Only.zip'
+    sha256       = 'CBD79708437D8B431343F602E48CC80806F6D0238930ADAA5E0F5CA26C2F18CE'
+    nefconUrl    = 'https://github.com/nefarius/nefcon/releases/download/v1.14.0/nefcon_v1.14.0.zip'
+    nefconSha256 = 'A15557DA24A9EFCA203158DE3B43B0EAF982DB231F0194031F1ED428BC13E669'
+    hardwareId   = 'Root\MttVDD'
+    config       = 'C:\VirtualDisplayDriver'   # where the driver reads vdd_settings.xml
+}
+function Test-OpenDriverFiles([string]$dir) {
+    foreach ($f in @(@('driver.zip', $openDriver.sha256), @('nefcon.zip', $openDriver.nefconSha256))) {
+        $h = (Get-FileHash (Join-Path $dir $f[0]) -Algorithm SHA256).Hash
+        if ($h -ne $f[1]) { throw "$($f[0]): SHA256 is $h, expected $($f[1]). Nothing was installed." }
+    }
+}
+if ($OpenDriverStage) {
+    # Elevated: check the downloads again, unpack them where only administrators
+    # can write, put the settings file in place and create the device.
+    $log = Join-Path $OpenDriverStage 'install.log'
+    $work = Join-Path $env:SystemRoot ('Temp\armatak-vdd-' + [guid]::NewGuid().ToString('N'))
+    $rc = 1
+    try {
+        Test-OpenDriverFiles $OpenDriverStage
+        New-Item -ItemType Directory -Force $work | Out-Null
+        Expand-Archive (Join-Path $OpenDriverStage 'driver.zip') (Join-Path $work 'driver') -Force
+        Expand-Archive (Join-Path $OpenDriverStage 'nefcon.zip') (Join-Path $work 'nefcon') -Force
+        New-Item -ItemType Directory -Force $openDriver.config | Out-Null
+        $xml = Join-Path $openDriver.config 'vdd_settings.xml'
+        if (-not (Test-Path $xml)) { Copy-Item (Join-Path $work 'driver\vdd_settings.xml') $xml }
+        # Windows asks whether to trust the publisher (SignPath Foundation) the first time.
+        $ErrorActionPreference = 'Continue'   # its messages on stderr are not errors of this script
+        & (Join-Path $work 'nefcon\x64\nefconc.exe') install (Join-Path $work 'driver\MttVDD.inf') $openDriver.hardwareId *>> $log
+        $rc = $LASTEXITCODE
+    } catch { "$_" | Add-Content $log }
+    if (Test-Path $work) { Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue }
+    exit $rc
+}
+# -> $true when the driver is installed
+function Install-OpenDriver([string]$vddExe) {
+    if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64') { Write-Host 'Open-source Virtual Display Driver: only the x64 package is set up here.'; return $false }
+    $stage = Join-Path $env:TEMP ('armatak-vdd-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Force $stage | Out-Null
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        Write-Host "Downloading Virtual Display Driver $($openDriver.version) and nefcon ..."
+        Invoke-WebRequest -Uri $openDriver.url -OutFile (Join-Path $stage 'driver.zip') -UseBasicParsing
+        Invoke-WebRequest -Uri $openDriver.nefconUrl -OutFile (Join-Path $stage 'nefcon.zip') -UseBasicParsing
+        Test-OpenDriverFiles $stage
+        Write-Host 'Checksums match. Installing the driver needs administrator rights: approve the Windows prompts.'
+        $p = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -Verb RunAs -Wait -PassThru `
+            -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "{0}" -OpenDriverStage "{1}"' -f $PSCommandPath, $stage)
+        $log = Join-Path $stage 'install.log'
+        if (Test-Path $log) { Get-Content $log | ForEach-Object { Write-Host "  $_" } }
+        if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { Write-Host "Virtual Display Driver not installed (exit code $($p.ExitCode))."; return $false }
+        Write-Host "Virtual Display Driver $($openDriver.version) installed$(if ($p.ExitCode -eq 3010) { '; restart Windows to finish' })."
+        # The driver always shows one screen. Take it off the desktop until the launcher needs it.
+        if (Test-Path $vddExe) { Start-Process -FilePath $vddExe -ArgumentList '--detach' -Wait }
+        return $true
+    } catch {
+        Write-Host "Virtual Display Driver not installed: $_"
+        return $false
+    } finally { Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue }
+}
 if ($ServerOnly -and -not $PSBoundParameters.ContainsKey('SavedGames')) {
     # A dedicated server has its own folder, e.g. DCS.release_server
     $found = @(Get-ChildItem (Split-Path $SavedGames) -Directory -Filter 'DCS*server*' -ErrorAction SilentlyContinue)
@@ -149,10 +225,31 @@ if ($shortcut -and -not $NoShortcut) {
     $lnk.Save()
     Write-Host "Desktop shortcut: $shortcut"
 }
-# Parsec Virtual Display Adapter (the hidden screen)
-$vda = Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName -like '*Parsec Virtual Display*' }
-if (-not $vda) {
-    Write-Host 'Parsec Virtual Display Adapter not found: the TGP MFCD cannot be hidden until it is installed (docs\tgp-video.md).'
+# The hidden screen: the Parsec Virtual Display Adapter, or the open-source Virtual Display Driver
+$pnp = @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue)
+$vda = $pnp | Where-Object { $_.FriendlyName -like '*Parsec Virtual Display*' }
+$ovd = $pnp | Where-Object { ($_.HardwareID -contains $openDriver.hardwareId) -or ($_.HardwareID -contains 'MttVDD') }
+$interactive = [Environment]::UserInteractive -and -not [Console]::IsInputRedirected
+if ($vda) { Write-Host 'Hidden screen: Parsec Virtual Display Adapter.' }
+elseif ($ovd) { Write-Host 'Hidden screen: open-source Virtual Display Driver.' }
+elseif ($InstallOpenDriver) { Install-OpenDriver (Join-Path $mod 'bin\armatak_vdd.exe') | Out-Null }
+elseif (-not $NoDriver) {
+    Write-Host 'No virtual display driver found: the TGP MFCD cannot be hidden until one is installed (docs\tgp-video.md).'
+    # 1) Parsec's driver: free but not ours to ship, so winget fetches it from Parsec (one UAC prompt).
+    if ((Get-Command winget -ErrorAction SilentlyContinue) -and ($InstallDriver -or $interactive)) {
+        $a = if ($InstallDriver) { 'y' } else { Read-Host 'Install the Parsec Virtual Display Adapter now with winget (Parsec.ParsecVDD, asks for admin rights once)? [Y/n]' }
+        if ($a -eq '' -or $a -match '^[Yy]') {
+            winget install --id Parsec.ParsecVDD -e --accept-source-agreements --accept-package-agreements
+            $vda = Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName -like '*Parsec Virtual Display*' }
+            if ($vda) { Write-Host 'Hidden screen: Parsec Virtual Display Adapter.' }
+            else { Write-Host 'The Parsec driver did not show up yet; a restart of Windows may be needed, then run install.ps1 again to check.' }
+        }
+    }
+    # 2) Otherwise the open-source Virtual Display Driver (MIT), from its pinned GitHub release.
+    if (-not $vda -and -not $InstallDriver -and $interactive) {
+        $a = Read-Host "Install the open-source Virtual Display Driver $($openDriver.version) instead (MIT licence, download from GitHub, needs administrator rights)? [y/N]"
+        if ($a -match '^[Yy]') { Install-OpenDriver (Join-Path $mod 'bin\armatak_vdd.exe') | Out-Null }
+    } elseif (-not $vda) { Write-Host 'Install one: .\install.ps1 -InstallDriver (Parsec, via winget) or .\install.ps1 -InstallOpenDriver (open-source).' }
 }
 # ffmpeg (the gateway finds it by itself: tgp_video.ffmpeg = 'auto')
 $ff = @('C:\ffmpeg\bin\ffmpeg.exe') + @(Get-ChildItem 'C:\ffmpeg\ffmpeg*\bin\ffmpeg.exe' -ErrorAction SilentlyContinue | ForEach-Object FullName) +
