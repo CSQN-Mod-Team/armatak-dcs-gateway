@@ -15,6 +15,10 @@ release time, rename "Unreleased" to the new version and date.
 - Composer: the 9-line's distance box asks for km when the 9-line goes to an
   Apache and nm for the jets. A distance already typed is converted when you
   pick another recipient. Not yet tried in DCS.
+- TGP video: the hidden screen can come from the open-source Virtual Display
+  Driver (MIT) as well as Parsec's adapter; `install.ps1 -InstallOpenDriver`
+  installs it, `"driver"` in `launcher-settings.json` picks one. Not yet
+  tested on a PC.
 
 ## 0.8.1 - 2026-12-24 (prerelease)
 
