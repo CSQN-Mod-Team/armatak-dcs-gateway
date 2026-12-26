@@ -16,6 +16,8 @@ release time, rename "Unreleased" to the new version and date.
     GitHub issue. Nothing is sent unless you submit it.
   - Updates: looks for a new version once a day, installs a signed one when you
     press Update now and DCS is closed, and can go back to the version before.
+  - Installed with Open Mod Manager: bug reports work the same, but updates
+    come from Open Mod Manager, and the window says so.
 - The gateway is now under the GNU General Public License, version 3
   (`LICENSE`).
 - Helicopter 9-lines: line 3 is read as kilometres from a battle position

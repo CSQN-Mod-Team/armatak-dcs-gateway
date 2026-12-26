@@ -134,7 +134,9 @@ function M.help_lines(st)
             L[#L + 1] = 'DCS crashed last time, and the gateway was involved. REPORT A BUG adds the crash details for you.'
             note = true
         end
-        if type(st.latest) == 'string' and st.latest ~= '' then
+        if st.omm == true then
+            L[#L + 1] = 'Open Mod Manager installed this gateway. Get new versions there, with DCS closed.'
+        elseif type(st.latest) == 'string' and st.latest ~= '' then
             note = true
             if st.signed == true then
                 L[#L + 1] = 'New version: ' .. st.latest .. '. UPDATES installs it after you close DCS.'
@@ -146,7 +148,11 @@ function M.help_lines(st)
     end
     L[#L + 1] = ''
     L[#L + 1] = 'Both buttons open a window outside DCS. A bug report is saved on your PC and is sent only if you'
-        .. ' submit it yourself. The same window is in the Windows Start menu: ArmaTAK gateway help.'
+        .. ' submit it yourself.'
+    -- the Start menu entry is made by install.ps1, which OMM does not run
+    if type(st) ~= 'table' or st.omm ~= true then
+        L[#L] = L[#L] .. ' The same window is in the Windows Start menu: ArmaTAK gateway help.'
+    end
     return table.concat(L, '\n'), note and 'HELP (!)' or 'HELP'
 end
 

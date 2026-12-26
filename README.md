@@ -204,6 +204,13 @@ left alone. *Go back* restores the version before, which is kept in
 `Saved Games\DCS\ArmaTAK-Gateway\previous`. A version that is not signed with the
 release key is never installed.
 
+A gateway installed by Open Mod Manager (OMM) is only updated by OMM, which keeps
+its own record of the files. There the updater is off: no daily check, no *Update
+now*, no *Go back*, and the window and the HELP tab point to OMM. Bug reports work
+as usual and say that OMM installed it. The sign of an OMM install is the file
+`Mods\tech\ArmaTAK-SADL\installed-by-omm.txt`, which only the OMM package has;
+`install.ps1` never writes it.
+
 The first version with this must be installed by hand.
 
 ## Datalink composer (Combined Arms JTAC / commander)
