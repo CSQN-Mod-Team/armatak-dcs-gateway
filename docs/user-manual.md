@@ -346,7 +346,7 @@ The last row needs a video server that pilots and JTACs can both reach. You can 
 
 ### Get a video link from CloudTAK
 
-CloudTAK hands out video links as leases. A lease is one stream with its own path on the video server, so each jet needs its own. There are three ways to get one.
+CloudTAK hands out video links as leases. A lease is one stream with its own path on the video server, so each pilot needs their own. There are three ways to get one.
 
 | Way | Best for | Who sets it up | Lasts |
 | --- | --- | --- | --- |
