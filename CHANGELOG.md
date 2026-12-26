@@ -8,6 +8,8 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
+- The gateway is now under the GNU General Public License, version 3
+  (`LICENSE`).
 - Helicopter 9-lines: line 3 is read as kilometres from a battle position
   too, not only from a keyhole, and the Apache shows it in km
   (`3 DIST 5.0 KM`). 9-lines through ArmaTAK need the ArmaTAK build with the
@@ -17,6 +19,10 @@ release time, rename "Unreleased" to the new version and date.
   pick another recipient. Not yet tried in DCS.
 - The log now names what made the gateway slow. A gateway tick of 50 ms or more, long enough to show as a stutter in the game, writes a `slow tick` line with its length, the part of the gateway it was in and the slowest single call. `slow_tick_ms` sets the limit; 0 turns the line off.
 - A slow gateway no longer holds the game back for long. The gateway runs inside the game's frame, so after a slow tick it now waits until its share of the game's time is back under 5 % (a 100 ms tick: the next one comes 2 s later; never more than 5 s). `frame_share` sets the share; 0 turns the wait off.
+- TGP video: the hidden screen can come from the open-source Virtual Display
+  Driver (MIT) as well as Parsec's adapter; `install.ps1 -InstallOpenDriver`
+  installs it, `"driver"` in `launcher-settings.json` picks one. Not yet
+  tested on a PC.
 
 ## 0.8.1 - 2026-12-24 (prerelease)
 
