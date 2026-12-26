@@ -3,6 +3,7 @@ Checks that a gateway release zip is genuine, then installs it.
   .\Install-Release.ps1 "$env:USERPROFILE\Downloads\ArmaTAK-DCS-gateway-v0.9.0.zip"
   .\Install-Release.ps1 <zip> -CheckOnly                        # check, install nothing
   .\Install-Release.ps1 <zip> -AllowOlder                       # go back to an older release
+  .\Install-Release.ps1 latest.json -VersionFile               # check an announced version, return it
   .\Install-Release.ps1 <zip> -DcsExe "E:\DCS World\bin-mt\DCS.exe"   # other options go to install.ps1
 
 The signature is <zip name>.sig.json, beside the zip. It covers the product name,
@@ -20,7 +21,8 @@ param(
     [string]$DcsExe = '',
     [switch]$NoShortcut,
     [switch]$AllowOlder,
-    [switch]$CheckOnly
+    [switch]$CheckOnly,
+    [switch]$VersionFile
 )
 $ErrorActionPreference = 'Stop'
 
@@ -56,19 +58,27 @@ function Test-Signature([string]$text, [string]$signature, [string]$publicKey) {
     finally { $key.Dispose() }
 }
 
-# Returns the signed version, or throws with the reason.
-function Confirm-Release([string]$zip, [string]$sigFile, [string]$product, [string[]]$publicKeys) {
+# Reads a signature file (or latest.json, which is the newest release's signature file) and
+# throws unless one of the keys signed exactly the version, size and SHA-256 in it.
+function Read-SignedFile([string]$sigFile, [string]$product, [string[]]$publicKeys) {
     if (-not $publicKeys) { throw 'this copy of the script has no public key in it, so it cannot check any release' }
     if (-not (Test-Path -LiteralPath $sigFile)) { throw "the signature file is missing: $sigFile" }
     try { $s = Get-Content -LiteralPath $sigFile -Raw | ConvertFrom-Json } catch { throw 'the signature file cannot be read' }
     if ("$($s.product)" -cne $product) { throw "the signature is for '$($s.product)', not the gateway" }
     if ("$($s.version)" -notmatch '\A[0-9]+(\.[0-9]+){1,3}\z') { throw 'the signature has no usable version' }
-    $size = (Get-Item -LiteralPath $zip).Length
-    $sha = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-    if ("$($s.size)" -ne "$size" -or "$($s.sha256)" -ne $sha) { throw 'the zip is not the file that was signed (damaged, changed, or another build)' }
-    # Signed text is built from the zip itself, not from what the signature file says about it.
-    $text = Get-SignedText $product "$($s.version)" $size $sha
+    if ("$($s.size)" -notmatch '\A[0-9]{1,12}\z' -or "$($s.sha256)" -cnotmatch '\A[0-9a-f]{64}\z') { throw 'the signature has no usable size or SHA-256' }
+    $text = Get-SignedText $product "$($s.version)" ([long]"$($s.size)") "$($s.sha256)"
     if (-not ($publicKeys | Where-Object { Test-Signature $text "$($s.signature)" $_ })) { throw 'the signature was not made with the gateway''s release key' }
+    $s
+}
+
+# Returns the signed version, or throws with the reason.
+function Confirm-Release([string]$zip, [string]$sigFile, [string]$product, [string[]]$publicKeys) {
+    $s = Read-SignedFile $sigFile $product $publicKeys
+    $sha = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ("$($s.size)" -ne "$((Get-Item -LiteralPath $zip).Length)" -or "$($s.sha256)" -cne $sha) {
+        throw 'the zip is not the file that was signed (damaged, changed, or another build)'
+    }
     "$($s.version)"
 }
 
@@ -84,6 +94,7 @@ function Get-InstalledVersion([string]$savedGames) {
 
 if (-not (Test-Path -LiteralPath $Zip -PathType Leaf)) { throw "No such file: $Zip" }
 $Zip = (Resolve-Path -LiteralPath $Zip).ProviderPath
+if ($VersionFile) { return "$((Read-SignedFile $Zip $Product $PublicKeys).version)" }
 if (-not $Signature) { $Signature = "$Zip.sig.json" }
 
 # Work on a private copy, so the file that is checked is the file that is installed.

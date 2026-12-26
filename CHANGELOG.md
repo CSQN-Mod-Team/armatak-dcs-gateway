@@ -8,6 +8,12 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
+- New HELP tab (Ctrl+Shift+D) and a Start menu entry, "ArmaTAK gateway help":
+  - Report a bug: saves a zip with the logs and a picture of DCS, without
+    passwords, server names or your Windows user name, and opens a filled-in
+    GitHub issue. Nothing is sent unless you submit it.
+  - Updates: looks for a new version once a day, installs a signed one when you
+    press Update now and DCS is closed, and can go back to the version before.
 - Helicopter 9-lines: line 3 is read as kilometres from a battle position
   too, not only from a keyhole, and the Apache shows it in km
   (`3 DIST 5.0 KM`). 9-lines through ArmaTAK need the ArmaTAK build with the

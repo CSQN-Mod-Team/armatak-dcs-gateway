@@ -37,8 +37,10 @@ sessions alike.
    string) and `hub/sadl_hub.py`, and move the "Unreleased" changelog lines
    under the new version.
 2. Build and test on Windows from a clean checkout of `main`.
-3. Tag `vX.Y.Z` on that commit and publish a GitHub release with the zip, its
-   SHA-256 and the notes. Mark it as a prerelease until it has been flown.
+3. Tag `vX.Y.Z` on that commit. Name the zip
+   `ArmaTAK-DCS-gateway-vX.Y.Z.zip`: installed gateways build the address from
+   the version. It must hold `launcher\Gateway-Tools.ps1`,
+   `launcher\Gateway-Lib.ps1` and `Install-Release.ps1`.
 4. Sign the exact zip that is uploaded, on the PC that holds the update key
    (shared with TABTAK): `TABTAK-Sign.exe armatak-dcs-gateway X.Y.Z <zip>`
    (in `TABTAK-signing` in the user folder). Attach
@@ -46,7 +48,14 @@ sessions alike.
    `Install-Release.ps1 <zip> -CheckOnly`. A zip that is built again needs a
    new signature. The private key and its passphrase never go in the repo, a
    log or a chat.
-5. If the release needs a matching ArmaTAK build, name the ArmaTAK commit in
+5. Publish release `vX.Y.Z` with the zip and its `.sig.json` in the public
+   repository, `CSQN-Mod-Team/armatak-dcs-gateway`. Never replace a published zip.
+6. Last, because this is what offers the update to everyone: commit
+   `<zip name>.sig.json` there as `latest.json`, unchanged, on `main`. Leave
+   this out for a version that only testers should have.
+7. Run `tools\Check-Published.ps1` (GitHub may serve the old `latest.json` for
+   five minutes).
+8. If the release needs a matching ArmaTAK build, name the ArmaTAK commit in
    the notes.
 
 This repo has no GitHub workflows, so tags and releases here start nothing.
