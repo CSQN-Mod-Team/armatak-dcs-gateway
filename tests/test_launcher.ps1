@@ -6,7 +6,7 @@ $root = Split-Path $PSScriptRoot
 $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'launcher/Start-DCS-TGP.ps1'), [ref]$null, [ref]$null)
 foreach ($fn in $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false)) {
     if ($fn.Name -in 'Read-Text', 'Write-Text', 'Table-Span', 'Graphics-Span', 'Top-Match', 'Set-GraphicsKey', 'Get-GraphicsKey',
-                     'Set-TableKey', 'Get-TableKey', 'Pick-HiddenSpot', 'New-TgpMonitorSetup') {
+                     'Set-TableKey', 'Get-TableKey', 'Pick-HiddenSpot', 'New-TgpMonitorSetup', 'Restore-TableBody') {
         . ([scriptblock]::Create($fn.Extent.Text))
     }
 }
@@ -77,6 +77,17 @@ $cfg = "config = {`n`t[`"misc`"] = {`n`t`t[`"launcher`"] = true,`n`t},`n}`n"
 $r = Set-TableKey $cfg '*' 'launcher' 'false'
 Check 'launcher any depth' ($r.old -eq 'true' -and (Get-TableKey $r.text '*' 'launcher') -eq 'false')
 Check 'no table span' ($null -eq (Table-Span 'x = 1' 'windowPlacement'))
+# appSettings.lua monitors: DCS adds the hidden screen on exit; the launcher puts the list back.
+$before = "settings = {`n`tmonitors = {`n`t`t[1] = { x = 0, y = 0 },`n`t},`n`twindowPlacement = { x = 0 },`n}`n"
+$after  = "settings = {`n`tmonitors = {`n`t`t[1] = { x = 0, y = 0 },`n`t`t[2] = { x = 0, y = -1080 },`n`t},`n`twindowPlacement = { x = 0 },`n}`n"
+$sp = Table-Span $before 'monitors'
+$saved = @{ present = $true; body = $before.Substring($sp.start, $sp.end - $sp.start) }
+Check 'monitors restored' ((Restore-TableBody $after 'monitors' $saved) -eq $before)
+Check 'monitors unchanged stays' ((Restore-TableBody $before 'monitors' $saved) -eq $before)
+$none = "settings = {`n`twindowPlacement = { x = 0 },`n}`n"
+$added = "settings = {`n`tmonitors = {`n`t`t[1] = { x = 0, y = -1080 },`n`t},`n`twindowPlacement = { x = 0 },`n}`n"
+Check 'monitors added is removed' ((Restore-TableBody $added 'monitors' @{ present = $false; body = '' }) -eq $none) (Restore-TableBody $added 'monitors' @{ present = $false; body = '' })
+Check 'monitors absent stays absent' ((Restore-TableBody $none 'monitors' @{ present = $false; body = '' }) -eq $none)
 Check 'aspect key' ((Get-GraphicsKey $sample 'aspect') -eq '1.7777777777778')
 
 # ---------------------------------------------------------------- where the hidden screen goes

@@ -31,6 +31,12 @@ sessions alike.
 3. For anything that touches the jet: an in-game check, or a note in the pull
    request that it is still owed.
 
+## Licence
+
+The project is under the [GPL-3.0](LICENSE), and what you contribute is
+published under it too. Only add code that you wrote, or whose licence allows
+that (MIT and BSD do), and keep its copyright notice. Nothing from DCS itself.
+
 ## Releases
 
 1. Set the version in `src/armatak_sadl.cpp` (the `armatak_sadl x.y.z`
@@ -40,7 +46,7 @@ sessions alike.
 3. Tag `vX.Y.Z` on that commit. Name the zip
    `ArmaTAK-DCS-gateway-vX.Y.Z.zip`: installed gateways build the address from
    the version. It must hold `launcher\Gateway-Tools.ps1`,
-   `launcher\Gateway-Lib.ps1` and `Install-Release.ps1`.
+   `launcher\Gateway-Lib.ps1`, `Install-Release.ps1` and `LICENSE`.
 4. Sign the exact zip that is uploaded, on the PC that holds the update key
    (shared with TABTAK): `TABTAK-Sign.exe armatak-dcs-gateway X.Y.Z <zip>`
    (in `TABTAK-signing` in the user folder). Attach
