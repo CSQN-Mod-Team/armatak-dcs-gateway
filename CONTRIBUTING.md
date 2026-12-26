@@ -43,7 +43,9 @@ that (MIT and BSD do), and keep its copyright notice. Nothing from DCS itself.
    string) and `hub/sadl_hub.py`, and move the "Unreleased" changelog lines
    under the new version.
 2. Build and test on Windows from a clean checkout of `main`.
-3. Tag `vX.Y.Z` on that commit. Name the zip
+3. Make the zip with `tools\Make-Zip.ps1` and check it with
+   `tools\Test-Zip.ps1`. Look through the PDF for private details by eye: the
+   check can't read it. Tag `vX.Y.Z` on that commit. Name the zip
    `ArmaTAK-DCS-gateway-vX.Y.Z.zip`: installed gateways build the address from
    the version. It must hold `launcher\Gateway-Tools.ps1`,
    `launcher\Gateway-Lib.ps1`, `Install-Release.ps1` and `LICENSE`.
