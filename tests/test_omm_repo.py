@@ -61,6 +61,13 @@ class Repository(unittest.TestCase):
             where = 'Scripts/Hooks/' if lua.name.endswith('_hook.lua') else 'Mods/tech/ArmaTAK-SADL/lua/'
             self.assertIn(where + lua.name, files)
 
+    def test_licence_travels_with_the_package(self):
+        with zipfile.ZipFile(self.zip, 'a') as z:
+            z.writestr('gw/LICENSE', b'GPL')
+        site = self.build(str(self.zip), '--unsigned')
+        with zipfile.ZipFile(site / 'files' / 'ArmaTAK-DCS-Gateway_v9.8.7.ozp') as z:
+            self.assertEqual(z.read('ArmaTAK-DCS-Gateway_v9.8.7/Mods/tech/ArmaTAK-SADL/LICENSE'), b'GPL')
+
     def test_reference(self):
         site = self.build(str(self.zip), '--unsigned')
         repo = ET.parse(site / 'default.xml').getroot()
