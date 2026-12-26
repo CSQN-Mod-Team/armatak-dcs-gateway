@@ -349,7 +349,7 @@ end
 -- when DCS closes: an update waits for that.
 local function openTools(page)
     local fh = io.open(TOOLS, 'rb')
-    if not fh then return 'Gateway-Tools.ps1 not found: run install.ps1 again' end
+    if not fh then return 'Gateway-Tools.ps1 not found: install the gateway again' end
     fh:close()
     local ok, err = pcall(os.execute, 'start "" /min ' .. POWERSHELL .. ' -Page ' .. page)
     if not ok then L(log.ERROR, 'help window: ' .. tostring(err)); return 'Could not open the window' end

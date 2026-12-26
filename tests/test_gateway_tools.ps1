@@ -233,6 +233,21 @@ Set-Content (Join-Path $SavedGames 'Scripts/Hooks/armatak_sadl_hook.lua') 'new h
         Check 'go back works after that' ((Undo-Update $paths) -eq '0.9.0')
     }
 
+    # Open Mod Manager installed it: no update and no go back, whatever is there to install
+    $marker = Join-Path $sg 'Mods/tech/ArmaTAK-SADL/installed-by-omm.txt'
+    Reset-Install
+    Write-Text $marker 'x'
+    $before = Get-All
+    $m = Error-Of { Install-Update $paths (Announce $good) $good.Zip $true $null }
+    Check 'an OMM install is not updated' ($m -like '*Open Mod Manager*' -and (Get-All) -ceq $before) $m
+    Remove-Item $marker
+    Install-Update $paths (Announce $good) $good.Zip $true $null
+    Check 'go back is offered without OMM' ([bool](Get-UndoInfo $paths))
+    Write-Text $marker 'x'
+    $before = Get-All
+    $m = Error-Of { Undo-Update $paths }
+    Check 'no go back on an OMM install' ($m -like '*no earlier version*' -and -not (Get-UndoInfo $paths) -and (Get-All) -ceq $before) $m
+
     # ------------------------------------------------------------ status.json for the HELP tab
     Reset-Install
     function Get-Announcement { $script:asked++; if ($script:offline) { throw 'no network' }; @{ Version = '0.10.0'; Signed = $true } }
@@ -259,6 +274,20 @@ Set-Content (Join-Path $SavedGames 'Scripts/Hooks/armatak_sadl_hook.lua') 'new h
     Update-Status $paths ''
     Check 'a crash without the gateway is not offered' (-not (Read-Json $paths.Status).crash)
 
+    # An OMM install: nothing is looked up or announced, crashes are still offered, reports say it
+    Set-Setting $paths 'auto_check' $true
+    Write-Json $paths.Status @{ latest = '0.10.0'; signed = $true; checked = 0 }
+    Put 'Logs/dcs.20261222-120000.crash' "# x`n(armatak_sadl): y"
+    Check 'reports of other installs do not name OMM' (-not ((Get-ReportFacts $paths).State -match 'Open Mod Manager'))
+    Put 'Mods/tech/ArmaTAK-SADL/installed-by-omm.txt' 'x'
+    Update-Status $paths 'O/R'; $s = Read-Json $paths.Status
+    Check 'OMM install: no update check' ($s.omm -and $script:asked -eq 2 -and $s.latest -eq '' -and $s.crash) ($s | ConvertTo-Json)
+    $f = Get-ReportFacts $paths
+    Check 'OMM install: the report says so' ($f.State[0] -like 'Gateway: 0.9.0, installed by Open Mod Manager') $f.State[0]
+    $zip = Save-Report $paths (New-Report @{ Title = 'T'; What = 'W'; Settings = $true } $f) $null
+    Check 'OMM install: a report is saved' (Test-Path -LiteralPath $zip)
+    Remove-Item (Join-Path $sg 'Mods/tech/ArmaTAK-SADL/installed-by-omm.txt')
+
     # ------------------------------------------------------------ what install.ps1 puts in place
     $ps = [IO.File]::ReadAllText((Join-Path $root 'install.ps1'))
     Check 'install.ps1 copies the tools' ($ps.Contains('Gateway-Tools.ps1') -and $ps.Contains('Gateway-Lib.ps1') -and $ps.Contains('Install-Release.ps1'))
@@ -268,6 +297,11 @@ Set-Content (Join-Path $SavedGames 'Scripts/Hooks/armatak_sadl_hook.lua') 'new h
         $null = New-Item -ItemType Directory -Force $shots
         $r = Invoke-Script (Join-Path $root 'launcher/Gateway-Tools.ps1') @('-SavedGames', $sg, '-SelfTest', $shots) $null 60
         Check 'the window opens' ($r.Code -eq 0 -and (Test-Path (Join-Path $shots 'Updates.png'))) $r.Output
+        $ommShots = Join-Path $shots 'omm'
+        $null = New-Item -ItemType Directory -Force $ommShots
+        Put 'Mods/tech/ArmaTAK-SADL/installed-by-omm.txt' 'x'
+        $r = Invoke-Script (Join-Path $root 'launcher/Gateway-Tools.ps1') @('-SavedGames', $sg, '-SelfTest', $ommShots) $null 60
+        Check 'the window opens for an OMM install' ($r.Code -eq 0 -and (Test-Path (Join-Path $ommShots 'Updates.png'))) $r.Output
         Write-Host "window pictures: $shots"
     }
     $left = @(Get-ChildItem ([IO.Path]::GetTempPath()) -Filter 'armatak-tools-*' | Where-Object Name -ne 'armatak-tools-window')

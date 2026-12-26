@@ -29,6 +29,7 @@ function Get-GatewayPaths([string]$savedGames) {
         SavedGames = $savedGames
         Mod        = Join-Path $savedGames 'Mods\tech\ArmaTAK-SADL'
         Dll        = Join-Path $savedGames 'Mods\tech\ArmaTAK-SADL\bin\armatak_sadl.dll'
+        OmmMarker  = Join-Path $savedGames 'Mods\tech\ArmaTAK-SADL\installed-by-omm.txt'
         Hooks      = Join-Path $savedGames 'Scripts\Hooks'
         Config     = Join-Path $savedGames 'Config'
         Logs       = Join-Path $savedGames 'Logs'
@@ -79,6 +80,11 @@ function Set-Setting($paths, [string]$name, $value) {
     $h[$name] = $value
     Write-Json $paths.Settings $h
 }
+
+# Open Mod Manager installed this gateway: its package has this file, and OMM removes it with
+# the rest. OMM keeps its own record of the files, so only OMM may update or remove them.
+function Test-Omm($paths) { Test-Path -LiteralPath $paths.OmmMarker -PathType Leaf }
+$OmmError = 'this gateway was installed by Open Mod Manager: update it there'
 
 function Get-InstalledVersion($paths) {
     if ((Read-Shared $paths.Dll) -match 'armatak_sadl ([0-9]+(\.[0-9]+){1,3})') { $Matches[1] } else { $null }
@@ -180,7 +186,7 @@ function Get-ReportFacts($paths) {
     $hubConfig = Read-Shared (Join-Path $paths.Config 'ArmaTAK-SADL-hub.lua')
     $v = Get-InstalledVersion $paths
     $state = New-Object Collections.Generic.List[string]
-    $state.Add('Gateway: ' + $(if ($v) { $v } else { 'not installed' }))
+    $state.Add('Gateway: ' + $(if ($v) { $v } else { 'not installed' }) + $(if (Test-Omm $paths) { ', installed by Open Mod Manager' }))
     $state.Add('DCS: ' + $(if ($dcs -match 'DCS/([\d.]+)') { $Matches[1] } else { 'unknown' }) +
         $(if (Get-Process DCS, DCS_server -ErrorAction SilentlyContinue) { ', running' } else { ', not running' }))
     $state.Add('Windows: ' + [Environment]::OSVersion.Version)
@@ -456,6 +462,7 @@ function Invoke-Script([string]$file, [string[]]$arguments, [scriptblock]$idle, 
 # Installs a downloaded release zip. $announced: from Read-Announcement. Throws with the
 # reason; then the installed files are as they were. $noShortcut: see install.ps1.
 function Install-Update($paths, $announced, [string]$zip, [bool]$noShortcut, [scriptblock]$idle) {
+    if (Test-Omm $paths) { throw $OmmError }
     $from = Get-InstalledVersion $paths
     $to = $announced.Version
     if (-not $announced.Signed) { throw 'this release is not signed with the gateway''s release key' }
@@ -506,6 +513,7 @@ function Install-Update($paths, $announced, [string]$zip, [bool]$noShortcut, [sc
 
 # The last update, when it can still be undone: @{ From; To; Changed; Added; Installed } or $null.
 function Get-UndoInfo($paths) {
+    if (Test-Omm $paths) { return $null }
     $u = Read-Json $paths.LastUpdate
     if (-not $u -or -not (Test-Path -LiteralPath (Join-Path $paths.Previous 'files'))) { return $null }
     # another version was installed by hand since: the saved files no longer fit
@@ -551,20 +559,20 @@ function Test-UpdateDidNotStart($paths) {
 }
 
 # ---------------------------------------------------------------- run by the gateway when DCS starts
-# At most one look per day. Writes status.json for the HELP tab and offers each crash once.
+# At most one look per day, and none for an OMM install: OMM shows new versions itself. Writes status.json for the HELP tab and offers each crash once.
 function Update-Status($paths, [string]$repo) {
     $current = Get-InstalledVersion $paths
     # the composer hook renames the last run's file, so that it only shows this run's
     $old = Read-Json $paths.Status
     if (-not $old) { $old = Read-Json "$($paths.Status).seen" }
-    $s = [ordered]@{ current = $current; latest = ''; signed = $false; checked = 0; crash = $false; auto = [bool](Get-Setting $paths 'auto_check' $true) }
+    $s = [ordered]@{ current = $current; latest = ''; signed = $false; checked = 0; crash = $false; omm = (Test-Omm $paths); auto = [bool](Get-Setting $paths 'auto_check' $true) }
     if ($old) { $s.latest = "$($old.latest)"; $s.signed = [bool]$old.signed; $s.checked = [long]$old.checked }
     $now = [long]([DateTime]::UtcNow - [DateTime]'1970-01-01').TotalSeconds
-    if ($s.auto -and (Test-Repo $repo) -and [Math]::Abs($now - $s.checked) -gt 86400) {
+    if (-not $s.omm -and $s.auto -and (Test-Repo $repo) -and [Math]::Abs($now - $s.checked) -gt 86400) {
         # no network is nothing to bother a pilot with: try again at the next start
         try { $a = Get-Announcement $paths $repo; $s.latest = $a.Version; $s.signed = $a.Signed; $s.checked = $now } catch { }
     }
-    if (-not (Test-Newer $s.latest $current)) { $s.latest = '' }
+    if ($s.omm -or -not (Test-Newer $s.latest $current)) { $s.latest = '' }
     $c = Get-LastCrash $paths
     if ($c -and $c.Gateway -and (Get-Setting $paths 'crash_offered' '') -ne $c.Id) {
         $s.crash = $true
