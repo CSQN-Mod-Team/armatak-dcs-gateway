@@ -30,9 +30,10 @@ OMM installs the same files as `install.ps1`, except:
 
 ## Publishing a release
 
-The server lists what is attached to releases in the private
-[omm-mods](https://github.com/CSQN-Mod-Team/omm-mods) repository. Publish only
-a signed gateway release. With the release zip and its `.sig.json`:
+This is for the project's maintainers. The server lists what is attached to
+releases in a private repository, `omm-mods`, so only the people added to it can
+publish. Publish only a signed gateway release. With the release zip and its
+`.sig.json`:
 
     pip install xxhash
     python tools/make_omm_repo.py ArmaTAK-DCS-gateway-v<version>.zip --out omm-site
