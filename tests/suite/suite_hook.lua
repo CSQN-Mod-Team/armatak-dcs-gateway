@@ -16,6 +16,7 @@
 -- appends to Saved Games\DCS\armatak_suite.cmd, one per line:
 --   shot <name>           screenshot
 --   click <device> <command> <value>   cockpit performClickableAction (export state)
+--   apause | pos          toggle Active Pause; log the jet's lat, lon and height
 --   tgp on|off|status     TGP video stream: start, stop, log its status
 --   addr show|focus|read|save <rtsp address>|clear   the TGP VIDEO tab's stream address box
 --   track <tn> | inject <raw text>   A-10C SADL probes (see --probe)
@@ -164,6 +165,13 @@ local function commands()
             local code = string.format('GetDevice(%d):performClickableAction(%d, %s); return "ok"', tonumber(w[2]), tonumber(w[3]), tostring(tonumber(w[4])))
             local ok, r = pcall(net.dostring_in, 'export', code)
             L('CMD click %s %s %s -> %s %s', tostring(w[2]), tostring(w[3]), tostring(w[4]), tostring(ok), tostring(r))
+        elseif w[1] == 'apause' then
+            -- Active Pause (iCommandActivePauseOnOff): the jet holds still while the cockpit keeps running
+            local ok, r = pcall(net.dostring_in, 'export', 'LoSetCommand(816); return "ok"')
+            L('CMD apause -> %s %s', tostring(ok), tostring(r))
+        elseif w[1] == 'pos' then
+            local ok, r = pcall(net.dostring_in, 'export', 'local d = LoGetSelfData(); local p = d and d.LatLongAlt; return p and string.format("%.6f %.6f %.1f", p.Lat, p.Long, p.Alt) or "none"')
+            L('POS %s %s', tostring(ok), tostring(r))
         elseif w[1] == 'tgp' then
             local gw = SH().gateway
             if w[2] == 'on' or w[2] == 'off' then
@@ -172,8 +180,10 @@ local function commands()
             else
                 local ok, st = pcall(gw.tgp_status)
                 st = ok and type(st) == 'table' and st or { why = tostring(st) }
-                L('TGP enabled=%s supported=%s streaming=%s seconds=%s dead=%s why=%s', tostring(st.enabled), tostring(st.supported),
-                    tostring(st.streaming), tostring(st.seconds), tostring(st.dead), tostring(st.why))
+                local ui = C() and C().ui()
+                local shown = ui and ui.tgpState and ui.tgpState.getText and ui.tgpState:getText() or nil
+                L('TGP enabled=%s supported=%s streaming=%s seconds=%s dead=%s retrying=%s shown=[%s] why=%s', tostring(st.enabled), tostring(st.supported),
+                    tostring(st.streaming), tostring(st.seconds), tostring(st.dead), tostring(st.retrying), tostring(shown), tostring(st.why))
             end
         elseif w[1] == 'addr' then
             -- the TGP VIDEO tab's own stream address: look, SAVE ADDRESS, CLEAR, paste
@@ -292,6 +302,15 @@ function cb.onSimulationFrame()
         build(ty)
         nextAt = mt + SETTLE
         return
+    end
+    if cfg.autopilot == '1' and ty == 'A-10C_2' and mt > t0 + 1 and (done.ap or 0) < 6 and mt > (done.apAt or 0) + ((done.ap or 0) == 5 and 30 or 1) then
+        -- nobody flies the jet: LASTE autopilot, ALT/HDG, so a long run does not end in the ground
+        done.ap = (done.ap or 0) + 1; done.apAt = mt
+        -- first the throttles (with no stick or throttle held the jet sinks), then, once it has speed, ALT/HDG hold
+        local code = ({ 'LoSetCommand(2004, -0.8)', 'LoSetCommand(2004, -0.8)', 'GetDevice(38):performClickableAction(3001, 0)', 'GetDevice(38):performClickableAction(3002, 1)', 'GetDevice(38):performClickableAction(3002, 0)', 'LoSetCommand(2004, -0.8)' })[done.ap]
+        code = code .. '; local d = LoGetSelfData(); local p = d and d.LatLongAlt; local e = LoGetEngineInfo and LoGetEngineInfo(); return string.format("alt %.0f ias %.0f vs %.1f rpm %s", p and p.Alt or -1, (LoGetIndicatedAirSpeed() or 0), (LoGetVerticalVelocity() or 0), tostring(e and e.RPM and e.RPM.left))'
+        local ok, r = pcall(net.dostring_in, 'export', code)
+        L('AUTOPILOT step %d -> %s %s', done.ap, tostring(ok), tostring(r))
     end
     if idx >= #STEPS then poll(); return end
     if mt < nextAt then return end
