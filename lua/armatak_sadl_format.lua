@@ -1,5 +1,5 @@
 -- armatak_sadl_format.lua
--- Pure Lua 5.1 helpers for the ArmaTAK -> A-10C II SADL gateway:
+-- Pure Lua 5.1 helpers for the ArmaTAK -> A-10C II DCS Data Gateway:
 -- a small JSON codec and the mapping from ArmaTAK's cas_request JSON
 -- (docs/dcs-gateway.md in the ArmaTAK repo) to the arguments of DCS's own
 -- SADL packers (SADL_msgsPacker::pack9Liner / packMissionAssignment).

@@ -15,7 +15,7 @@
 -- The token goes to curl in a settings file that is deleted when curl ends,
 -- never on a command line and never into the log.
 --
--- On a server with a SADL hub (docs/hub.md) the hub can do the asking with
+-- On a server with a gateway hub (docs/hub.md) the hub can do the asking with
 -- the host's token instead (M.hub below): the pilot's client sends
 -- { type = 'video_lease' } over the hub link and gets back the stream address
 -- only. The streamer uses the hub's lease while the hub offers one, else the
@@ -343,7 +343,7 @@ function L:retry()
     if self.state == 'failed' then self.state, self.next_try = 'idle', 0 end
 end
 
--- ---------------------------------------------------------------- a lease from the SADL hub
+-- ---------------------------------------------------------------- a lease from the gateway hub
 -- The hub's answer to { type = 'video_lease' }:
 --   { type = 'video_lease', ok = true, mediamtx = { host, path, srt_port, rtsp_port, publish_user... },
 --     expires = <Unix seconds or null>, name } | { type = 'video_lease', ok = false, reason }

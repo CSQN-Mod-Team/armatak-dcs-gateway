@@ -283,7 +283,7 @@ function Get-IssueUrl([string]$repo, $r) {
 function Save-Report($paths, $r, [byte[]]$screenshot) {
     Add-Type -AssemblyName System.IO.Compression
     [void][IO.Directory]::CreateDirectory($paths.Reports)
-    $base = Join-Path $paths.Reports ('ArmaTAK-gateway-bug-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))
+    $base = Join-Path $paths.Reports ('DCS-Data-Gateway-bug-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))
     $zip = "$base.zip"
     for ($i = 2; Test-Path -LiteralPath $zip; $i++) { $zip = "$base-$i.zip" }
     $file = [IO.File]::Create($zip)

@@ -1,4 +1,4 @@
--- ArmaTAK SADL gateway: the DCS server's side of the SADL hub.
+-- DCS Data Gateway: the DCS server's side of the gateway hub.
 --
 -- Runs in the server's GameGUI hook (armatak_hub_server_hook.lua). Keeps a
 -- link to the hub, authenticated with the admin token: TCP on this machine

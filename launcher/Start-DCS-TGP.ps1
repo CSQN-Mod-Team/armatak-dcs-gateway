@@ -46,7 +46,7 @@ function Log([string]$s) { Add-Content -Path $logFile -Value ((Get-Date -Format 
 function Say([string]$s, [string]$icon = 'Information', [string]$buttons = 'OK') {
     Log "message: $s"
     Add-Type -AssemblyName PresentationFramework
-    return [System.Windows.MessageBox]::Show($s, 'ArmaTAK TGP stream', $buttons, $icon)
+    return [System.Windows.MessageBox]::Show($s, 'DCS Data Gateway TGP stream', $buttons, $icon)
 }
 
 # ---------------------------------------------------------------- settings
@@ -322,7 +322,7 @@ function New-TgpMonitorSetup([string]$baseName, [string]$baseText, [int]$dx, [in
         '    GU_MAIN_VIEWPORT = GU_MAIN_VIEWPORT or Viewports.Center'
         'end'
         "name = _('ArmaTAK TGP')"
-        "Description = 'Your monitor setup ($safe) plus the TGP display for the ArmaTAK stream'"
+        "Description = 'Your monitor setup ($safe) plus the TGP display for the DCS Data Gateway stream'"
         "RIGHT_MFCD = { x = $tx, y = $ty, width = $size, height = $size }"
         "TEDAC = { x = $tx, y = $ty, width = $size, height = $size }"
         "ARMATAK_WINDOW = { x = $winX, y = $winY }   -- where the DCS window starts on the desktop"

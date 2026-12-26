@@ -208,7 +208,7 @@ e.U.). Then the installer would need no download.
 | `alias` | `'<callsign> TGP'` (OH-58D `MMS`) | name of the feed in ATAK |
 | `mediamtx` | `nil` | publish to a MediaMTX server (below); sets `url` and `advertise_url` |
 | `cloudtak` | `nil` | get a CloudTAK video lease with your own API token when you press START (below) |
-| `hub_lease` | `true` | use the lease the server's SADL hub hands out, when it offers one; `false`: never |
+| `hub_lease` | `true` | use the lease the server's gateway hub hands out, when it offers one; `false`: never |
 | `extra_args` | `''` | extra ffmpeg output options (not a second `-vf`). They come after the gateway's encoder and timing options, so one you give here replaces the gateway's (`-muxdelay`, `-delay`, `-b:v` and so on). The output format and its flags (`-f`, `-flush_packets`, `-rtsp_transport`) come after yours and stay the gateway's |
 | `mux_delay_s` | `0.1` | UDP and SRT: seconds the pictures are stamped ahead of the stream clock. ffmpeg's own value is 0.7, which most players show as 0.7 s of delay. `false` leaves it to ffmpeg; try that if a player stutters |
 | `restart_s`, `probe_s` | `5`, `8` | seconds before a stopped stream is started again (1 at least); a stream that stops sooner than `probe_s` counts as one that did not start |
@@ -315,7 +315,7 @@ set at once:
 
 | | Who holds the CloudTAK token | Pilot sets |
 |---|---|---|
-| **Server hub** | the DCS server's SADL hub (`[video]` in `sadl-hub.toml`, [hub.md](hub.md#tgp-video-leases)) | nothing |
+| **Server hub** | the DCS server's gateway hub (`[video]` in `sadl-hub.toml`, [hub.md](hub.md#tgp-video-leases)) | nothing |
 | **Own token** | each pilot, in `Config\ArmaTAK-SADL.lua` | `tgp_video.cloudtak` |
 
 Order on START STREAM:
@@ -397,7 +397,7 @@ without one it listens (`mode=listener`), as before.
 
 - The stream is only as good as the exported MFCD: its size sets the detail.
 - The pod's zoom is not read, so the drawn field of view uses `sensor_fov`.
-- With the SADL hub, the PPLI reaches ATAK through the hub, but the video does
+- With the gateway hub, the PPLI reaches ATAK through the hub, but the video does
   not: `url` / `advertise_url` must be reachable from the EUD (RTSP server on
   the WAN, or a VPN). A CloudTAK lease (above) is such a server.
 - A lease that runs out while streaming is replaced when the stream next

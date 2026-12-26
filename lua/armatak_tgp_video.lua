@@ -93,7 +93,7 @@ M.DEFAULTS = {
     -- token: the pilot's own CloudTAK API token. Optional keys: hours (24),
     -- name ('DCS TGP {player}'), secure, channel, renew_min (60), media_host.
     cloudtak = nil,
-    -- On a server whose SADL hub hands out video leases (docs/hub.md) the
+    -- On a server whose gateway hub hands out video leases (docs/hub.md) the
     -- hub's lease is used instead, with nothing to set here. false: never.
     -- Order: an address set above (mediamtx with a path, or url) always
     -- wins; then the hub's lease; then the cloudtak token.
@@ -623,7 +623,7 @@ function M.new(user, native, log, dirs)
                                           encode = F.json_encode, time = d.time, read = d.lease_read,
                                           write = d.lease_write, remove = d.lease_remove })
     end
-    -- a lease from the server's SADL hub (o.hub_lease = false: never)
+    -- a lease from the server's gateway hub (o.hub_lease = false: never)
     if d.hub_send and o.hub_lease ~= false then
         self.hub_lease = LS.hub(type(o.hub_lease) == 'table' and o.hub_lease or {},
                                 { send = d.hub_send, log = self.log, time = d.time })

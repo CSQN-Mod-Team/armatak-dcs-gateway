@@ -1,4 +1,4 @@
-# ArmaTAK SADL hub config. Copy to sadl-hub.toml and run:
+# DCS Data Gateway hub config. Copy to sadl-hub.toml and run:
 #   python sadl_hub.py --gen-cert hub.example.org -c sadl-hub.toml   (once: self-signed cert, prints the pin)
 #   python sadl_hub.py -c sadl-hub.toml
 # Every key is optional except hub.admin_token. See docs/hub.md.

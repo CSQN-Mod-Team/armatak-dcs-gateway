@@ -77,8 +77,8 @@ function handler:onEvent(e)
     end)
     if not ok then
         ARMATAK_JTAC_MARKS.errors = ARMATAK_JTAC_MARKS.errors + 1
-        env.info('ArmaTAK JTAC marks: ' .. tostring(err))
+        env.info('DCS Data Gateway JTAC marks: ' .. tostring(err))
     end
 end
 world.addEventHandler(handler)
-env.info('ArmaTAK JTAC marks relay loaded')
+env.info('DCS Data Gateway JTAC marks relay loaded')

@@ -105,7 +105,7 @@ try {
     Copy-Item -LiteralPath $Zip $copy
     try { $version = Confirm-Release $copy $Signature $Product $PublicKeys }
     catch { throw "NOT INSTALLED: $($_.Exception.Message)" }
-    Write-Host "Genuine: ArmaTAK DCS gateway $version"
+    Write-Host "Genuine: DCS Data Gateway $version"
     if ($CheckOnly) { return }
 
     # A signature stays valid for ever, so an old release with a known fault must not pass for an update.

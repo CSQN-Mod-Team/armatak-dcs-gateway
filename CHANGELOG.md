@@ -13,7 +13,7 @@ release time, rename "Unreleased" to the new version and date.
 - User manual: calls the gateway DCS Data Gateway. Pilots now install, update and
   remove it with Open Mod Manager. `install.ps1` stays for DCS servers and as
   the other way.
-- New HELP tab (Ctrl+Shift+D) and a Start menu entry, "ArmaTAK gateway help":
+- New HELP tab (Ctrl+Shift+D) and a Start menu entry, "DCS Data Gateway help":
   - Report a bug: saves a zip with the logs and a picture of DCS, without
     passwords, server names or your Windows user name, and opens a filled-in
     GitHub issue. Nothing is sent unless you submit it.
@@ -41,6 +41,8 @@ release time, rename "Unreleased" to the new version and date.
   Driver (MIT) as well as Parsec's adapter; `install.ps1 -InstallOpenDriver`
   installs it, `"driver"` in `launcher-settings.json` picks one. Not yet
   tested on a PC.
+- The gateway is now called DCS Data Gateway, and its server hub the DCS Data
+  Gateway hub. Folders, file names and settings are unchanged.
 
 ## 0.8.1 - 2026-12-24 (prerelease)
 

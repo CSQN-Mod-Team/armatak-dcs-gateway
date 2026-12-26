@@ -1,4 +1,4 @@
-# SADL hub: WAN multiplayer transport
+# DCS Data Gateway hub: WAN multiplayer transport
 
 The hub lets JTACs task jets on a DCS multiplayer server over the internet.
 It runs next to the DCS server or on a machine of its own. Each pilot's client mod dials **out** to the
@@ -9,7 +9,7 @@ is unchanged and still works with no hub.
 
 ```
  TAK clients ───CoT TCP 8087───┐                          ┌── pilot PC: gateway hook + DLL
- ArmaTAK, composer ──UDP 17200─┤   SADL hub (Python)  ◄───┤   (dials out: wss :17300)
+ ArmaTAK, composer ──UDP 17200─┤   gateway hub (Python)  ◄───┤   (dials out: wss :17300)
                                │                          └── pilot PC ...
  TAK Server ◄──CoT TLS 8089──┘ (the hub dials out)
  DCS server hook ──TCP 127.0.0.1:17302, or wss :17300 from another machine
@@ -43,7 +43,7 @@ out to the TAK Server.
    **Then list the JTACs' addresses** in `jtac_udp.allow` and `cot_tcp.allow`
    (see *Who can task the jets* below): by default only loopback and private
    LAN addresses may send, so a JTAC on the internet is refused until listed.
-4. `python sadl_hub.py -c sadl-hub.toml`. It logs `SADL hub ... up` with the pin.
+4. `python sadl_hub.py -c sadl-hub.toml`. It logs `gateway hub ... up` with the pin.
 5. The DCS server, when the hub runs on the same machine (for another machine
    see *DCS server and hub on different machines*): install the mod as usual (`install.ps1`) and create
    `Saved Games\DCS\Config\ArmaTAK-SADL-hub.lua` from
