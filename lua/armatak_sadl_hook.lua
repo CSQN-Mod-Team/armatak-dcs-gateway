@@ -83,6 +83,9 @@ local cfg = {
     -- (WinTAK) holds 6969 exclusively: point an ATAK UDP output at this PC.
     cot_udp_input = { host = '0.0.0.0', port = nil },              -- port nil: off
     link_retry_s = 5,           -- retry an input that could not bind
+    frame_share = 0.05,         -- the most of the game's time the gateway may take: after a slow tick it waits until its
+                                -- share is back under this (5 s at most). 0 = never wait
+    slow_tick_ms = 50,          -- log a "slow tick" line when one tick of the gateway takes this long (0 = never)
     link_stats_s = 60,          -- log what each input received, and the hooks' tick time, this often
     -- Tell a CoT 9-line's sender (ATAK) the pilot's WILCO / CANTCO, or why it
     -- was rejected, as a direct GeoChat from the jet on the CoT output group.
@@ -202,6 +205,36 @@ package.cpath = package.cpath .. ';' .. MODDIR .. 'bin\\?.dll'
 local okF, F = pcall(require, 'armatak_sadl_format')
 local okK, K = pcall(require, 'armatak_dl_link')
 local okN, N = pcall(require, 'armatak_sadl')
+-- Everything here runs on the game's own thread, so a slow call into the DLL
+-- is a slow frame. Each native call is timed through this stand-in for the
+-- module, and a tick that takes too long names its slowest call in the log
+-- (see slowTick). With a DLL that has no clock nothing is timed.
+local SLOW = { us = 0, on = false, next = 0, skipped = 0 }
+if okN and type(N) == 'table' then
+    local raw, made = N, {}
+    local function done(k, t, ...)
+        local d = raw.now_us() - t
+        if d > SLOW.us then SLOW.us, SLOW.name = d, k end
+        return ...
+    end
+    N = setmetatable({}, {
+        __index = function(_, k)
+            local v = raw[k]
+            if type(v) ~= 'function' or k == 'now_us' then return v end
+            local w = made[k]
+            if not w then
+                w = function(...)
+                    local f = raw[k]
+                    if not (SLOW.on and raw.now_us) then return f(...) end
+                    return done(k, raw.now_us(), f(...))
+                end
+                made[k] = w
+            end
+            return w
+        end,
+        __newindex = function(_, k, v) raw[k] = v end,
+    })
+end
 local okI, LI = pcall(require, 'armatak_link_in')
 local okC, CO = pcall(require, 'armatak_cot_out')
 local okS, SPI = pcall(require, 'armatak_spi')
@@ -1677,11 +1710,28 @@ function cb.onSimulationStop()
     N.log('simulation stop')
 end
 
+-- A tick of `slow_tick_ms` or more is a frame the pilot can see: say how long,
+-- which part, and the slowest single call into the DLL. At most one line every
+-- 10 s; the next line says how many were left out.
+local function slowTick(us, tMain, tSpi, tEnd, t0, now)
+    if us < (cfg.slow_tick_ms or 50) * 1000 then return end
+    if now < SLOW.next then SLOW.skipped = SLOW.skipped + 1; return end
+    SLOW.next = now + 10
+    N.log(string.format('slow tick: %.0f ms (messages and links %.0f ms, SPI %.0f ms, video %.0f ms)%s%s',
+        us / 1000, (tMain - t0) / 1000, (tSpi - tMain) / 1000, (tEnd - tSpi) / 1000,
+        SLOW.name and string.format('; slowest call %s %.0f ms', SLOW.name, SLOW.us / 1000) or '',
+        SLOW.skipped > 0 and string.format('; %d more slow ticks since the last line', SLOW.skipped) or ''))
+    SLOW.skipped = 0
+end
+
 function cb.onSimulationFrame()
     local now = DCS.getRealTime()
     if now < nextPoll then return end
     nextPoll = now + cfg.poll_interval
+    SLOW.on = (cfg.slow_tick_ms or 50) > 0
     local t0 = N.now_us and N.now_us()
+    local tMain, tSpi
+    SLOW.us, SLOW.name = 0, nil
 
     local okP, err = pcall(function()
         revalidateSadl()
@@ -1770,13 +1820,28 @@ function cb.onSimulationFrame()
         end
     end)
     if not okP then N.log('frame error: ' .. tostring(err)) end
+    if t0 and SLOW.on then tMain = N.now_us() end
     local okS2, errS = pcall(pollSpi, now)
     if not okS2 then N.log('spi error: ' .. tostring(errS)) end
+    if tMain then tSpi = N.now_us() end
     if tgp then
         local okV, errV = pcall(tgp.tick, tgp, now, playerUnitType(), playerUnitName())
         if not okV then N.log('video error: ' .. tostring(errV)) end
     end
-    if t0 then tickNote('gateway', N.now_us() - t0) end
+    if t0 then
+        local tEnd = N.now_us()
+        tickNote('gateway', tEnd - t0)
+        if tSpi then slowTick(tEnd - t0, tMain, tSpi, tEnd, t0, now) end
+        -- The game waits for this function, so a gateway that got slow takes its
+        -- time back: the next tick comes late enough that the gateway's share of
+        -- the game's time stays under frame_share (a 100 ms tick: 2 s later).
+        local share = cfg.frame_share or 0.05
+        if share > 0 then
+            local wait = math.min((tEnd - t0) / 1e6 / share, 5)
+            if now + wait > nextPoll then nextPoll = now + wait end
+        end
+    end
+    SLOW.on = false
 end
 
 -- Composer messages from other players arrive as chat lines (armatak_dl_link).
