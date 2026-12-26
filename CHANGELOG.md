@@ -8,6 +8,11 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
+- A setup file for pilots, `setup\DCS-Data-Gateway-Setup.cmd`: double-click it
+  and it gets Open Mod Manager ready with your DCS folder and the gateway's
+  download address, so that you only press Download and Install (docs/omm.md).
+  Tried with the real Open Mod Manager in test folders, not yet by a pilot.
+
 ## 0.9.0 - 2026-12-26 (prerelease)
 
 - Hub video leases belong to the pilot (their DCS account), not the jet. A

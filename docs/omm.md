@@ -7,6 +7,33 @@ what is published there.
 
 ## For pilots
 
+Start DCS once before, so that its folder in Saved Games exists.
+
+### With the setup file
+
+1. Download
+   [`DCS-Data-Gateway-Setup.cmd`](https://github.com/CSQN-Mod-Team/armatak-dcs-gateway/blob/main/setup/DCS-Data-Gateway-Setup.cmd)
+   (the "Download raw file" button) and double-click it. Windows may warn about
+   a file from the internet. It is plain text: open it in Notepad to read what
+   it does.
+2. Press OK. It finds your DCS folder, downloads OMM into
+   `Documents\Open Mod Manager` (only OMM 1.3.6 with the expected checksum is
+   used), makes the hub and channel, adds `https://omm.clearedhot.ca` and puts
+   an "Open Mod Manager" shortcut on your desktop.
+3. In OMM, on the Network Library tab press Query, download
+   `ArmaTAK-DCS-Gateway`, then select it in Local Library and press Install.
+
+It needs no administrator rights and changes nothing in your DCS folders. If
+OMM already has a channel for your DCS folder, it only adds the download
+address there if it is missing, and keeps a copy of the file it changes. It is
+safe to run again. Its log is `%TEMP%\dcs-data-gateway-setup.log`.
+
+It looks for an OMM you set up yourself in the installed version's settings, in
+`Documents\Open Mod Manager`, and in a portable OMM that is running. If yours is
+a portable copy somewhere else, leave it running when you start the setup.
+
+### By hand
+
 1. In OMM, make a channel whose target is your DCS folder in Saved Games.
 2. On the Network Library tab, choose Add Repository. In the wizard press Next,
    enter `https://omm.clearedhot.ca` as the address and `default` as the name,
@@ -14,6 +41,8 @@ what is published there.
 3. Press Query on the Network Library tab to list the mods.
 4. Close DCS, download `ArmaTAK-DCS-Gateway` there, then select it in Local
    Library and press Install.
+
+### Updates and notes
 
 To update, close DCS, press Query again and download the newer version.
 OMM removes the old one while it downloads, so press Install in Local Library

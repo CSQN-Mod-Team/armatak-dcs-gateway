@@ -135,6 +135,7 @@ python -m unittest hub\test_tak_server.py    # the hub's TAK Server link, agains
 python -m unittest tests\suite\test_run_suite.py   # the one-command suite (tests\suite\README.md): how it runs the tests above
 powershell -ExecutionPolicy Bypass -File tests\test_install_release.ps1   # release signature check
 powershell -ExecutionPolicy Bypass -File tests\test_install_server.ps1    # install.ps1 -ServerOnly
+powershell -ExecutionPolicy Bypass -File tests\test_setup.ps1   # the pilot's Open Mod Manager setup file (temp folders only)
 powershell -File install.ps1      # into %USERPROFILE%\Saved Games\DCS
 ```
 
