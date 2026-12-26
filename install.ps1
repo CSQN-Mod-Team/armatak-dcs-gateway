@@ -119,6 +119,8 @@ $desktop = [Environment]::GetFolderPath('Desktop')
 $shortcut = if ($desktop) { Join-Path $desktop 'DCS - TGP stream.lnk' }
 # The launcher's note that it has set up the shortcut (Start-DCS-TGP.ps1).
 $shortcutNote = Join-Path $SavedGames 'Config\ArmaTAK-TGP-shortcut.txt'
+# The composer's note that the first-flight message has been shown.
+$welcomeNote = Join-Path $SavedGames 'Config\ArmaTAK-SADL-welcome.txt'
 $programs = [Environment]::GetFolderPath('Programs')
 $helpShortcut = if ($programs) { Join-Path $programs 'DCS Data Gateway help.lnk' }
 # the help shortcut's name before the gateway was renamed
@@ -135,7 +137,7 @@ if ($Uninstall) {
     $shortcut = Get-OwnShortcut $shortcut $launcher
     $helpShortcut = Get-OwnShortcut $helpShortcut (Join-Path $mod 'Gateway-Tools.ps1')
     $oldHelpShortcut = Get-OwnShortcut $oldHelpShortcut (Join-Path $mod 'Gateway-Tools.ps1')
-    foreach ($f in $hook, $composerHook, $hubHook, $shortcut, $shortcutNote, $helpShortcut, $oldHelpShortcut) { if ($f -and (Test-Path $f)) { Remove-Item $f } }
+    foreach ($f in $hook, $composerHook, $hubHook, $shortcut, $shortcutNote, $welcomeNote, $helpShortcut, $oldHelpShortcut) { if ($f -and (Test-Path $f)) { Remove-Item $f } }
     if (Test-Path $mod) { Remove-Item $mod -Recurse }
     Write-Host "Removed DCS Data Gateway from $SavedGames"
     return
@@ -212,12 +214,13 @@ $cands = @()
 if ($DcsExe) { $cands += $DcsExe }
 $settingsFile = Join-Path $mod 'launcher-settings.json'
 if (Test-Path $settingsFile) { try { $cands += (Get-Content $settingsFile -Raw | ConvertFrom-Json).dcs_exe } catch {} }
+# [IO.Path]::Combine, not Join-Path: Join-Path fails on a drive that is not there.
 foreach ($k in 'HKCU:\Software\Eagle Dynamics\DCS World', 'HKCU:\Software\Eagle Dynamics\DCS World OpenBeta') {
     $p = (Get-ItemProperty -Path $k -Name Path -ErrorAction SilentlyContinue).Path
-    if ($p) { $cands += (Join-Path $p 'bin-mt\DCS.exe'), (Join-Path $p 'bin\DCS.exe') }
+    if ($p) { $cands += [IO.Path]::Combine($p, 'bin-mt\DCS.exe'), [IO.Path]::Combine($p, 'bin\DCS.exe') }
 }
 foreach ($p in 'D:\DCS World', 'C:\Program Files\Eagle Dynamics\DCS World', 'C:\DCS World') {
-    $cands += (Join-Path $p 'bin-mt\DCS.exe'), (Join-Path $p 'bin\DCS.exe')
+    $cands += [IO.Path]::Combine($p, 'bin-mt\DCS.exe'), [IO.Path]::Combine($p, 'bin\DCS.exe')
 }
 foreach ($c in $cands) { if ($c -and (Test-Path $c)) { $dcsFound = (Resolve-Path $c).Path; break } }
 if ($dcsFound) {
