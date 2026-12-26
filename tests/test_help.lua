@@ -1,6 +1,7 @@
 -- The composer's HELP tab (bug reports and updates): what it says for each
 -- status.json, and the hook's part against mock DCS and dxgui: one background
 -- run per DCS start, the news line, and the commands behind the two buttons.
+-- Also the first flight's "ready" message of the same hook.
 -- Pure Lua: lua_host.exe or any Lua 5.1.
 -- usage: lua_host.exe tests\test_help.lua <repo-dir>
 local root = arg[1] or '.'
@@ -22,6 +23,7 @@ local function widget(kind)
             if k == 'setVisible' then return function(s, v) s.visible = v end end
             if k == 'setBounds' then return function(s, x, y, wd, h) s.box = { x, y, wd, h } end end
             if k == 'insertWidget' then return function(s, kid) s.kids[#s.kids + 1] = kid end end
+            if k == 'addHotKeyCallback' then return function(s, key, fn) s.hotkeys = s.hotkeys or {}; s.hotkeys[key] = fn end end
             if k == 'addChangeCallback' then return function(s, fn) s.click = fn end end
             if type(k) == 'string' and k:match('^%l+%u') then return function() end end
         end })
@@ -108,6 +110,98 @@ shared.gateway, shared.help_checked, shared.help_status = nil, nil, nil
 load()
 check('without the gateway', #hidden == 1 and has(shared.composer.ui().helpBox.text, 'no news'))
 for _, l in ipairs(logged) do check('no errors logged', l:sub(1, 1) ~= 'E', l) end
+
+-- ---------------------------------------------------------------- the first flight's message
+local due = { enabled = true, gateway = true, in_aircraft = true }
+check('welcome: due', U.welcome_due(due))
+for k, v in pairs({ enabled = false, shown = true, gateway = false, in_aircraft = false, window_open = true }) do
+    local s = { enabled = true, gateway = true, in_aircraft = true }
+    s[k] = v
+    check('welcome: not due, ' .. k, not U.welcome_due(s))
+end
+local l1, l2 = U.welcome_lines('Ctrl+Shift+G')
+check('welcome: text', l1 == 'DCS Data Gateway is ready' and l2 == 'Press Ctrl+Shift+G to open it', l2)
+
+local NOTE, CONFIG = WD .. 'Config\\ArmaTAK-SADL-welcome.txt', WD .. 'Config\\ArmaTAK-SADL.lua'
+local canWrite, unit, category = true, nil, 'plane'
+local mockOpen = io.open
+io.open = function(p, m)
+    if m ~= 'w' then return mockOpen(p, m) end
+    if not canWrite then return nil, p .. ': denied' end
+    return { write = function(_, s) files[p] = s end, close = function() end }
+end
+package.preload.dxgui = function() return { GetWindowSize = function() return 2560, 1440 end } end
+DCS.UNIT_GROUPCATEGORY = 'category'
+DCS.getPlayerUnit = function() return unit end
+DCS.getUnitProperty = function(_, what) if what == 'category' then return category end end
+local function step(t) now = t; cb.onSimulationFrame() end
+local function fresh(gateway)
+    shared.welcomed, shared.welcome = nil, nil
+    shared.gateway = gateway and {} or nil
+    files[NOTE], files[CONFIG] = nil, nil
+    canWrite, unit, category = true, nil, 'plane'
+    now = 100
+    load()
+end
+
+fresh(true)
+check('welcome: not before a slot', shared.welcome == nil and files[NOTE] == nil)
+unit, category = '7', 'vehicle'
+step(102)
+check('welcome: not in a vehicle', shared.welcome == nil)
+category = 'helicopter'
+step(104)
+local note = shared.welcome
+check('welcome: shown in an aircraft, and noted', note and note.shown and note.window.visible and files[NOTE] ~= nil)
+check('welcome: the configured hotkey', note.lines[2] == 'Press Ctrl+Shift+D to open it', note.lines[2])
+check('welcome: takes no keys', note.window.hotkeys == nil)
+step(118)
+check('welcome: still there after 14 s', note.shown)
+step(119.5)
+check('welcome: gone after 15 s', not note.shown and note.window.visible == false)
+shared.welcome = nil
+step(130)
+load(); step(140)
+check('welcome: not on the next mission', shared.welcome == nil)
+shared.welcomed = nil
+load(); step(150)
+check('welcome: not in the next DCS session either', shared.welcome == nil)
+
+fresh(false)
+unit = '7'
+step(102)
+check('welcome: never without the gateway', shared.welcome == nil and files[NOTE] == nil)
+shared.gateway = {}
+step(104)
+check('welcome: once the gateway is there', shared.welcome and shared.welcome.shown)
+shared.composer.ui().window.hotkeys['Ctrl+Shift+D']()
+check('welcome: opening the window hides it', not shared.welcome.shown)
+
+fresh(true)
+unit = '7'
+step(102)
+cb.onSimulationStop()
+check('welcome: mission stop hides it', shared.welcome and not shared.welcome.shown)
+
+fresh(true)
+files[CONFIG] = 'composer = { welcome = false }'
+load(); unit = '7'; step(102)
+check('welcome: turned off', shared.welcome == nil and files[NOTE] == nil)
+
+fresh(true)
+canWrite, unit = false, '7'
+step(102)
+check('welcome: shown though the note cannot be written', shared.welcome and shared.welcome.shown and files[NOTE] == nil)
+step(120); shared.welcome = nil
+load(); step(130)
+check('welcome: once per DCS session without the note', shared.welcome == nil)
+
+fresh(true)
+local realWelcome = U.welcome
+U.welcome = function() error('boom') end
+unit = '7'
+check('welcome: a failure breaks nothing', pcall(step, 102) and pcall(step, 104) and pcall(cb.onSimulationStop))
+U.welcome = realWelcome
 
 for _, p in ipairs({ ui.helpPanel, ui.tabs }) do
     for i, a in ipairs(p.kids) do

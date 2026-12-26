@@ -9,6 +9,8 @@
 -- -> ok, note (TGP tab: the pilot's own stream address),
 -- on_manual() -> pages, chapters | nil, why (armatak_manual), on_manual_pdf(),
 -- on_report_bug(), on_updates() -> text for the HELP tab
+--
+-- welcome(hotkey) is the small "ready" message of a pilot's first flight.
 local M = {}
 
 local W, H = 560, 790
@@ -114,7 +116,7 @@ function M.tgp_lines(st)
     end
     if st.ffmpeg then
         local f = 'ffmpeg: ' .. tostring(st.ffmpeg) .. (st.ffmpeg_where and (' (' .. st.ffmpeg_where .. ')') or '')
-        if st.ffmpeg_where == 'PATH' then f = f .. '. Not found in the usual places: winget install Gyan.FFmpeg' end
+        if st.ffmpeg_where == 'PATH' then f = f .. '. Not in the usual places: if the stream does not start, install ffmpeg (winget install Gyan.FFmpeg)' end
         add(f)
     end
     add('')
@@ -156,7 +158,55 @@ function M.help_lines(st)
     return table.concat(L, '\n'), note and 'HELP (!)' or 'HELP'
 end
 
+-- The first flight's message: whether to show it now. s: { enabled, shown
+-- (before, in this or an earlier DCS session), gateway (its hook loaded),
+-- in_aircraft, window_open (the pilot has found the window) }.
+function M.welcome_due(s)
+    return s.enabled ~= false and not s.shown and s.gateway and s.in_aircraft and not s.window_open and true or false
+end
+
+function M.welcome_lines(hotkey)
+    return 'DCS Data Gateway is ready', 'Press ' .. tostring(hotkey) .. ' to open it'
+end
+
 local function req(name) return require(name) end
+
+-- A small note at the top centre. It takes no mouse (no cursor) and no
+-- keyboard (no hotkeys, no edit boxes). -> { window, lines, shown, hide() }
+function M.welcome(hotkey)
+    local Window, Panel, Static, Skin = req('Window'), req('Panel'), req('Static'), req('Skin')
+    local WW, WH = 360, 52
+    local ok, screen = pcall(function() return (req('dxgui').GetWindowSize()) end)
+    if not ok or type(screen) ~= 'number' or screen < WW then screen = 1920 end
+    local win = Window.new(math.floor((screen - WW) / 2), 40, WW, WH + TAB_H, 'DCS DATA GATEWAY')
+    win:setSkin(Skin.windowSkin())
+    win:setDraggable(false)
+    win:setResizable(false)
+    win:setHasCursor(false)
+    local panel = Panel.new()
+    panel:setSkin(Skin.panelSkin())
+    panel:setBounds(0, 0, WW, WH)
+    win:insertWidget(panel)
+    local note = { window = win, lines = { M.welcome_lines(hotkey) }, shown = true }
+    for i, text in ipairs(note.lines) do
+        local s = Static.new(text)
+        s:setSkin(Skin.staticSkin())
+        s:setBounds(12, 4 + (i - 1) * 22, WW - 24, 22)
+        panel:insertWidget(s)
+    end
+    -- collapsed the way the composer window is, then hidden
+    function note.hide()
+        if not note.shown then return end
+        note.shown = false
+        panel:setVisible(false)
+        win:setSkin(Skin.windowSkinChatMin())
+        win:setSize(0, 0)
+        win:setVisible(false)
+    end
+    function win:onClose() note.hide() end
+    win:setVisible(true)
+    return note
+end
 
 -- Widget classes and skins are looked up at create() time, so tests can
 -- substitute mocks through package.preload.

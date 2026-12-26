@@ -27,6 +27,12 @@ this on the desktop.
 The first run also puts the "DCS - TGP stream" shortcut on the desktop if there
 is none (Open Mod Manager only copies files). It does that once, and notes it in
 Config\ArmaTAK-TGP-shortcut.txt: a shortcut the pilot deletes stays deleted.
+If DCS.exe is not found it asks for it, and keeps the answer as "dcs_exe" in
+launcher-settings.json. If a virtual display driver or ffmpeg is missing it
+offers to install them with winget, and installs nothing without a Yes. After
+a No to ffmpeg it does not offer it again ("no_ffmpeg_offer" in
+launcher-settings.json: delete the line to be asked again).
+
 Log: %TEMP%\armatak_tgp_launcher.log
 #>
 param(
@@ -68,20 +74,197 @@ $restoreFile = Join-Path $here 'tgp-restore.json'
 $monitorBackup = Join-Path $here 'tgp-monitor-backup.lua'
 $setupName = 'ArmaTAK-TGP'
 
+# The library folders listed in Steam's steamapps\libraryfolders.vdf.
+function Get-VdfLibraries([string]$text) {
+    foreach ($m in [regex]::Matches($text, '"path"\s+"((?:\\.|[^"\\])*)"')) {
+        $m.Groups[1].Value -replace '\\(.)', '$1'
+    }
+}
+# Where DCS would be in these Steam folders and in every library they list.
+# [IO.Path]::Combine, not Join-Path: Join-Path fails on a drive that is not there.
+function Get-SteamDcsCandidates($roots) {
+    $libs = @()
+    foreach ($root in @($roots)) {
+        if (-not $root) { continue }
+        $libs += $root
+        try {
+            $vdf = [IO.Path]::Combine($root, 'steamapps', 'libraryfolders.vdf')
+            if (Test-Path -LiteralPath $vdf) { $libs += @(Get-VdfLibraries ([IO.File]::ReadAllText($vdf))) }
+        } catch { Log "Steam libraries not read in ${root}: $_" }
+    }
+    foreach ($lib in $libs) {
+        foreach ($bin in 'bin-mt', 'bin') {
+            try { [IO.Path]::Combine([string[]]@($lib, 'steamapps', 'common', 'DCSWorld', $bin, 'DCS.exe')) }
+            catch { Log "bad Steam library '$lib': $_" }
+        }
+    }
+}
+function Get-SteamRoots {
+    (Get-ItemProperty -Path 'HKCU:\Software\Valve\Steam' -Name SteamPath -ErrorAction SilentlyContinue).SteamPath
+    (Get-ItemProperty -Path 'HKLM:\SOFTWARE\WOW6432Node\Valve\Steam' -Name InstallPath -ErrorAction SilentlyContinue).InstallPath
+}
+
 function Find-Dcs {
     $c = @()
     if ($DcsExe) { $c += $DcsExe }
     if ($settings.dcs_exe) { $c += $settings.dcs_exe }
+    $folders = @()
     foreach ($k in 'HKCU:\Software\Eagle Dynamics\DCS World', 'HKCU:\Software\Eagle Dynamics\DCS World OpenBeta') {
         $p = (Get-ItemProperty -Path $k -Name Path -ErrorAction SilentlyContinue).Path
-        if ($p) { $c += (Join-Path $p 'bin-mt\DCS.exe'); $c += (Join-Path $p 'bin\DCS.exe') }
+        if ($p) { $folders += $p }
     }
-    foreach ($p in 'D:\DCS World', 'C:\Program Files\Eagle Dynamics\DCS World', 'C:\DCS World',
-                   'C:\Program Files (x86)\Steam\steamapps\common\DCSWorld') {
-        $c += (Join-Path $p 'bin-mt\DCS.exe'); $c += (Join-Path $p 'bin\DCS.exe')
+    $folders += 'D:\DCS World', 'C:\Program Files\Eagle Dynamics\DCS World', 'C:\DCS World',
+                'C:\Program Files (x86)\Steam\steamapps\common\DCSWorld'
+    foreach ($p in $folders) {
+        $c += [IO.Path]::Combine($p, 'bin-mt', 'DCS.exe'); $c += [IO.Path]::Combine($p, 'bin', 'DCS.exe')
     }
-    foreach ($x in $c) { if ($x -and (Test-Path $x)) { return (Resolve-Path $x).Path } }
+    $c += @(Get-SteamDcsCandidates @(Get-SteamRoots))
+    foreach ($x in $c) { if ($x -and (Test-Path -LiteralPath $x)) { return (Resolve-Path -LiteralPath $x).Path } }
     return $null
+}
+
+# Sets one key of launcher-settings.json and keeps the others. A file that
+# cannot be read as JSON is copied to <file>.bad first. Written with a byte-order
+# mark, so that Windows PowerShell reads a folder name with accents back right.
+function Save-Setting([string]$file, [string]$key, $value) {
+    $all = New-Object PSObject
+    if (Test-Path -LiteralPath $file) {
+        try {
+            $read = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+            if ($read) { $all = $read }
+        } catch { Copy-Item -LiteralPath $file -Destination "$file.bad" -Force; Log "bad $file, kept as $file.bad" }
+    }
+    $all | Add-Member -NotePropertyName $key -NotePropertyValue $value -Force
+    [IO.File]::WriteAllText($file, (ConvertTo-Json -InputObject $all -Depth 10), (New-Object Text.UTF8Encoding($true)))
+}
+
+# Windows' open-file box. -> the chosen path, or $null on Cancel
+function Select-DcsExe {
+    Add-Type -AssemblyName PresentationFramework
+    $d = New-Object Microsoft.Win32.OpenFileDialog
+    $d.Title = 'DCS Data Gateway: choose DCS.exe (in the bin-mt or bin folder of DCS World)'
+    $d.Filter = 'DCS.exe|DCS.exe|Programs (*.exe)|*.exe'
+    $d.CheckFileExists = $true
+    if ($d.ShowDialog()) { return $d.FileName }
+    return $null
+}
+# Asks until the file is DCS.exe or the pilot cancels, and remembers it. -> path | $null
+function Request-DcsExe([string]$file) {
+    while ($true) {
+        $p = Select-DcsExe
+        if (-not $p) { return $null }
+        if ((Split-Path $p -Leaf) -eq 'DCS.exe') {
+            try { Save-Setting $file 'dcs_exe' $p; Log "dcs_exe saved: $p" } catch { Log "dcs_exe not saved: $_" }
+            return $p
+        }
+        Say 'That is not DCS.exe. Choose the file called DCS.exe, or press Cancel.' 'Warning' | Out-Null
+    }
+}
+
+# ---------------------------------------------------------------- driver and ffmpeg
+# The ffmpeg the gateway would find (M.find_ffmpeg in lua\armatak_tgp_video.lua),
+# else the one on PATH. $places: the folders to look under.
+function Find-Ffmpeg($places) {
+    $c = @()
+    function under([string]$base, [string]$sub) {
+        if (-not $base) { return $null }
+        return [IO.Path]::Combine($base, $sub)
+    }
+    function children([string]$base, [string]$like) {
+        if ($base -and (Test-Path -LiteralPath $base)) {
+            Get-ChildItem -LiteralPath $base -ErrorAction SilentlyContinue | Where-Object { $_.Name -like $like } |
+                ForEach-Object { $_.FullName }
+        }
+    }
+    function exe([string]$dir) { if ($dir) { [IO.Path]::Combine($dir, 'bin', 'ffmpeg.exe') } }
+    $c += exe $places.mod
+    $c += exe $places.cffmpeg
+    foreach ($d in @(children $places.cffmpeg 'ffmpeg*')) { $c += exe $d }
+    $winget = under $places.localAppData 'Microsoft'
+    if ($winget) {
+        $c += [IO.Path]::Combine($winget, 'WinGet', 'Links', 'ffmpeg.exe')
+        foreach ($pk in @(children ([IO.Path]::Combine($winget, 'WinGet', 'Packages')) '*ffmpeg*')) {
+            foreach ($d in @(children $pk 'ffmpeg*')) { $c += exe $d }
+        }
+    }
+    if ($places.userProfile) { $c += [IO.Path]::Combine($places.userProfile, 'scoop', 'shims', 'ffmpeg.exe') }
+    if ($places.programData) { $c += [IO.Path]::Combine($places.programData, 'chocolatey', 'bin', 'ffmpeg.exe') }
+    $c += exe (under $places.programFiles 'ffmpeg')
+    foreach ($x in $c) { if ($x -and (Test-Path -LiteralPath $x)) { return $x } }
+    if ($places.onPath) { return $places.onPath }
+    return $null
+}
+
+# What is there: @{ parsec; vdd; ffmpeg }. The drivers are looked for as
+# install.ps1 does. When Windows lists no devices at all, that says nothing, and
+# both count as there.
+function Get-InstalledParts {
+    $pnp = @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue)
+    $parsec = $pnp.Count -eq 0 -or [bool]($pnp | Where-Object { $_.FriendlyName -like '*Parsec Virtual Display*' })
+    $vdd = $pnp.Count -eq 0 -or [bool]($pnp | Where-Object { ($_.HardwareID -contains 'Root\MttVDD') -or ($_.HardwareID -contains 'MttVDD') })
+    $onPath = (Get-Command ffmpeg -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+    $ffmpeg = Find-Ffmpeg @{ mod = $here; cffmpeg = 'C:\ffmpeg'; localAppData = $env:LOCALAPPDATA; userProfile = $env:USERPROFILE
+                             programData = $env:ProgramData; programFiles = $env:ProgramFiles; onPath = $onPath }
+    return @{ parsec = $parsec; vdd = $vdd; ffmpeg = [bool]$ffmpeg }
+}
+
+# What to offer: 'driver' (Parsec's), 'ffmpeg', both or neither. With "driver":
+# "vdd" the pilot has chosen the other driver, so Parsec's is never offered.
+function Get-MissingParts($found, [string]$driver, [bool]$ffmpegDeclined) {
+    $haveDriver = switch ($driver) {
+        'parsec' { $found.parsec }
+        'vdd'    { $true }
+        default  { $found.parsec -or $found.vdd }
+    }
+    if (-not $haveDriver) { 'driver' }
+    if (-not $found.ffmpeg -and -not $ffmpegDeclined) { 'ffmpeg' }
+}
+
+function Find-Winget { return (Get-Command winget -ErrorAction SilentlyContinue).Source }
+# In its own window, as the launcher's is hidden. Waits for winget only, not for
+# anything an installer leaves running.
+function Invoke-Winget([string]$winget, [string]$id) {
+    Log "winget install $id"
+    $p = Start-Process -FilePath $winget -WindowStyle Normal -PassThru -ArgumentList @(
+        'install', '--id', $id, '-e', '--accept-source-agreements', '--accept-package-agreements')
+    $null = $p.Handle   # or Windows PowerShell loses the exit code
+    $p.WaitForExit()
+    Log "winget install $id ended with $($p.ExitCode)"
+}
+
+# Offers what is missing for the TGP stream, in one question. Nothing is shown
+# when all is there, and nothing is installed without a Yes.
+function Install-MissingParts([string]$driver, [string]$file) {
+    $need = @(Get-MissingParts (Get-InstalledParts) $driver ([bool]$settings.no_ffmpeg_offer))
+    if (-not $need) { return }
+    $parts = @{
+        driver = @{ id = 'Parsec.ParsecVDD'; name = 'Parsec Virtual Display Adapter (the hidden screen for the pod picture)'; from = 'parsec.app' }
+        ffmpeg = @{ id = 'Gyan.FFmpeg'; name = 'ffmpeg (sends the pod video)'; from = 'gyan.dev/ffmpeg, unzipped into C:\ffmpeg' }
+    }
+    $names = ($need | ForEach-Object { '- ' + $parts[$_].name }) -join "`n"
+    $winget = Find-Winget
+    if (-not $winget) {
+        $where = ($need | ForEach-Object { '- ' + $parts[$_].name + ': ' + $parts[$_].from }) -join "`n"
+        Say "The TGP video stream needs:`n$where`n`nwinget is not on this PC, so install it from there." 'Warning' | Out-Null
+        if ($need -contains 'ffmpeg') { Save-Setting $file 'no_ffmpeg_offer' $true }   # said once
+        return
+    }
+    $ids = ($need | ForEach-Object { $parts[$_].id }) -join ', '
+    $a = Say ("The TGP video stream needs:`n$names`n`nDownload and install now with winget ($ids)? Yes means you accept " +
+              "their licence terms. Windows may ask for permission.") 'Question' 'YesNo'
+    if ($a -ne 'Yes') {
+        Log "not installed (pilot): $($need -join ', ')"
+        if ($need -contains 'ffmpeg') { Save-Setting $file 'no_ffmpeg_offer' $true }
+        return
+    }
+    foreach ($n in $need) {
+        try { Invoke-Winget $winget $parts[$n].id } catch { Log "winget install $($parts[$n].id) failed: $_" }
+    }
+    $left = @(Get-MissingParts (Get-InstalledParts) $driver $false | Where-Object { $need -contains $_ })
+    if ($left) {
+        $names = ($left | ForEach-Object { '- ' + $parts[$_].name }) -join "`n"
+        Say "Still missing:`n$names`n`nA restart of Windows may be needed. If it is still missing after that, install it by hand." 'Warning' | Out-Null
+    }
 }
 
 # ---------------------------------------------------------------- desktop shortcut
@@ -406,24 +589,38 @@ function Get-Screens {
 Log "---- start (saved games $SavedGames)"
 try { Restore-Settings } catch { Log "restore failed: $_" }
 if ($Restore) { return }
+$running = [bool](Get-Process -Name DCS -ErrorAction SilentlyContinue)
+$dcs = Find-Dcs
+# Asked before the shortcut is made: the shortcut takes its icon from DCS.exe.
+if (-not $dcs -and -not $running -and -not $NoWait) {
+    try { $dcs = Request-DcsExe $settingsFile } catch { Log "asking for DCS.exe failed: $_" }
+}
 if (-not $NoWait) {
     # Never in the way of starting DCS.
-    try { Add-FirstRunShortcut ([Environment]::GetFolderPath('Desktop')) $shortcutNote $here (Find-Dcs) }
+    try { Add-FirstRunShortcut ([Environment]::GetFolderPath('Desktop')) $shortcutNote $here $dcs }
     catch { Log "desktop shortcut not made: $_" }
 }
 
-if (Get-Process -Name DCS -ErrorAction SilentlyContinue) {
+if ($running) {
     Say 'DCS is already running. Quit it first, then use this shortcut to start it with the TGP stream screen.' 'Warning' | Out-Null
     return
 }
-$dcs = Find-Dcs
 if (-not $dcs -and -not $NoWait) {
-    Say "DCS.exe not found. Run install.ps1 -DcsExe ""<path to DCS.exe>"", or pass -DcsExe to this script." 'Error' | Out-Null
+    Say 'DCS.exe was not chosen, so nothing was started. Use the shortcut again to choose it.' 'Error' | Out-Null
     return
 }
 if (-not (Test-Path $optionsFile)) {
     Say "Start DCS once the usual way first ($optionsFile is missing)." 'Error' | Out-Null
     return
+}
+
+# Which driver provides the hidden screen: "driver" = auto (default), parsec or vdd.
+$driver = if ($settings.driver) { ([string]$settings.driver).ToLower() } else { 'auto' }
+if ($driver -notin 'auto', 'parsec', 'vdd') { Log "launcher-settings.json: unknown driver '$driver', using auto"; $driver = 'auto' }
+if (-not $NoWait) {
+    # Never in the way of starting DCS.
+    try { Install-MissingParts $driver $settingsFile }
+    catch { Log "check for the driver and ffmpeg failed: $_" }
 }
 
 $vdd = Join-Path $here 'bin\armatak_vdd.exe'
@@ -448,9 +645,6 @@ $spot = Pick-HiddenSpot $real $own $Width $Height $prefer
 if ($spot) { Log "hidden screen $($spot.where): $($spot.x),$($spot.y) ${Width}x${Height}" } else { Log 'no free spot next to the DCS window' }
 
 $virtual = $null
-# Which driver provides the hidden screen: "driver" = auto (default), parsec or vdd.
-$driver = if ($settings.driver) { ([string]$settings.driver).ToLower() } else { 'auto' }
-if ($driver -notin 'auto', 'parsec', 'vdd') { Log "launcher-settings.json: unknown driver '$driver', using auto"; $driver = 'auto' }
 if ((Test-Path $vdd) -and $spot) {
     $vddArgs = @('--width', $Width, '--height', $Height, '--x', $spot.x, '--y', $spot.y, '--until-exit', 'DCS.exe')
     if ($driver -ne 'auto') { $vddArgs += '--driver', $driver }
@@ -467,8 +661,9 @@ if ((Test-Path $vdd) -and $spot) {
 
 if (-not $virtual) {
     if (Test-Path $vdd) { & $vdd --stop 2>$null }
-    $a = Say ("The hidden screen for the TGP stream did not come up (is a virtual display driver installed: the Parsec Virtual Display Adapter (install.ps1 -InstallDriver), or the open-source Virtual Display Driver that install.ps1 -InstallOpenDriver sets up? See %TEMP%\armatak_vdd.log).`n`n" +
-              "Start DCS anyway, the usual way?") 'Warning' 'YesNo'
+    $a = Say ("The hidden screen for the TGP stream did not come up. Check that a virtual display driver is installed " +
+              "(the Parsec Virtual Display Adapter or the open-source Virtual Display Driver). If it was just installed, " +
+              "restart Windows. Details: %TEMP%\armatak_vdd.log.`n`nStart DCS anyway, the usual way?") 'Warning' 'YesNo'
     if ($a -eq 'Yes' -and $dcs) { Start-Process -FilePath $dcs -WorkingDirectory (Split-Path $dcs) }
     return
 }

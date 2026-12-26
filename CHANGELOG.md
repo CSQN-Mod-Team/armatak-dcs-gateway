@@ -8,6 +8,8 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
+## 0.9.0 - 2026-12-26 (prerelease)
+
 - Hub video leases belong to the pilot (their DCS account), not the jet. A
   pilot keeps one address across jets, and the next pilot in a jet gets their
   own lease instead of the last pilot's. Leases are named after the player
@@ -28,8 +30,17 @@ release time, rename "Unreleased" to the new version and date.
 - TGP video: the first run of `Start-DCS-TGP.cmd` puts the "DCS - TGP stream"
   shortcut on the desktop, for installs through Open Mod Manager, which only
   copies files. Delete it and it stays deleted. Removing the mod through Open
-  Mod Manager leaves the shortcut behind: delete it by hand. Not yet tried with
-  an Open Mod Manager install.
+  Mod Manager leaves the shortcut behind: delete it by hand. The first-run
+  shortcut has not been tried with an Open Mod Manager install yet.
+- On your first flight after installing, a small message at the top of the
+  screen says the gateway is ready and which keys open it. It is shown once.
+  `composer = { welcome = false }` turns it off.
+- TGP video: the "DCS - TGP stream" shortcut now sets up what is missing. It
+  finds DCS in any Steam library, asks for `DCS.exe` if it still cannot find
+  it, and offers to install a missing virtual display driver or ffmpeg with
+  winget, only after a Yes. It no longer fails on a PC with no D: drive. Error
+  messages no longer point Open Mod Manager installs to `install.ps1`. A real
+  install through the question has not been tried yet.
 - The gateway is now under the GNU General Public License, version 3
   (`LICENSE`).
 - Helicopter 9-lines: line 3 is read as kilometres from a battle position
@@ -38,13 +49,13 @@ release time, rename "Unreleased" to the new version and date.
   same change. Not yet flown.
 - Composer: the 9-line's distance box asks for km when the 9-line goes to an
   Apache and nm for the jets. A distance already typed is converted when you
-  pick another recipient. Not yet tried in DCS.
+  pick another recipient.
 - The log now names what made the gateway slow. A gateway tick of 50 ms or more, long enough to show as a stutter in the game, writes a `slow tick` line with its length, the part of the gateway it was in and the slowest single call. `slow_tick_ms` sets the limit; 0 turns the line off.
 - A slow gateway no longer holds the game back for long. The gateway runs inside the game's frame, so after a slow tick it now waits until its share of the game's time is back under 5 % (a 100 ms tick: the next one comes 2 s later; never more than 5 s). `frame_share` sets the share; 0 turns the wait off.
 - TGP video: the hidden screen can come from the open-source Virtual Display
   Driver (MIT) as well as Parsec's adapter; `install.ps1 -InstallOpenDriver`
-  installs it, `"driver"` in `launcher-settings.json` picks one. Not yet
-  tested on a PC.
+  installs it, `"driver"` in `launcher-settings.json` picks one. Tested
+  on one PC, not yet flown.
 - The gateway is now called DCS Data Gateway, and its server hub the DCS Data
   Gateway hub. Folders, file names and settings are unchanged.
 
