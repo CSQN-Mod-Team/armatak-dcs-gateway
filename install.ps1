@@ -1,5 +1,5 @@
 <#
-Installs (or removes) the ArmaTAK SADL gateway mod and the datalink composer
+Installs (or removes) the DCS Data Gateway mod and the datalink composer
 into DCS Saved Games.
   .\install.ps1                 # install from .\out and .\lua
   .\install.ps1 -Uninstall      # remove it
@@ -111,14 +111,18 @@ $here = $PSScriptRoot
 $mod = Join-Path $SavedGames 'Mods\tech\ArmaTAK-SADL'
 $hook = Join-Path $SavedGames 'Scripts\Hooks\armatak_sadl_hook.lua'
 $composerHook = Join-Path $SavedGames 'Scripts\Hooks\armatak_dl_composer_hook.lua'
-# Server side of the SADL hub; idle unless Config\ArmaTAK-SADL-hub.lua sets admin_token.
+# Server side of the gateway hub; idle unless Config\ArmaTAK-SADL-hub.lua sets admin_token.
 $hubHook = Join-Path $SavedGames 'Scripts\Hooks\armatak_hub_server_hook.lua'
 
 # A server's service account may have no Desktop
 $desktop = [Environment]::GetFolderPath('Desktop')
 $shortcut = if ($desktop) { Join-Path $desktop 'DCS - TGP stream.lnk' }
+# The launcher's note that it has set up the shortcut (Start-DCS-TGP.ps1).
+$shortcutNote = Join-Path $SavedGames 'Config\ArmaTAK-TGP-shortcut.txt'
 $programs = [Environment]::GetFolderPath('Programs')
-$helpShortcut = if ($programs) { Join-Path $programs 'ArmaTAK gateway help.lnk' }
+$helpShortcut = if ($programs) { Join-Path $programs 'DCS Data Gateway help.lnk' }
+# the help shortcut's name before the gateway was renamed
+$oldHelpShortcut = if ($programs) { Join-Path $programs 'ArmaTAK gateway help.lnk' }
 if ($Uninstall) {
     $launcher = Join-Path $mod 'Start-DCS-TGP.ps1'
     if (Test-Path $launcher) { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $launcher -Restore }
@@ -130,9 +134,10 @@ if ($Uninstall) {
     }
     $shortcut = Get-OwnShortcut $shortcut $launcher
     $helpShortcut = Get-OwnShortcut $helpShortcut (Join-Path $mod 'Gateway-Tools.ps1')
-    foreach ($f in $hook, $composerHook, $hubHook, $shortcut, $helpShortcut) { if ($f -and (Test-Path $f)) { Remove-Item $f } }
+    $oldHelpShortcut = Get-OwnShortcut $oldHelpShortcut (Join-Path $mod 'Gateway-Tools.ps1')
+    foreach ($f in $hook, $composerHook, $hubHook, $shortcut, $shortcutNote, $helpShortcut, $oldHelpShortcut) { if ($f -and (Test-Path $f)) { Remove-Item $f } }
     if (Test-Path $mod) { Remove-Item $mod -Recurse }
-    Write-Host "Removed ArmaTAK SADL gateway from $SavedGames"
+    Write-Host "Removed DCS Data Gateway from $SavedGames"
     return
 }
 
@@ -162,7 +167,7 @@ if ($ServerOnly) {
     if (Test-Path $cfg) { Write-Host "Kept your config, unchanged: $cfg" }
     elseif ($HubUrl) {
         New-Item -ItemType Directory -Force (Split-Path $cfg) | Out-Null
-        $text = "-- ArmaTAK SADL hub: this DCS server's link to the hub (docs\hub.md). Keep admin_token secret.`r`n" +
+        $text = "-- DCS Data Gateway hub: this DCS server's link to the hub (docs\hub.md). Keep admin_token secret.`r`n" +
                 "url = '$HubUrl'`r`npin = '$HubPin'`r`nadmin_token = '$HubToken'`r`n"
         [IO.File]::WriteAllText($cfg, $text)
         Write-Host "Wrote $cfg"
@@ -198,7 +203,7 @@ if (-not (Test-Path $cfg)) { Copy-Item (Join-Path $here 'lua\ArmaTAK-SADL.exampl
 $mon = Join-Path $SavedGames 'Config\MonitorSetup\ArmaTAK-TGP.lua'
 New-Item -ItemType Directory -Force (Split-Path $mon) | Out-Null
 if (-not (Test-Path $mon)) { Copy-Item (Join-Path $here 'monitor\ArmaTAK-TGP.lua') $mon }
-Write-Host "Installed ArmaTAK SADL gateway + composer to $mod (config: $cfg)"
+Write-Host "Installed DCS Data Gateway + composer to $mod (config: $cfg)"
 
 # ---------------------------------------------------------------- TGP video one-click set-up
 # DCS for the launcher
@@ -221,25 +226,27 @@ if ($dcsFound) {
 } else {
     Write-Host 'TGP stream launcher: DCS.exe not found; run install.ps1 -DcsExe "<path to DCS.exe>"'
 }
-if ($shortcut -and -not $NoShortcut) {
+# The launcher makes the shortcut, so that a mod manager install gets the same one.
+if ($NoShortcut) {   # and the launcher is not to add it later
+    Set-Content -Path $shortcutNote -Value 'No "DCS - TGP stream" desktop shortcut (install.ps1 -NoShortcut). Delete this file to have the next start make it.'
+} elseif ($shortcut) {
+    $launcherArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $mod 'Start-DCS-TGP.ps1'), '-MakeShortcut')
+    if ($dcsFound) { $launcherArgs += '-DcsExe', $dcsFound }
+    & powershell.exe @launcherArgs
+}
+if ($helpShortcut -and -not $NoShortcut) {
     $ws = New-Object -ComObject WScript.Shell
-    $lnk = $ws.CreateShortcut($shortcut)
+    $lnk = $ws.CreateShortcut($helpShortcut)
     $lnk.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    $lnk.Arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + (Join-Path $mod 'Start-DCS-TGP.ps1') + '"'
+    $lnk.Arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + (Join-Path $mod 'Gateway-Tools.ps1') + '"'
     $lnk.WorkingDirectory = $mod
-    $lnk.Description = 'DCS with a hidden screen for the ArmaTAK TGP video stream'
-    if ($dcsFound) { $lnk.IconLocation = "$dcsFound,0" }
+    $lnk.Description = 'Report a bug in the DCS Data Gateway, or update it'
     $lnk.Save()
-    Write-Host "Desktop shortcut: $shortcut"
-    if ($helpShortcut) {
-        $lnk = $ws.CreateShortcut($helpShortcut)
-        $lnk.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-        $lnk.Arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + (Join-Path $mod 'Gateway-Tools.ps1') + '"'
-        $lnk.WorkingDirectory = $mod
-        $lnk.Description = 'Report a bug in the ArmaTAK gateway, or update it'
-        $lnk.Save()
-        Write-Host "Start menu: ArmaTAK gateway help"
+    if (Test-Path $oldHelpShortcut) {
+        $old = try { $ws.CreateShortcut($oldHelpShortcut).Arguments } catch { '' }
+        if ("$old".IndexOf($mod, [StringComparison]::OrdinalIgnoreCase) -ge 0) { Remove-Item $oldHelpShortcut }
     }
+    Write-Host "Start menu: DCS Data Gateway help"
 }
 # The hidden screen: the Parsec Virtual Display Adapter, or the open-source Virtual Display Driver
 $pnp = @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue)

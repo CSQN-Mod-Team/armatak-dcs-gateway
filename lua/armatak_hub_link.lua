@@ -1,4 +1,4 @@
--- ArmaTAK SADL gateway: client link to the SADL hub (WAN transport).
+-- DCS Data Gateway: client link to the gateway hub (WAN transport).
 --
 -- In hub mode the pilot's client dials OUT to the hub over one TLS WebSocket
 -- (the DLL's ws_* functions, WinHTTP), so the pilot opens no port and needs

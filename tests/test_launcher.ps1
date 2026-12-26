@@ -6,7 +6,8 @@ $root = Split-Path $PSScriptRoot
 $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'launcher/Start-DCS-TGP.ps1'), [ref]$null, [ref]$null)
 foreach ($fn in $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false)) {
     if ($fn.Name -in 'Read-Text', 'Write-Text', 'Table-Span', 'Graphics-Span', 'Top-Match', 'Set-GraphicsKey', 'Get-GraphicsKey',
-                     'Set-TableKey', 'Get-TableKey', 'Pick-HiddenSpot', 'New-TgpMonitorSetup', 'Restore-TableBody') {
+                     'Set-TableKey', 'Get-TableKey', 'Pick-HiddenSpot', 'New-TgpMonitorSetup', 'Restore-TableBody',
+                     'Save-TgpShortcut', 'Add-FirstRunShortcut') {
         . ([scriptblock]::Create($fn.Extent.Text))
     }
 }
@@ -243,5 +244,31 @@ GU_MAIN_VIEWPORT = Viewports.Center
     Remove-Item $dir -Recurse -Force
 }
 
+# The first run's desktop shortcut, on a temp "desktop" (never the real one).
+function Log([string]$s) { }
+$dir = Join-Path ([IO.Path]::GetTempPath()) ('armatak-shortcut-' + [guid]::NewGuid().ToString('N'))
+$desk = Join-Path $dir 'Desktop'
+New-Item -ItemType Directory -Force $desk | Out-Null
+$note = Join-Path $dir 'Config\ArmaTAK-TGP-shortcut.txt'
+$link = Join-Path $desk 'DCS - TGP stream.lnk'
+$folder = Join-Path $dir 'mod'
+$shell = New-Object -ComObject WScript.Shell
+try { Add-FirstRunShortcut (Join-Path $dir 'no such folder') $note $folder '' } catch {}
+Check 'shortcut: not saved, no note, so the next run tries again' (-not (Test-Path $note))
+Add-FirstRunShortcut '' $note $folder ''
+Check 'shortcut: no Desktop, nothing done' (-not (Test-Path $note))
+Add-FirstRunShortcut $desk $note $folder ''
+Check 'shortcut: made on the first run' ((Test-Path $link) -and (Test-Path $note))
+$l = $shell.CreateShortcut($link)
+Check 'shortcut: starts this launcher' ($l.Arguments -eq ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + (Join-Path $folder 'Start-DCS-TGP.ps1') + '"')) $l.Arguments
+Remove-Item $link
+Add-FirstRunShortcut $desk $note $folder ''
+Check 'shortcut: a deleted one stays deleted' (-not (Test-Path $link))
+Remove-Item $note
+Save-TgpShortcut $link (Join-Path $dir 'other') ''
+Add-FirstRunShortcut $desk $note $folder ''
+Check 'shortcut: an existing one is left as it is' ($shell.CreateShortcut($link).Arguments -like '*other*' -and (Test-Path $note))
+Check 'shortcut: no second one' (@(Get-ChildItem $desk).Count -eq 1)
+Remove-Item $dir -Recurse -Force
 Write-Host "launcher: $script:passed passed, $script:failed failed"
 if ($script:failed -gt 0) { exit 1 }

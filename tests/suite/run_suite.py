@@ -1,4 +1,4 @@
-"""ArmaTAK DCS gateway test suite: one command that checks the gateway against the
+"""DCS Data Gateway test suite: one command that checks the gateway against the
 DCS version installed on this PC. See tests\\suite\\README.md.
 
   python tests\\suite\\run_suite.py                       # static + offline + in-game, all aircraft
@@ -76,6 +76,19 @@ def read(path, default=''):
 def save(path, text):
     with open(path, 'w') as f:
         f.write(text)
+
+
+def pid_alive(pid):
+    """True while a Windows process with this id is running."""
+    import ctypes
+    k = ctypes.windll.kernel32
+    h = k.OpenProcess(0x00100000, False, int(pid))      # SYNCHRONIZE
+    if not h:
+        return False
+    try:
+        return k.WaitForSingleObject(h, 0) == 258        # WAIT_TIMEOUT
+    finally:
+        k.CloseHandle(h)
 
 
 def dcs_running():
@@ -301,6 +314,20 @@ def fixtures():
     return fx
 
 
+ROT_LINE = b'00:00:00.000 suite filler line for the log rotation check\r\n'
+
+
+def rotation_check(rep, stage, g):
+    """Before collect(): was the 6 MB log set aside as .log.1 when DCS started?"""
+    if not g.rot:
+        return
+    moved = os.path.exists(g.rot) and os.path.getsize(g.rot) > 5 * 1024 * 1024 and open(g.rot, 'rb').read(len(ROT_LINE)) == ROT_LINE
+    fresh = os.path.exists(g.glog) and open(g.glog, 'rb').read(len(ROT_LINE)) != ROT_LINE
+    rep.add(stage, 'log_rotated_at_start', moved and fresh,
+            'a 6 MB log became .log.1 and a new log began' if moved and fresh else
+            '.log.1: %s, new log: %s (size now %d bytes)' % (moved, fresh, os.path.getsize(g.glog) if os.path.exists(g.glog) else -1))
+
+
 class Game:
     """One DCS run with the suite hook."""
 
@@ -320,6 +347,7 @@ class Game:
         self.gcfg_orig = None
         self.mes = os.path.join(sg, 'MissionEditor', 'settings.lua')
         self.mes_orig = None
+        self.rot = None
         self.addrf = os.path.join(sg, 'Config', 'ArmaTAK-TGP-address.txt')
         self.addr_orig = None
         self.t0 = time.time()
@@ -330,15 +358,30 @@ class Game:
         miz = os.path.join(a.sg, 'Missions', 'armatak_suite.miz')
         os.makedirs(os.path.dirname(miz), exist_ok=True)
         shutil.copy2(a.miz, miz)
-        open(self.lock, 'w').write('ArmaTAK gateway test suite (%s), started %s\n' % (self.key, datetime.now().isoformat()))
+        open(self.lock, 'w').write('DCS Data Gateway test suite (%s), started %s\n' % (self.key, datetime.now().isoformat()))
         for p in (self.cmdf, self.slog):
             if os.path.exists(p):
                 os.remove(p)
         # start the gateway log afresh so its lines are this run's
+        if self.tgp and (getattr(a, 'tgp_set', None) or getattr(a, 'gw_set', None)):
+            cfg = os.path.join(a.sg, 'Config', 'ArmaTAK-SADL.lua')
+            if not os.path.exists(cfg + '.suite-backup'):
+                shutil.copy2(cfg, cfg + '.suite-backup')
+            with open(cfg, 'a', encoding='utf-8') as f:
+                f.write('\n-- added by the test suite for one run, removed afterwards\ntgp_video = tgp_video or {}\n'
+                        + ''.join('tgp_video.%s\n' % x.strip() for x in (a.tgp_set or '').split(';') if x.strip())
+                        + ''.join('%s\n' % x.strip() for x in (a.gw_set or '').split(';') if x.strip()))
         if os.path.exists(self.glog):
             shutil.copy2(self.glog, self.glog + '.before-suite')
             os.remove(self.glog)
-        open(self.enable, 'w').write('miz=%s\nunit=%d\nside=2\nsettle=%d\nmax=%d\n' % (miz, self.ac['unit'], a.settle, a.max_s))
+        if self.key == 'hornet' and not self.tgp:
+            # log rotation: leave a log over 5 MB and see the gateway set it aside when DCS starts
+            self.rot = self.glog + '.1'
+            if os.path.exists(self.rot):
+                shutil.move(self.rot, self.rot + '.before-suite')
+            with open(self.glog, 'wb') as fh:
+                fh.write(ROT_LINE * (6 * 1024 * 1024 // len(ROT_LINE)))
+        open(self.enable, 'w').write('miz=%s\nunit=%d\nside=2\nsettle=%d\nmax=%d\nautopilot=%d\n' % (miz, self.ac['unit'], a.settle, a.max_s, 1 if getattr(a, 'autopilot', False) else 0))
         shutil.copy2(os.path.join(HERE, 'suite_hook.lua'), self.hook)
         if a.sadl_tap and self.key == 'a10c' and os.path.exists(self.gcfg):
             # diagnostics for this run only: log what DCS itself sends the jet's SADL
@@ -408,6 +451,7 @@ class Game:
             time.sleep(2)
         if dcs_running():
             # only ever the DCS this suite started
+            self.killed = True
             subprocess.run(['taskkill', '/F', '/IM', 'DCS.exe'], capture_output=True)
             time.sleep(5)
         if self.tgp and self.proc:
@@ -418,6 +462,9 @@ class Game:
 
     def collect(self):
         a = self.a
+        cfgb = os.path.join(a.sg, 'Config', 'ArmaTAK-SADL.lua.suite-backup')
+        if os.path.exists(cfgb):
+            shutil.move(cfgb, os.path.join(a.sg, 'Config', 'ArmaTAK-SADL.lua'))   # the pilot's own settings come back
         for p in (self.slog, self.glog, self.dlog, os.path.join(a.sg, 'Logs', 'ArmaTAK-TGP-ffmpeg.log')):
             if os.path.exists(p):
                 shutil.copy2(p, self.dir)
@@ -428,6 +475,14 @@ class Game:
                         shutil.move(p, os.path.join(self.dir, os.path.basename(p)))
                     except OSError:
                         pass
+        if self.rot:
+            # the filler log, wherever it ended up, goes; the pilot's own old log comes back
+            for p in (self.rot, self.glog):
+                if os.path.exists(p) and open(p, 'rb').read(len(ROT_LINE)) == ROT_LINE:
+                    os.remove(p)
+            if os.path.exists(self.rot + '.before-suite'):
+                shutil.move(self.rot + '.before-suite', self.rot)
+            self.rot = None
         if self.mes_orig is not None:
             open(self.mes, 'wb').write(self.mes_orig)
             self.mes_orig = None
@@ -457,6 +512,8 @@ def log_checks(rep, stage, ac, glog, dlog, version):
     rep.add(stage, 'hook_armed', 'ARMATAK_SADL' in dlog and 'hook armed' in dlog, '')
     bad = [l for l in dlog.splitlines() if 'ARMATAK' in l and re.search(r'\bERROR\b|load failed', l)]
     rep.add(stage, 'no_gateway_errors_dcs_log', not bad, ' | '.join(bad[:3]))
+    ticks = re.findall(r'tick time: [^\n]*', glog)
+    rep.add(stage, 'tick_time_line', 'INFO', ticks[-1] if ticks else 'no "tick time" line (builds before the 24 Dec fixes have none, or the run was under a minute)')
     m = re.search(r'armatak_sadl (\S+) loaded', glog)
     rep.add(stage, 'dll_loaded', bool(m), m.group(0) if m else 'no "loaded" line in ArmaTAK-SADL.log')
     bad = [l for l in glog.splitlines() if re.search(r'frame error|spi error|video error| error: |FAILED', l)]
@@ -581,6 +638,7 @@ def stage_ingame(a, rep, keys):
         finally:
             g.stop()
             slog, glog, dlog = read(g.slog), read(g.glog), read(g.dlog)
+            rotation_check(rep, stage, g)
             g.collect()
         hook_checks(rep, stage, slog)
         log_checks(rep, stage, g.ac, glog, dlog, a.dcs_version)
@@ -639,13 +697,341 @@ def address_checks(g, rep, stage):
             ('%s; %s; file: %s' % (m.group(2), m.group(3), ' '.join(saved.split()))) if m else 'no answer from the hook')
     time.sleep(2)
     g.cmd('shot tgp_saved')
+    time.sleep(2)       # the hook reads its command file every half second: keep the picture and the next save apart
     m = ask('addr save not-an-address', r'ADDR save (\S+) note=\[([^\]]*)\] address=([^\n]*)')
     rep.add(stage, 'address_bad_refused', bool(m) and m.group(1) == 'false', m.group(2) if m else 'no answer from the hook')
+    time.sleep(2)
+    g.cmd('shot tgp_refused')
+    time.sleep(1)
     m = ask('addr clear', r'ADDR clear (\S+) note=\[([^\]]*)\] address=([^\n]*)')
     rep.add(stage, 'address_clear', bool(m) and m.group(1) == 'true' and 'from=window' not in m.group(3) and not os.path.exists(g.addrf),
             ('%s; %s' % (m.group(2), m.group(3))) if m else 'no answer from the hook')
     time.sleep(2)
     g.cmd('shot tgp_cleared')
+    time.sleep(2)
+
+
+def back_checks(g, rep, stage):
+    """The stream server comes back: a listener on this PC takes the stream, and the tab must go from
+    TRYING AGAIN to STREAMING by itself."""
+    m = re.search(r'video: streaming [^\n]*?: (\S+ffmpeg\.exe) [^\n]*(srt://127\.0\.0\.1:(\d+))', read(g.glog))
+    if not m:
+        rep.add(stage, 'stream_comes_back', 'INFO', 'not run: no local srt address in the gateway log'); return
+    srv = None
+    try:
+        srv = subprocess.Popen([m.group(1), '-hide_banner', '-loglevel', 'error', '-nostdin', '-i',
+                                'srt://127.0.0.1:%s?mode=listener' % m.group(3), '-t', '70', '-f', 'null', '-'],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        seen = []
+        for _ in range(5):
+            time.sleep(12)
+            n0 = len(re.findall(r'TGP enabled=', read(g.slog)))
+            g.cmd('tgp status')
+            end = time.time() + 8
+            while time.time() < end:
+                ms = re.findall(r'TGP enabled=[^\n]*', read(g.slog))
+                if len(ms) > n0:
+                    seen.append(ms[-1]); break
+                time.sleep(1)
+            mm = re.search(r'streaming=true seconds=(\d+)', seen[-1]) if seen else None
+            if mm and int(mm.group(1)) >= 10 and 'shown=[STREAMING' in seen[-1]:
+                break
+        ok = bool(seen) and 'shown=[STREAMING' in seen[-1] and bool(re.search(r'seconds=\d\d', seen[-1]))
+        g.cmd('shot tgp_back')
+        time.sleep(2)
+        rep.add(stage, 'stream_comes_back', ok, 'after %d looks: %s' % (len(seen), seen[-1][:200] if seen else 'none'))
+    finally:
+        if srv:
+            try:
+                srv.kill()
+            except OSError:
+                pass
+
+
+class _Done(Exception):
+    pass
+
+
+def cpu_sampler(path, stop):
+    """Write the whole PC's CPU load every 2 s to a file, until stop is set (Windows GetSystemTimes)."""
+    import ctypes
+
+    def times():
+        ft = [ctypes.c_ulonglong() for _ in range(3)]
+        ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(ft[0]), ctypes.byref(ft[1]), ctypes.byref(ft[2]))
+        return ft[0].value, ft[1].value + ft[2].value          # idle, kernel (holds idle) + user
+
+    try:
+        with open(path, 'w') as f:
+            f.write('clock,cpu_percent\n')
+            i0, t0 = times()
+            while not stop.wait(2):
+                i1, t1 = times()
+                if t1 > t0:
+                    f.write('%s,%.0f\n' % (datetime.now().strftime('%H:%M:%S'), 100.0 * (1 - (i1 - i0) / float(t1 - t0))))
+                    f.flush()
+                i0, t0 = i1, t1
+    except Exception:
+        pass
+
+
+PROC_PS = r"""
+$out = $args[0]; 'clock,process,pid,cpu_percent_of_pc' | Set-Content $out
+$n = [Environment]::ProcessorCount; $prev = @{}
+foreach ($p in Get-Process) { if ($p.CPU -ne $null) { $prev[$p.Id] = $p.CPU } }
+while ($true) {
+  Start-Sleep -Seconds 10; $now = @{}; $rows = @()
+  foreach ($p in Get-Process) { if ($p.CPU -ne $null) { $now[$p.Id] = $p.CPU
+    if ($prev.ContainsKey($p.Id)) { $rows += [pscustomobject]@{n=$p.ProcessName; i=$p.Id; d=($p.CPU - $prev[$p.Id])} } } }
+  $prev = $now; $c = Get-Date -Format HH:mm:ss
+  $rows | Sort-Object d -Descending | Select-Object -First 5 | ForEach-Object { '{0},{1},{2},{3:0}' -f $c, $_.n, $_.i, (100 * $_.d / 10 / $n) } | Add-Content $out
+}
+"""
+
+
+def proc_sampler(path):
+    """Every 10 s, the five processes that used the most CPU, as a share of the whole PC. Returns the process to kill."""
+    script = os.path.join(os.path.dirname(path), 'stress_procs.ps1')
+    open(script, 'w').write(PROC_PS)
+    try:
+        return subprocess.Popen(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, path],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    except OSError:
+        return None
+
+
+def stress_checks(g, rep, stage):
+    """Start and stop the stream many times against a listener on this PC, with a screenshot in the
+    middle of each stream, and say which of the three the graphics driver's errors (nvlddmkm 153) follow."""
+    a = g.a
+    t_begin = time.time()
+    g.cmd('addr save rtsp://127.0.0.1:8554/suite-stress')
+    time.sleep(3)
+    g.cmd('tgp on')
+    time.sleep(8)
+    m = re.search(r'video: streaming [^\n]*?: (\S+ffmpeg\.exe) [^\n]*(srt://127\.0\.0\.1:(\d+))', read(g.glog))
+    g.cmd('tgp off')
+    time.sleep(6)
+    if not m:
+        rep.add(stage, 'stress', False, 'no local srt address in the gateway log'); return
+    acts, up, gone, quick = [], 0, [], None
+    import threading
+    cpu_stop = threading.Event()
+    threading.Thread(target=cpu_sampler, args=(os.path.join(g.dir, 'stress_cpu.csv'), cpu_stop), daemon=True).start()
+    procs = proc_sampler(os.path.join(g.dir, 'stress_procs.csv'))
+    phases = []
+    stops = open(os.path.join(g.dir, 'stress_stops.csv'), 'w')
+    stops.write('stop_clock,seconds_until_ffmpeg_gone\n')
+
+    def listener():
+        return subprocess.Popen([m.group(1), '-hide_banner', '-loglevel', 'error', '-nostdin', '-i',
+                                 'srt://127.0.0.1:%s?mode=listener' % m.group(3), '-f', 'null', '-'],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+
+    def last_pid():
+        ps = re.findall(r'video: streaming [^\n]*?\(pid (\d+)\)', read(g.glog))
+        return int(ps[-1]) if ps else None
+
+    def status():
+        n0 = len(re.findall(r'TGP enabled=', read(g.slog)))
+        g.cmd('tgp status')
+        end = time.time() + 6
+        while time.time() < end:
+            ms = re.findall(r'TGP enabled=[^\n]*', read(g.slog))
+            if len(ms) > n0:
+                return ms[-1]
+            time.sleep(0.5)
+        return ''
+
+    def is_up(line, least=10):
+        mm = re.search(r'streaming=true seconds=(\d+)', line)
+        return bool(mm) and int(mm.group(1)) >= least
+
+    def stop_and_time(pid):
+        """Stop the stream; seconds from the gateway's own 'video: stopped' line until that ffmpeg is gone."""
+        n0 = len(re.findall(r'video: stopped', read(g.glog)))
+        acts.append((time.time(), 'stop')); g.cmd('tgp off')
+        t_gone, end = None, time.time() + 14
+        while time.time() < end:
+            if pid and not pid_alive(pid):
+                t_gone = time.time(); break
+            time.sleep(0.05)
+        st = re.findall(r'(\d\d):(\d\d):(\d\d)\.(\d\d\d) video: stopped', read(g.glog))
+        if pid and t_gone and len(st) > n0:
+            h, mi, se, ms_ = (int(x) for x in st[-1])
+            lt = time.localtime(t_gone)
+            d = (lt.tm_hour * 3600 + lt.tm_min * 60 + lt.tm_sec + (t_gone % 1)) - (h * 3600 + mi * 60 + se + ms_ / 1000.0)
+            gone.append(round(d, 2))
+        elif pid:
+            gone.append(None)
+        if pid:
+            stops.write('%s,%s\n' % ('%s:%s:%s.%s' % st[-1] if len(st) > n0 else '', gone[-1] if gone[-1] is not None else 'not gone in 14 s'))
+            stops.flush()
+
+    if a.stress_idle:
+        # two quiet stretches to compare the cycles with: stream off, then one stream left running
+        t0 = time.time(); time.sleep(a.stress_idle); phases.append(('stream off', t0, time.time()))
+        srv = listener()
+        try:
+            time.sleep(1); g.cmd('tgp on'); time.sleep(15)
+            t0 = time.time(); time.sleep(a.stress_idle); phases.append(('stream on, no stops', t0, time.time()))
+            stop_and_time(last_pid()); time.sleep(6)
+        finally:
+            try:
+                srv.kill()
+            except OSError:
+                pass
+    burners = []
+    if a.hog_gb:
+        # take memory away from the game for the cycles: one process holds this much and keeps touching it
+        import atexit
+        code = ("import time\nb=[bytearray(1<<30) for _ in range(%d)]\nwhile True:\n for x in b:\n  for i in range(0,len(x),4096): x[i]=(x[i]+1)&255\n time.sleep(1)" % a.hog_gb)
+        burners.append(subprocess.Popen([sys.executable, '-I', '-c', code], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)))
+        atexit.register(lambda: [b.kill() for b in burners if b.poll() is None])
+    if a.burn:
+        # load the PC on purpose for the cycles: busy processes, ended below and again when the suite exits
+        import atexit
+        for _ in range(a.burn):
+            burners.append(subprocess.Popen([sys.executable, '-I', '-c', 'while True: pass'], stdout=subprocess.DEVNULL,
+                                            stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)))
+        atexit.register(lambda: [b.kill() for b in burners if b.poll() is None])
+    t_cyc = time.time()
+    for i in range(a.stress):
+        if not dcs_running():
+            break
+        srv = listener()
+        try:
+            time.sleep(1)
+            acts.append((time.time(), 'start')); g.cmd('tgp on')
+            time.sleep(20)
+            if is_up(status()):
+                up += 1
+            if i % 2 == 0:
+                acts.append((time.time(), 'screenshot')); g.cmd('shot stress')
+            time.sleep(5)
+            pid = last_pid()
+            if i == 2:
+                # START within a second of STOP: the new stream must wait for the old ffmpeg, then start
+                n0 = len(re.findall(r'video: stopped', read(g.glog)))
+                acts.append((time.time(), 'stop')); g.cmd('tgp off'); g.cmd('tgp on')
+                try:
+                    srv.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    srv.kill()
+                srv = listener()
+                time.sleep(25)
+                line = status()
+                quick = (is_up(line, 3) and last_pid() != pid, line[:160])
+                pid = last_pid()
+            stop_and_time(pid)
+            time.sleep(6)
+        finally:
+            try:
+                srv.kill()
+            except OSError:
+                pass
+    phases.append(('start/stop cycles%s' % (' with %d busy processes and %d GB of memory held' % (a.burn, a.hog_gb) if (a.burn or a.hog_gb) else ''), t_cyc, time.time()))
+    for b in burners:
+        b.kill()
+    slow = re.findall(r'^(\d\d:\d\d:\d\d)\.\d+ (slow tick: [^\n]*)', read(g.glog), re.M)
+    rep.add(stage, 'stress_slow_ticks', 'INFO', ('%d "slow tick" lines; ' % len(slow) + ' | '.join('%s %s' % x for x in slow[:40])) if slow
+            else 'no "slow tick" line (a build without that line never writes one)')
+    cpu_stop.set()
+    stops.close()
+    if procs:
+        procs.kill()
+    try:
+        day = datetime.now().strftime('%Y-%m-%d ')
+        cpu = [(datetime.strptime(day + c, '%Y-%m-%d %H:%M:%S').timestamp(), float(v)) for c, v in
+               re.findall(r'^(\d\d:\d\d:\d\d),(\d+)', read(os.path.join(g.dir, 'stress_cpu.csv')), re.M)]
+        tk = [(datetime.strptime(day + c, '%Y-%m-%d %H:%M:%S').timestamp(), int(mean), int(mx)) for c, mean, mx in
+              re.findall(r'^(\d\d:\d\d:\d\d)\.\d+ tick time: gateway mean (\d+) us, max (\d+) us', read(g.glog), re.M)]
+        parts = []
+        for name, b, e in phases:
+            cs = [v for t, v in cpu if b <= t <= e]
+            ts = [(mean, mx) for t, mean, mx in tk if b + 60 <= t <= e + 5]     # a line covers the minute before it
+            parts.append('%s (%d s): PC CPU mean %s%%, gateway tick mean %s us, worst %s us in %d whole minutes'
+                         % (name, e - b, '%.0f' % (sum(cs) / len(cs)) if cs else '?', '%.0f' % (sum(x[0] for x in ts) / len(ts)) if ts else '?',
+                            max(x[1] for x in ts) if ts else '?', len(ts)))
+        rep.add(stage, 'stress_phases', 'INFO', '; '.join(parts) + '; the busiest processes are in stress_procs.csv')
+    except Exception as ex:
+        rep.add(stage, 'stress_phases', 'INFO', 'not worked out: %s' % ex)
+    cycles = len([x for x in acts if x[1] == 'stop'])
+    encs = {}
+    for e in re.findall(r'-c:v (\S+)', read(g.glog)):
+        encs[e] = encs.get(e, 0) + 1
+    rep.add(stage, 'stress_cycles', 'INFO', '%d start/stop cycles, the stream was up in %d, a screenshot in every second one; encoder starts: %s; settings: %s'
+            % (cycles, up, ', '.join('%s x%d' % kv for kv in sorted(encs.items())), a.tgp_set or 'as installed'))
+    rep.add(stage, 'stress_dcs_alive', dcs_running(), '' if dcs_running() else 'DCS was gone after %d cycles' % cycles)
+    times = [x for x in gone if x is not None]
+    rep.add(stage, 'stress_ffmpeg_gone_after_stop', 'INFO', ('%d timed: median %.2f s, max %.2f s; not gone within 14 s: %d; every time is in stress_stops.csv, CPU load in stress_cpu.csv'
+            % (len(times), sorted(times)[len(times) // 2], max(times), len(gone) - len(times))) if times else 'not timed')
+    forced = len(re.findall(r'did not quit when asked', read(g.glog)))
+    rep.add(stage, 'stress_ffmpeg_quit_when_asked', 'INFO', '%d "did not quit when asked" lines in the gateway log (a build without the clean stop never writes one)' % forced)
+    if quick is not None:
+        rep.add(stage, 'stress_start_right_after_stop', quick[0], quick[1])
+    ticks = [int(x) for x in re.findall(r'tick time: gateway mean \d+ us, max (\d+) us', read(g.glog))]
+    rep.add(stage, 'stress_tick_max', 'INFO', ('worst gateway tick per minute, us: ' + ', '.join(str(x) for x in ticks)) if ticks else 'no tick time lines')
+    if dcs_running():
+        # quit DCS with a stream running: it must close by itself and leave no ffmpeg behind
+        g.quit_srv = listener()
+        time.sleep(1)
+        g.cmd('tgp on')
+        time.sleep(15)
+        g.quit_pid = last_pid() if is_up(status(), 5) else None
+    try:
+        out = subprocess.run(['powershell', '-NoProfile', '-Command',
+                              "Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='nvlddmkm'; StartTime=(Get-Date).AddSeconds(-%d)} -ErrorAction SilentlyContinue | %% { ([DateTimeOffset]$_.TimeCreated).ToUnixTimeSeconds() }" % int(time.time() - t_begin + 5)],
+                             capture_output=True, text=True, timeout=60).stdout
+        evs = sorted(int(x) for x in out.split() if x.strip().isdigit())
+    except Exception as e:
+        rep.add(stage, 'gpu_driver_errors', 'INFO', 'could not read the event log: %s' % e); return
+    notes = []
+    for ev in evs:
+        before = [x for x in acts if x[0] <= ev + 1]
+        if before:
+            t, what = before[-1]
+            notes.append('%s, %d s after a %s' % (time.strftime('%H:%M:%S', time.localtime(ev)), ev - int(t), what))
+        else:
+            notes.append('%s, before the first cycle' % time.strftime('%H:%M:%S', time.localtime(ev)))
+    rep.add(stage, 'gpu_driver_errors', 'INFO', ('%d: ' % len(evs)) + '; '.join(notes) if evs else 'none in %d cycles' % cycles)
+
+
+def retry_checks(g, rep, stage):
+    """The stream server is away (nothing listens on this PC's port 8554): the tab must say
+    TRYING AGAIN and keep trying, not STREAMING and not give up."""
+    away = 'rtsp://127.0.0.1:8554/suite-away'
+    g.cmd('addr show')
+    g.cmd('addr save ' + away)
+    time.sleep(2)
+    g.cmd('tgp on')
+    seen = []
+    for _ in range(4):
+        time.sleep(9)
+        n0 = len(re.findall(r'TGP enabled=', read(g.slog)))
+        g.cmd('tgp status')
+        end = time.time() + 8
+        while time.time() < end:
+            ms = re.findall(r'TGP enabled=[^\n]*', read(g.slog))
+            if len(ms) > n0:
+                seen.append(ms[-1])
+                break
+            time.sleep(1)
+    g.cmd('shot tgp_retrying')
+    time.sleep(2)
+    retr = [x for x in seen if 'retrying=true' in x]
+    gave_up = [x for x in seen if 'dead=true' in x]
+    known = any('retrying=' in x for x in seen)
+    rep.add(stage, 'stream_server_away_retries', (bool(retr) and not gave_up) if known else 'INFO',
+            ('%d of %d looks said TRYING AGAIN; last: %s' % (len(retr), len(seen), seen[-1] if seen else 'none')) if known
+            else 'this build reports no retry state; last: %s' % (seen[-1] if seen else 'none'))
+    tries = re.findall(r'video: [^\n]*(?:again|retry|restart)[^\n]*', read(g.glog))
+    rep.add(stage, 'stream_retry_log', 'INFO', ('%d lines, last: %s' % (len(tries), tries[-1])) if tries else 'no retry lines in the gateway log')
+    back_checks(g, rep, stage)
+    g.cmd('tgp off')
+    time.sleep(3)
+    g.cmd('addr clear')
     time.sleep(2)
 
 
@@ -657,6 +1043,12 @@ def stage_tgp(a, rep):
     if not os.path.exists(ps1):
         rep.add(stage, 'launcher_installed', False, ps1 + ' missing (the installed build has no TGP video)'); return
     g = Game(a, 'a10c', tgp=True)
+    ff = None
+    try:
+        # a log left by an earlier run's stream-server-away test must not count against this one
+        os.remove(os.path.join(a.sg, 'Logs', 'ArmaTAK-TGP-ffmpeg.log'))
+    except OSError:
+        pass
     try:
         g.start()
         ok = g.wait_phase('in_cockpit', a.load_s + 60)
@@ -664,13 +1056,25 @@ def stage_tgp(a, rep):
         if ok and g.wait_phase('external', a.settle + 240):
             m = re.search(r'w: ?(\d+) h: ?(\d+)', read(g.dlog))
             rep.add(stage, 'dcs_window', 'INFO', m.group(0) if m else '')
+            if a.stress:
+                stress_checks(g, rep, stage)
+                ff = ''
+                raise _Done()
             address_checks(g, rep, stage)
+            if a.autopilot:
+                g.cmd('pos')
+                time.sleep(12)
+                g.cmd('pos')
+                time.sleep(2)
+                ps = re.findall(r'POS true (\S+) (\S+) (\S+)', read(g.slog))
+                held = len(ps) >= 2 and abs(float(ps[-1][2]) - float(ps[-2][2])) < 30
+                rep.add(stage, 'autopilot_holds_height', held if ps else 'INFO', ' then '.join(' '.join(x) for x in ps[-2:]) or 'no position logged')
             g.cmd('tgp on')
             time.sleep(25)
             g.cmd('tgp status')
-            m1 = g.wait_log(g.slog, r'TGP enabled=(\S+) supported=(\S+) streaming=(\S+) seconds=(\S+) dead=(\S+) why=([^\n]*)', 10)
+            m1 = g.wait_log(g.slog, r'TGP enabled=(\S+) supported=(\S+) streaming=(\S+) seconds=(\S+) dead=(\S+)[^\n]*', 10)
             rep.add(stage, 'stream_started', bool(m1) and m1.group(3) == 'true', m1.group(0) if m1 else 'no status')
-            time.sleep(30)
+            time.sleep(max(30, a.stream_s))
             g.cmd('tgp status')
             time.sleep(4)
             ms = re.findall(r'TGP enabled=(\S+) supported=(\S+) streaming=(\S+) seconds=(\S+) dead=(\S+)', read(g.slog))
@@ -680,9 +1084,23 @@ def stage_tgp(a, rep):
             g.cmd('shot tgp_streaming')
             g.cmd('tgp off')
             time.sleep(5)
+            ff = read(os.path.join(a.sg, 'Logs', 'ArmaTAK-TGP-ffmpeg.log'))
+            retry_checks(g, rep, stage)
+    except _Done:
+        pass
     finally:
         g.stop()
-        ff = read(os.path.join(a.sg, 'Logs', 'ArmaTAK-TGP-ffmpeg.log'))
+        if getattr(g, 'quit_srv', None):
+            time.sleep(6)
+            qp = getattr(g, 'quit_pid', None)
+            rep.add(stage, 'quit_while_streaming', (qp is not None) and not getattr(g, 'killed', False) and not pid_alive(qp),
+                    'no stream was up before the quit' if qp is None else 'DCS closed by itself: %s; its ffmpeg (pid %d) gone: %s' % (not getattr(g, 'killed', False), qp, not pid_alive(qp)))
+            try:
+                g.quit_srv.kill()
+            except OSError:
+                pass
+        if ff is None:
+            ff = read(os.path.join(a.sg, 'Logs', 'ArmaTAK-TGP-ffmpeg.log'))
         glog, dlog = read(g.glog), read(g.dlog)
         g.collect()
     rep.add(stage, 'ffmpeg_log_clean', not re.search(r'(?i)error|failed', ff), ' | '.join(ff.strip().splitlines()[-2:]))
@@ -698,7 +1116,7 @@ def write_report(a, rep, started):
         if r[0] not in stages:
             stages.append(r[0])
     fails = rep.count('FAIL')
-    md = ['# ArmaTAK gateway test suite', '',
+    md = ['# DCS Data Gateway test suite', '',
           '- DCS: %s (%s)' % (a.dcs_version, a.dcs),
           '- Run: %s, %d min' % (started.strftime('%Y-%m-%d %H:%M'), round((datetime.now() - started).total_seconds() / 60)),
           '- Result: **%s** (%d passed, %d failed, %d for information)' % ('PASS' if fails == 0 else 'FAIL', rep.count('PASS'), fails, rep.count('INFO')), '']
@@ -729,6 +1147,14 @@ def main():
     p.add_argument('--sadl-tap', dest='sadl_tap', action='store_true',
                    help='A-10C run only: turn on the gateway\'s sadl_tap for the run, to compare DCS\'s own ground PPLIs with the injected one')
     p.add_argument('--probe', default=None, help='file of hook commands to run in the A-10C after the standard checks')
+    p.add_argument('--stream-s', dest='stream_s', type=int, default=30, help='seconds the pod video stream is left running (raise --max-s with it)')
+    p.add_argument('--autopilot', action='store_true', help='A-10C: engage the LASTE autopilot at the start, for long unattended runs')
+    p.add_argument('--hog-gb', dest='hog_gb', type=int, default=0, help='with --stress: one process holds this many GB of memory during the cycles')
+    p.add_argument('--gw-set', dest='gw_set', default=None, help='pod video stage: gateway settings for this run only, e.g. "slow_tick_ms = 20"')
+    p.add_argument('--burn', type=int, default=0, help='with --stress: run this many busy processes during the cycles, to see what the gateway does on a loaded PC')
+    p.add_argument('--stress-idle', type=int, default=0, help='with --stress: first this many seconds with the stream off, then as many with one stream running, to compare tick times and CPU load')
+    p.add_argument('--stress', type=int, default=0, help='pod video stage: start and stop the stream this many times instead of the usual checks')
+    p.add_argument('--tgp-set', dest='tgp_set', default=None, help="pod video stage: tgp_video settings for this run only, e.g. \"encoder = 'libx264'; mux_delay_s = false\"")
     p.add_argument('--settle', type=int, default=45, help='mission seconds before the first send')
     p.add_argument('--load-s', dest='load_s', type=int, default=600, help='seconds allowed from starting DCS to the cockpit')
     p.add_argument('--max-s', dest='max_s', type=int, default=900, help='the hook closes DCS after this long')

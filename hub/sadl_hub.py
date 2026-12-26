@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ArmaTAK SADL hub: WAN transport for the DCS SADL gateway.
+"""DCS Data Gateway hub: WAN transport for DCS Data Gateway.
 
 Runs next to the DCS dedicated server (or on a VPS). Pilots' client mods dial
 OUT to the hub over one TLS WebSocket, so no player opens a port or needs a
@@ -267,7 +267,7 @@ def gen_eud_certs(out: str, host: str, names: list, port: int, role: str = "west
     ca, ca_key = os.path.join(out, "eud-ca.pem"), os.path.join(out, "eud-ca.key")
     if not (os.path.exists(ca) and os.path.exists(ca_key)):
         _openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", ca_key, "-out", ca,
-                 "-days", "3650", "-subj", "/CN=SADL hub EUD CA",
+                 "-days", "3650", "-subj", "/CN=DCS Data Gateway hub CA",
                  "-addext", "keyUsage=critical,keyCertSign,cRLSign")
         _private(ca_key)
         for f in ("eud-server.pem", "eud-server.key"):     # signed by the old CA
@@ -1655,10 +1655,10 @@ class Hub:
             self.stats["fallback"] += 1
             self.events.write("routed", ref=p.ref, unit=s.unit, via="fallback")
             self.reply_to_source(p, {"type": "cas_status", "status": "fallback",
-                                     "reason": "jet has no SADL mod; sent as F10 mark and text"})
+                                     "reason": "jet has no DCS Data Gateway; sent as F10 mark and text"})
         else:
             self.reply_to_source(p, {"type": "cas_status", "status": "rejected",
-                                     "reason": "jet has no SADL mod linked"})
+                                     "reason": "jet has no DCS Data Gateway linked"})
             self.pending.pop(p.ref, None)
 
     def to_unassigned(self, ref: str, source: dict, why: str, summary: str, msg_id: str):
@@ -2278,12 +2278,12 @@ async def amain(cfg: dict):
         log.warning("clients.tls is on but public_url is not wss://")
     hub = Hub(cfg, pin)
     await hub.start(ctx)
-    log.info("SADL hub %s up: %s; certificate pin %s", VERSION, hub.ports(), pin or "(no TLS)")
+    log.info("gateway hub %s up: %s; certificate pin %s", VERSION, hub.ports(), pin or "(no TLS)")
     await asyncio.Event().wait()
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="ArmaTAK SADL hub")
+    ap = argparse.ArgumentParser(description="DCS Data Gateway hub")
     ap.add_argument("-c", "--config", help="sadl-hub.toml")
     ap.add_argument("--gen-cert", metavar="CN", help="write a self-signed certificate (clients.cert / clients.key) and exit")
     ap.add_argument("--pin", action="store_true", help="print the certificate pin and exit")

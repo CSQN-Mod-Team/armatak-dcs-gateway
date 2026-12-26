@@ -1,5 +1,5 @@
 @echo off
-rem Builds the ArmaTAK SADL gateway mod and its test tools (x64, /MD).
+rem Builds the DCS Data Gateway mod and its test tools (x64, /MD).
 rem Needs Visual Studio Build Tools 2022+ (C++). Output: out\
 setlocal
 set VCVARS=C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Auxiliary\Build\vcvars64.bat

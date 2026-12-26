@@ -813,16 +813,18 @@ do
     check('tick time: no clock in the DLL, no line', lineWith('tick time') == nil, table.concat(native.logs, ' | '))
     local GW = ARMATAK_SADL_GATEWAY
     check('tick time: no clock for the composer either', type(GW.now_us) == 'function' and GW.now_us() == nil)
-    -- three ticks that take 40, 100 and 310 us; the tick after them writes the line
-    local times, i = { 1000, 1040, 2000, 2100, 3000, 3310 }, 0
-    NM.now_us = function() i = i + 1; return times[i] or (9000 + i) end
-    frame(); frame(); frame()
+    -- three ticks that take 40, 100 and 310 us; the tick after them writes the line.
+    -- The clock only moves while the DLL's poll runs, by the time set for that tick.
+    local clk, takes, poll0 = 1000, 0, NM.poll
+    NM.now_us = function() return clk end
+    NM.poll = function(...) clk = clk + takes; return poll0(...) end
+    for _, us in ipairs({ 40, 100, 310 }) do takes = us; frame() end
     native.logs = {}
+    takes = 1
     frame(61)
     check('tick time: mean, max and count of the last period',
         lineWith('tick time') == 'tick time: gateway mean 150 us, max 310 us, 3 ticks', lineWith('tick time') or table.concat(native.logs, ' | '))
-    -- the composer window reports its own share; the tick above (9007 to 9008) is the gateway's
-    check('tick time: the composer reads the same clock', GW.now_us and GW.now_us() == 9009)
+    check('tick time: the composer reads the same clock', GW.now_us and GW.now_us() == clk)
     for _, us in ipairs({ 2500, 500, -3, 'soon' }) do      -- the last two are nonsense and are left out
         if GW.tick_note then GW.tick_note('composer', us) end
     end
@@ -831,6 +833,41 @@ do
     check('tick time: each period starts again, and the composer has its part',
         lineWith('tick time') == 'tick time: gateway mean 1 us, max 1 us, 1 ticks; composer mean 1500 us, max 2500 us, 2 ticks',
         lineWith('tick time') or table.concat(native.logs, ' | '))
+    check('slow tick: quick ticks write no line', lineWith('slow tick') == nil, lineWith('slow tick'))
+    -- a tick the pilot would see as a stutter names its slowest call into the DLL
+    native.logs = {}
+    takes = 80000; frame()
+    check('slow tick: the line gives the time, the part and the slowest call',
+        lineWith('slow tick') == 'slow tick: 80 ms (messages and links 80 ms, SPI 0 ms, video 0 ms); slowest call poll 80 ms',
+        lineWith('slow tick') or table.concat(native.logs, ' | '))
+    native.logs = {}
+    frame(2); frame(2)                          -- 2 s apart: each is past the wait the one before asked for
+    check('slow tick: at most one line in 10 s', lineWith('slow tick') == nil, lineWith('slow tick'))
+    native.logs = {}
+    frame(11)
+    check('slow tick: the next line counts the ones left out',
+        (lineWith('slow tick') or ''):find('; 2 more slow ticks since the last line', 1, true) ~= nil, lineWith('slow tick') or table.concat(native.logs, ' | '))
+    -- after a slow tick the gateway leaves the game alone until its share of the time is under 5 %
+    frame(11)                                   -- clear of the waits above
+    local polls = 0
+    NM.poll = function(...) polls = polls + 1; clk = clk + takes; return poll0(...) end
+    takes = 100000; frame(11)                   -- a 100 ms tick: the next one is 2 s away
+    check('frame share: the slow tick itself ran', polls == 1, polls)
+    takes = 1
+    frame(0.25); frame(0.25); frame(1.0)        -- 1.5 s later: still waiting
+    check('frame share: no tick for 2 s after a 100 ms tick', polls == 1, polls)
+    frame(0.6)
+    check('frame share: then it carries on', polls == 2, polls)
+    frame(0.25)
+    check('frame share: quick ticks keep the usual pace', polls == 3, polls)
+    takes = 3000000; frame(11); takes = 1       -- 3 s: the wait stops at 5 s
+    local before = polls
+    frame(4.9)
+    check('frame share: the wait is 5 s at most (not yet)', polls == before, polls - before)
+    frame(0.2)
+    check('frame share: the wait is 5 s at most (now)', polls == before + 1, polls - before)
+    takes = 1
+    NM.poll = poll0
     NM.now_us = nil
     callbacks.onSimulationStop()
 end

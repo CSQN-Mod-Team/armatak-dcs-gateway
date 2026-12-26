@@ -23,7 +23,7 @@ local X, Y = nil, nil   -- nil: bottom-right of the main view / top-left of the 
 
 _ = function(p) return p end
 name = _('ArmaTAK TGP')
-Description = 'Main view plus the right MFCD / TEDAC for the ArmaTAK TGP video stream'
+Description = 'Main view plus the right MFCD / TEDAC for the DCS Data Gateway TGP video stream'
 
 -- Only when DCS really got the wide window: if it is no wider than the main
 -- monitor would be, ignore VIRTUAL_W (one-monitor layout, MFCD in a corner).

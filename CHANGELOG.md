@@ -8,12 +8,24 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
-- New HELP tab (Ctrl+Shift+D) and a Start menu entry, "ArmaTAK gateway help":
+- Pilots can install and update the gateway with Open Mod Manager from
+  `https://omm.clearedhot.ca` (docs/omm.md).
+- User manual: calls the gateway DCS Data Gateway. Pilots now install, update and
+  remove it with Open Mod Manager. `install.ps1` stays for DCS servers and as
+  the other way.
+- New HELP tab (Ctrl+Shift+D) and a Start menu entry, "DCS Data Gateway help":
   - Report a bug: saves a zip with the logs and a picture of DCS, without
     passwords, server names or your Windows user name, and opens a filled-in
     GitHub issue. Nothing is sent unless you submit it.
   - Updates: looks for a new version once a day, installs a signed one when you
     press Update now and DCS is closed, and can go back to the version before.
+  - Installed with Open Mod Manager: bug reports work the same, but updates
+    come from Open Mod Manager, and the window says so.
+- TGP video: the first run of `Start-DCS-TGP.cmd` puts the "DCS - TGP stream"
+  shortcut on the desktop, for installs through Open Mod Manager, which only
+  copies files. Delete it and it stays deleted. Removing the mod through Open
+  Mod Manager leaves the shortcut behind: delete it by hand. Not yet tried with
+  an Open Mod Manager install.
 - The gateway is now under the GNU General Public License, version 3
   (`LICENSE`).
 - Helicopter 9-lines: line 3 is read as kilometres from a battle position
@@ -23,10 +35,14 @@ release time, rename "Unreleased" to the new version and date.
 - Composer: the 9-line's distance box asks for km when the 9-line goes to an
   Apache and nm for the jets. A distance already typed is converted when you
   pick another recipient. Not yet tried in DCS.
+- The log now names what made the gateway slow. A gateway tick of 50 ms or more, long enough to show as a stutter in the game, writes a `slow tick` line with its length, the part of the gateway it was in and the slowest single call. `slow_tick_ms` sets the limit; 0 turns the line off.
+- A slow gateway no longer holds the game back for long. The gateway runs inside the game's frame, so after a slow tick it now waits until its share of the game's time is back under 5 % (a 100 ms tick: the next one comes 2 s later; never more than 5 s). `frame_share` sets the share; 0 turns the wait off.
 - TGP video: the hidden screen can come from the open-source Virtual Display
   Driver (MIT) as well as Parsec's adapter; `install.ps1 -InstallOpenDriver`
   installs it, `"driver"` in `launcher-settings.json` picks one. Not yet
   tested on a PC.
+- The gateway is now called DCS Data Gateway, and its server hub the DCS Data
+  Gateway hub. Folders, file names and settings are unchanged.
 
 ## 0.8.1 - 2026-12-24 (prerelease)
 

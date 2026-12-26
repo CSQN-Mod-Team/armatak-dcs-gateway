@@ -1,4 +1,4 @@
-// WebSocket client to the SADL hub (WAN transport), on WinHTTP.
+// WebSocket client to the gateway hub (WAN transport), on WinHTTP.
 // Included once by armatak_sadl.cpp; uses its logf() and Lua declarations.
 //
 // Two connections at most: 0 is the pilot's link, 1 a DCS server's (a server

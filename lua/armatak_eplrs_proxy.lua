@@ -1,4 +1,4 @@
--- ArmaTAK SADL gateway: EPLRS proxy vehicles (fallback for the K05.01 injection).
+-- DCS Data Gateway: EPLRS proxy vehicles (fallback for the K05.01 injection).
 --
 -- On the server, puts one EPLRS-capable ground vehicle at each JTAC's
 -- position, so DCS's own datalink sends that JTAC's ground PPLI to every jet

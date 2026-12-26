@@ -1,5 +1,5 @@
 <#
-Gateway-Tools.ps1 -- the "ArmaTAK gateway help" window: report a bug, update the gateway,
+Gateway-Tools.ps1 -- the "DCS Data Gateway help" window: report a bug, update the gateway,
 go back to the version before. Opened from Ctrl+Shift+D > HELP in DCS, or from the Start menu.
 
   powershell -ExecutionPolicy Bypass -File Gateway-Tools.ps1 [-Page report|updates]
@@ -37,7 +37,7 @@ public struct RECT { public int L, T, R, B; }
 '@
 [void][ArmaTak.Win]::SetProcessDPIAware()
 [Windows.Forms.Application]::EnableVisualStyles()
-$title = 'ArmaTAK gateway help'
+$title = 'DCS Data Gateway help'
 
 $mutex = New-Object Threading.Mutex $false, 'ArmaTAK-Gateway-Tools'
 $mine = try { $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $true }
@@ -75,6 +75,7 @@ function Get-DcsPicture {
 $picture = Get-DcsPicture
 $version = Get-InstalledVersion $paths
 $haveRepo = Test-Repo $PublicRepo
+$omm = Test-Omm $paths
 
 $form = New-Object Windows.Forms.Form
 $form.Text = $title
@@ -171,12 +172,19 @@ $bar = Add-Control $pageUpdate ProgressBar '' 12 158 624 14
 $lStep = Add-Control $pageUpdate Label '' 12 178 624 60
 $cAuto = Add-Control $pageUpdate CheckBox 'Look for a new version once a day, when DCS starts' 12 246 500 22
 $cAuto.Checked = [bool](Get-Setting $paths 'auto_check' $true)
-$null = Add-Control $pageUpdate Label ('Update now downloads the release, checks its signature and size, keeps the version you have, and then installs. ' +
+$lAbout = Add-Control $pageUpdate Label ('Update now downloads the release, checks its signature and size, keeps the version you have, and then installs. ' +
     'DCS must be closed for the last step; if it is running, this window waits for it. Your settings are not touched.') 12 280 624 76
 $bBack = Add-Control $pageUpdate Button '' 12 366 300 34
 $lBack = Add-Control $pageUpdate Label '' 12 408 624 80
 $bUpdate.Enabled = $false; $bCheck.Enabled = $haveRepo; $bNotes.Enabled = $haveRepo; $cAuto.Enabled = $haveRepo
 if (-not $haveRepo) { $lLatest.Text = 'Updates are not set up in this version. Install new releases by hand.' }
+if ($omm) {
+    # Only OMM may change these files. Reports work as usual.
+    foreach ($c in $bCheck, $bUpdate, $bar, $lStep, $cAuto, $lAbout) { $c.Visible = $false }
+    $bNotes.Left = 12
+    $lLatest.Text = "Open Mod Manager installed this gateway, so new versions come from there. Close DCS, open Open Mod Manager, " +
+        'download the new version from the gateway repository, and press Install.'
+}
 $script:announced = $null
 $script:working = $false
 $script:cancel = $false
@@ -290,5 +298,5 @@ if ($SelfTest) {
     $form.Close()
     return
 }
-$form.Add_Shown({ $form.Activate(); if ($Page -eq 'updates' -and $haveRepo) { Invoke-Safely { Start-Check } } })
+$form.Add_Shown({ $form.Activate(); if ($Page -eq 'updates' -and $haveRepo -and -not $omm) { Invoke-Safely { Start-Check } } })
 [void]$form.ShowDialog()
