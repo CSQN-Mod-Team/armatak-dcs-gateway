@@ -1,4 +1,4 @@
--- ArmaTAK SADL gateway: datalink INPUT (CoT).
+-- DCS Data Gateway: datalink INPUT (CoT).
 --
 -- Turns ATAK-MIL CoT 9-lines from the network into the gateway's own
 -- `cas_request` (the same JSON ArmaTAK sends), so the hook injects it exactly

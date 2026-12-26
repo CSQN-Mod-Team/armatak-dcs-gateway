@@ -1,7 +1,7 @@
--- ArmaTAK SADL hub: DCS SERVER hook  (install to Saved Games\DCS\Scripts\Hooks
+-- DCS Data Gateway hub: DCS SERVER hook  (install to Saved Games\DCS\Scripts\Hooks
 -- on the DCS server, dedicated or player-hosted)
 --
--- Links the DCS server to the SADL hub, on this machine or another: reports the roster,
+-- Links the DCS server to the gateway hub, on this machine or another: reports the roster,
 -- sends each player their pairing line, shows tasking for jets without the
 -- mod as F10 marks and group text. Does nothing on a client, or until
 -- Saved Games\DCS\Config\ArmaTAK-SADL-hub.lua sets admin_token. See docs/hub.md.

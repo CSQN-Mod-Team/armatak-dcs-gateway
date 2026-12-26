@@ -8,7 +8,9 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
-- New HELP tab (Ctrl+Shift+D) and a Start menu entry, "ArmaTAK gateway help":
+- The gateway is now called DCS Data Gateway, and its server hub the DCS Data
+  Gateway hub. Folders, file names and settings are unchanged.
+- New HELP tab (Ctrl+Shift+D) and a Start menu entry, "DCS Data Gateway help":
   - Report a bug: saves a zip with the logs and a picture of DCS, without
     passwords, server names or your Windows user name, and opens a filled-in
     GitHub issue. Nothing is sent unless you submit it.

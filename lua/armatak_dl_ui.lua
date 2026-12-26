@@ -40,7 +40,7 @@ end
 -- or { enabled = false, why = ... }). -> button text, state text, body text
 function M.tgp_lines(st)
     if type(st) ~= 'table' or st.enabled == false then
-        local why = type(st) == 'table' and st.why or 'the ArmaTAK SADL gateway is not running in this DCS'
+        local why = type(st) == 'table' and st.why or 'DCS Data Gateway is not running in this DCS'
         return 'START STREAM', 'UNAVAILABLE', 'TGP video is not available: ' .. tostring(why or 'unknown') .. '.'
     end
     local L = {}
@@ -146,7 +146,7 @@ function M.help_lines(st)
     end
     L[#L + 1] = ''
     L[#L + 1] = 'Both buttons open a window outside DCS. A bug report is saved on your PC and is sent only if you'
-        .. ' submit it yourself. The same window is in the Windows Start menu: ArmaTAK gateway help.'
+        .. ' submit it yourself. The same window is in the Windows Start menu: DCS Data Gateway help.'
     return table.concat(L, '\n'), note and 'HELP (!)' or 'HELP'
 end
 
@@ -165,7 +165,7 @@ function M.create(handlers, opts)
 
     local ui = { kind = 'nine_line', mark = 2, format = 'J3.5', recipients = {}, rcpt = 1, hidden = true, tab = 'datalink' }
     local x0, y0 = opts.x or 120, opts.y or 120
-    local win = Window.new(x0, y0, W, H + TAB_H, 'ArmaTAK DATALINK COMPOSER')
+    local win = Window.new(x0, y0, W, H + TAB_H, 'DCS DATA GATEWAY')
     win:setSkin(skins.window)
     win:setDraggable(true)
     win:setResizable(false)

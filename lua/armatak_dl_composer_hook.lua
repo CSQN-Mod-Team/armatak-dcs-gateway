@@ -5,7 +5,7 @@
 -- 9-lines (J28.2 + J12.0), target / mission assignments (J12.0), free text
 -- (J28.2), points (J3.5 / J12.6, experimental) and point drops.
 --
--- The pilot's client must run the SADL gateway (armatak_sadl_hook.lua): the
+-- The pilot's client must run DCS Data Gateway (armatak_sadl_hook.lua): the
 -- message travels to it as hidden chat lines (armatak_dl_link), and WILCO /
 -- CANTCO comes back the same way. For your own jet it is handed over
 -- in-process. Toggle the window with the hotkey (default Ctrl+Shift+D).
@@ -228,7 +228,7 @@ local tgpTabSeen = false
 local function tgpStatus()
     local gw = SHARED.gateway
     if not gw or not gw.tgp_status then
-        return { enabled = false, why = 'the SADL gateway hook is not running in this DCS (install.ps1)' }
+        return { enabled = false, why = 'the DCS Data Gateway hook is not running in this DCS (install.ps1)' }
     end
     local ok, st = pcall(gw.tgp_status)
     if not ok then return { enabled = false, why = 'gateway error: ' .. tostring(st) } end
@@ -242,7 +242,7 @@ end
 -- SAVE / CLEAR of the TGP tab's stream address. -> ok, text for the tab
 local function tgpAddress(text, viewer)
     local gw = SHARED.gateway
-    if not gw or not gw.tgp_address then return false, 'not saved: the SADL gateway hook is not running in this DCS' end
+    if not gw or not gw.tgp_address then return false, 'not saved: the DCS Data Gateway hook is not running in this DCS' end
     local ok, done, why = pcall(gw.tgp_address, text, viewer)
     if not ok then return false, 'not saved: gateway error' end
     if not done then return false, 'Not saved: ' .. tostring(why) .. '.' end
@@ -253,7 +253,7 @@ end
 
 local function tgpAddressClear()
     local gw = SHARED.gateway
-    if not gw or not gw.tgp_address_clear then return false, 'the SADL gateway hook is not running in this DCS' end
+    if not gw or not gw.tgp_address_clear then return false, 'the DCS Data Gateway hook is not running in this DCS' end
     local ok, done = pcall(gw.tgp_address_clear)
     refreshTgp()
     if ok and done then L(log.INFO, 'TGP video: stream address cleared (pilot)') end
@@ -358,7 +358,7 @@ end
 
 local function send(form)
     local rcpt = form.recipient
-    if not rcpt then ui.status('No recipient: press REFRESH. Pilots need the ArmaTAK SADL gateway.'); return end
+    if not rcpt then ui.status('No recipient: press REFRESH. Pilots need the DCS Data Gateway.'); return end
     -- position
     if form.kind == 'nine_line' or form.kind == 'mission' or form.kind == 'point' or form.kind == 'idm_point' then
         local lat, lon = C.parse_coords(form.coords, mgrsToLL)
@@ -380,7 +380,7 @@ local function send(form)
     end
     if rcpt.loopback then
         local gw = SHARED.gateway
-        if not gw then ui.status('Own jet: SADL gateway hook not running'); return end
+        if not gw then ui.status('Own jet: DCS Data Gateway hook not running'); return end
         gw.submit(msg, onReply)
         ui.status('SENT (own jet) ' .. sent[id])
     else

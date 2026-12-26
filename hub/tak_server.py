@@ -1,4 +1,4 @@
-"""TAK Server input and output for the SADL hub (docs/hub.md, "TAK Server").
+"""TAK Server input and output for the gateway hub (docs/hub.md, "TAK Server").
 
 The hub connects OUT to a TAK Server's TLS streaming port with a client
 certificate:

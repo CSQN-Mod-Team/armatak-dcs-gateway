@@ -1,5 +1,5 @@
 <#
-Gateway-Tools.ps1 -- the "ArmaTAK gateway help" window: report a bug, update the gateway,
+Gateway-Tools.ps1 -- the "DCS Data Gateway help" window: report a bug, update the gateway,
 go back to the version before. Opened from Ctrl+Shift+D > HELP in DCS, or from the Start menu.
 
   powershell -ExecutionPolicy Bypass -File Gateway-Tools.ps1 [-Page report|updates]
@@ -37,7 +37,7 @@ public struct RECT { public int L, T, R, B; }
 '@
 [void][ArmaTak.Win]::SetProcessDPIAware()
 [Windows.Forms.Application]::EnableVisualStyles()
-$title = 'ArmaTAK gateway help'
+$title = 'DCS Data Gateway help'
 
 $mutex = New-Object Threading.Mutex $false, 'ArmaTAK-Gateway-Tools'
 $mine = try { $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $true }

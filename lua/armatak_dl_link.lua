@@ -1,7 +1,7 @@
 -- armatak_dl_link.lua
 -- Carries composer messages between DCS clients over DCS's own multiplayer
 -- chat, so a Combined Arms player's message reaches the pilot's client (where
--- the SADL gateway DLL runs) on any server, with no extra ports or IPs.
+-- the DCS Data Gateway DLL runs) on any server, with no extra ports or IPs.
 --
 -- A message is JSON, split into chat lines:
 --   ~DL1|<msgid>|<seq>/<total>|<to unit or *>|<chunk>

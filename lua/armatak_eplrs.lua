@@ -1,4 +1,4 @@
--- ArmaTAK SADL gateway: friendly ground PPLI (EPLRS) from ATAK self-SA.
+-- DCS Data Gateway: friendly ground PPLI (EPLRS) from ATAK self-SA.
 --
 -- A JTAC's ATAK/WinTAK sends its own position (self-SA) as CoT. This module
 -- keeps the latest one per client and turns it into the text DCS's own EPLRS

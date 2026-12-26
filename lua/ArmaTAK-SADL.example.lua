@@ -1,4 +1,4 @@
--- ArmaTAK SADL gateway settings  (Saved Games\DCS\Config\ArmaTAK-SADL.lua)
+-- DCS Data Gateway settings  (Saved Games\DCS\Config\ArmaTAK-SADL.lua)
 -- Delete a line to use its default.
 
 enabled = true
@@ -41,7 +41,7 @@ wilco_hook = true
 
 -- Where the Arma terrain sits on the DCS theatre. ArmaTAK sends positions in
 -- its own projection of the Arma terrain; unless the Arma and DCS maps line up,
--- set the placement. It is applied both ways. Not needed with a SADL hub (set
+-- set the placement. It is applied both ways. Not needed with a gateway hub (set
 -- it on the hub). The mission's SRS_A3_Map.hpp, copied beside this file:
 -- placement = 'SRS_A3_Map.hpp'
 -- or the same values:
@@ -130,8 +130,8 @@ eplrs = { mode = 'inject', source = 'atak', interval = 5, stale_s = 120 }
 -- that is not installed is skipped; see docs\addons.md.
 -- addons = { 'armatak_links_addon' }
 
--- ---------------------------------------------------------------- SADL hub (WAN)
--- On a server that runs the SADL hub, the server sends this client its
+-- ---------------------------------------------------------------- gateway hub (WAN)
+-- On a server that runs the gateway hub, the server sends this client its
 -- pairing in a hidden chat line when you take a slot: nothing to set here.
 -- Pair by hand only for testing (url, pin and code from the hub's log).
 -- direct_off: while linked to the hub, close the direct CoT inputs and stop
@@ -188,7 +188,7 @@ cot_reply = true
 --     -- or publish to MediaMTX / a CloudTAK video lease (SRT out, RTSP for viewers):
 --     -- mediamtx = { host = 'map.example.com', path = '<lease path>' },
 --     -- or let the gateway get a 24 h CloudTAK lease itself on START STREAM, with your own
---     -- CloudTAK API token (CloudTAK > Settings > API Tokens). On a server whose SADL hub
+--     -- CloudTAK API token (CloudTAK > Settings > API Tokens). On a server whose gateway hub
 --     -- hands out leases nothing is needed here: the hub's lease is used.
 --     -- cloudtak = { url = 'https://map.example.com', token = 'etl....' },
 --     -- url = 'udp://192.168.1.50:17400',      -- or straight to one EUD

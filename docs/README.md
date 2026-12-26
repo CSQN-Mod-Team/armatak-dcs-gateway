@@ -3,7 +3,7 @@
 | Page | Read it when |
 |---|---|
 | [../README.md](../README.md) | You want the overview, the wire format, or to build, test and install |
-| [hub.md](hub.md) | You host a multiplayer server and run the SADL hub |
+| [hub.md](hub.md) | You host a multiplayer server and run the gateway hub |
 | [tgp-video.md](tgp-video.md) | You want the targeting pod picture in ATAK |
 | [addons.md](addons.md) | You are writing an add-on (for example the J/K-series links add-on) |
 | [DCS-SADL-FIELDS.md](DCS-SADL-FIELDS.md) | You need the field layout of DCS's internal SADL messages |

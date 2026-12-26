@@ -1,4 +1,4 @@
-"""ArmaTAK DCS gateway test suite: one command that checks the gateway against the
+"""DCS Data Gateway test suite: one command that checks the gateway against the
 DCS version installed on this PC. See tests\\suite\\README.md.
 
   python tests\\suite\\run_suite.py                       # static + offline + in-game, all aircraft
@@ -330,7 +330,7 @@ class Game:
         miz = os.path.join(a.sg, 'Missions', 'armatak_suite.miz')
         os.makedirs(os.path.dirname(miz), exist_ok=True)
         shutil.copy2(a.miz, miz)
-        open(self.lock, 'w').write('ArmaTAK gateway test suite (%s), started %s\n' % (self.key, datetime.now().isoformat()))
+        open(self.lock, 'w').write('DCS Data Gateway test suite (%s), started %s\n' % (self.key, datetime.now().isoformat()))
         for p in (self.cmdf, self.slog):
             if os.path.exists(p):
                 os.remove(p)
@@ -698,7 +698,7 @@ def write_report(a, rep, started):
         if r[0] not in stages:
             stages.append(r[0])
     fails = rep.count('FAIL')
-    md = ['# ArmaTAK gateway test suite', '',
+    md = ['# DCS Data Gateway test suite', '',
           '- DCS: %s (%s)' % (a.dcs_version, a.dcs),
           '- Run: %s, %d min' % (started.strftime('%Y-%m-%d %H:%M'), round((datetime.now() - started).total_seconds() / 60)),
           '- Result: **%s** (%d passed, %d failed, %d for information)' % ('PASS' if fails == 0 else 'FAIL', rep.count('PASS'), fails, rep.count('INFO')), '']

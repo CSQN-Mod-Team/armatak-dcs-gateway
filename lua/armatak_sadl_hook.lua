@@ -1,4 +1,4 @@
--- ArmaTAK SADL gateway hook  (install to Saved Games\DCS\Scripts\Hooks)
+-- DCS Data Gateway hook  (install to Saved Games\DCS\Scripts\Hooks)
 --
 -- Receives ArmaTAK's cas_request JSON over UDP and puts the 9-line into the
 -- player's A-10C II SADL: J28.2 text on the MSG page and a J12.0 mission
@@ -146,7 +146,7 @@ local cfg = {
     -- Refuse a Link 16 marker when the jet has not sent its own PPLI for this
     -- long (its communicator may be gone). The jets send one every ~15 s.
     l16_max_age_s = 40,
-    -- WAN: link to a SADL hub (docs/hub.md). The server's hub hook sends the
+    -- WAN: link to a gateway hub (docs/hub.md). The server's hub hook sends the
     -- pairing in a hidden chat line when you take a slot; nothing to set. To
     -- pair by hand (testing, or a server without the hub hook) set url, pin
     -- and code. direct_off: while linked, close the direct CoT inputs and stop
@@ -496,7 +496,7 @@ end
 
 -- `from` is the sender: 'host:port' (UDP), { chat = playerId } (composer on
 -- another client) or { fn = function(tbl) } (composer in this client).
-local hub = nil         -- link to the SADL hub (armatak_hub_link), created below
+local hub = nil         -- link to the gateway hub (armatak_hub_link), created below
 local directOff = false -- direct CoT inputs/outputs closed while the hub is linked
 local function reply(from, tbl)
     tbl.version = 1

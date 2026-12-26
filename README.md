@@ -1,4 +1,4 @@
-# ArmaTAK SADL gateway (DCS World, A-10C II)
+# DCS Data Gateway
 
 Puts CAS 9-lines from ArmaTAK straight into the A-10C II's SADL, with no radio
 check-in: the 9-line text appears on the MSG page, the target appears on the TAD
@@ -130,7 +130,7 @@ out\lua_host.exe tests\test_help.lua .        # HELP tab: texts, daily check, th
 powershell -ExecutionPolicy Bypass -File tests\test_gateway_tools.ps1 -Window   # bug reports (privacy), update, undo, go back
 out\lua_host.exe tests\test_source.lua .      # the Lua source: no top-level local declared twice in a file
 powershell -ExecutionPolicy Bypass -File tests\test_launcher.ps1   # TGP launcher: options.lua edit and restore
-python -m unittest hub\test_hub.py           # SADL hub (needs openssl on PATH for the test cert)
+python -m unittest hub\test_hub.py           # gateway hub (needs openssl on PATH for the test cert)
 python -m unittest hub\test_tak_server.py    # the hub's TAK Server link, against a stand-in server (needs openssl)
 python -m unittest tests\suite\test_run_suite.py   # the one-command suite (tests\suite\README.md): how it runs the tests above
 powershell -ExecutionPolicy Bypass -File tests\test_install_release.ps1   # release signature check
@@ -146,9 +146,9 @@ start.
 Settings: `Saved Games\DCS\Config\ArmaTAK-SADL.lua` (see
 `lua\ArmaTAK-SADL.example.lua`).
 
-## Multiplayer over the internet (SADL hub)
+## Multiplayer over the internet (gateway hub)
 
-On a multiplayer server, run the SADL hub (`hub/sadl_hub.py`) next to the DCS
+On a multiplayer server, run the gateway hub (`hub/sadl_hub.py`) next to the DCS
 server or on another machine. Pilots' clients dial out to it over TLS and are paired with their slot
 automatically; ATAK/WinTAK, ArmaTAK and other JTAC tools connect to the hub
 instead of to each pilot's PC. Set-up, routing rules and the wire protocol:
@@ -178,7 +178,7 @@ the release zip, because `install.ps1` copies them.
 
 ## Bug reports and updates
 
-Ctrl+Shift+D > **HELP**, or **ArmaTAK gateway help** in the Windows Start menu,
+Ctrl+Shift+D > **HELP**, or **DCS Data Gateway help** in the Windows Start menu,
 opens a window outside DCS (`launcher\Gateway-Tools.ps1`). Downloads and reports
 live in the public repository
 [armatak-dcs-gateway](https://github.com/CSQN-Mod-Team/armatak-dcs-gateway); the
@@ -582,7 +582,7 @@ file that places SRS-A3's voice positions: the mission's `SRS_A3_Map.hpp`
 
 | Setup | Where to set it | Pilots |
 | --- | --- | --- |
-| SADL hub | `[placement]` in `sadl-hub.toml` ([docs/hub.md](docs/hub.md#map-placement)) | set nothing |
+| Gateway hub | `[placement]` in `sadl-hub.toml` ([docs/hub.md](docs/hub.md#map-placement)) | set nothing |
 | Direct (no hub) | `placement = 'SRS_A3_Map.hpp'` in `Saved Games\DCS\Config\ArmaTAK-SADL.lua`, with the file beside it (or a `{ world, mode, shift }` table) | each pilot's config |
 
 It works both ways. Arma positions coming in (9-lines, points) are shifted onto
@@ -600,7 +600,7 @@ for Salkhad on DCS Syria (zero shift).
 
 ## Licence
 
-Copyright (C) 2026 the ArmaTAK DCS gateway contributors.
+Copyright (C) 2026 the DCS Data Gateway contributors.
 
 The gateway is free software under the [GNU General Public License,
 version 3](LICENSE) (GPL-3.0). You may use, change and share it. If you share

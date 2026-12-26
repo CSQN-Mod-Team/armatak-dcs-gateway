@@ -1,4 +1,4 @@
--- ArmaTAK SADL gateway: where the Arma terrain sits on the DCS theatre.
+-- DCS Data Gateway: where the Arma terrain sits on the DCS theatre.
 --
 -- One setting, the mission's SRS_A3_Map.hpp (or the same values as a table),
 -- used both ways: Arma positions are shifted onto the theatre on the way in,

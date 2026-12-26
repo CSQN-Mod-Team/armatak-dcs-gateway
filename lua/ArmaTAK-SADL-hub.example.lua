@@ -1,4 +1,4 @@
--- ArmaTAK SADL hub: settings for the DCS SERVER's hub hook.
+-- DCS Data Gateway hub: settings for the DCS SERVER's hub hook.
 -- Copy to Saved Games\DCS\Config\ArmaTAK-SADL-hub.lua on the DCS server.
 -- Without admin_token the hook stays idle (so clients can have it installed).
 admin_token = 'change-me-to-a-long-random-string'   -- hub.admin_token in sadl-hub.toml

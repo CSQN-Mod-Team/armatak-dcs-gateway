@@ -1,4 +1,4 @@
--- ArmaTAK SADL gateway: CoT output of the player's own jet (PPLI) and SPI.
+-- DCS Data Gateway: CoT output of the player's own jet (PPLI) and SPI.
 --
 -- Plain CoT XML, which ATAK / WinTAK / TAK Server accept on the SA multicast
 -- (239.2.3.1:6969) next to TAK-protocol traffic. Input is the own-ship table
