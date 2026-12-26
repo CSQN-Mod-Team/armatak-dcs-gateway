@@ -288,4 +288,5 @@ else {
         if ($a -eq '' -or $a -match '^[Yy]') { winget install --id Gyan.FFmpeg -e --accept-source-agreements --accept-package-agreements }
     } else { Write-Host 'Install it: winget install Gyan.FFmpeg (or a build from gyan.dev into C:\ffmpeg)' }
 }
-Write-Host 'TGP video: start DCS with the "DCS - TGP stream" desktop shortcut; in the cockpit press Ctrl+Shift+D > TGP VIDEO > START STREAM.'
+$tgpStart = if ($NoShortcut) { "$mod\Start-DCS-TGP.cmd" } else { 'the "DCS - TGP stream" desktop shortcut' }
+Write-Host "TGP video: start DCS with $tgpStart; in the cockpit press Ctrl+Shift+D > TGP VIDEO > START STREAM."

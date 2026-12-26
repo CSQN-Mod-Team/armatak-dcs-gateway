@@ -59,7 +59,7 @@ try:
 except ImportError:  # pragma: no cover
     tomllib = None
 
-VERSION = "0.8.1"
+VERSION = "0.9.0"
 PAIR_PREFIX = "~SH1|"
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MAX_WS_FRAME = 64 * 1024

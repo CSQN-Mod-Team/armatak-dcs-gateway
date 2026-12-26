@@ -8,6 +8,8 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
+## 0.9.0 - not released yet
+
 - Pilots can install and update the gateway with Open Mod Manager from
   `https://omm.clearedhot.ca` (docs/omm.md).
 - User manual: calls the gateway DCS Data Gateway. Pilots now install, update and
