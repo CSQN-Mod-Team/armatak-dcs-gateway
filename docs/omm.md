@@ -8,11 +8,14 @@ what is published there.
 ## For pilots
 
 1. In OMM, make a channel whose target is your DCS folder in Saved Games.
-2. Add Repository. Base: `https://omm.clearedhot.ca`, Name: `default`.
-3. Close DCS, download `ArmaTAK DCS Gateway` in Network Library, then select it
-   in Local Library and press Install.
+2. On the Network Library tab, choose Add Repository. In the wizard press Next,
+   enter `https://omm.clearedhot.ca` as the address and `default` as the name,
+   press Next, wait for it to query, then Finish.
+3. Press Query on the Network Library tab to list the mods.
+4. Close DCS, download `ArmaTAK-DCS-Gateway` there, then select it in Local
+   Library and press Install.
 
-To update, close DCS, refresh the repository and download the newer version.
+To update, close DCS, press Query again and download the newer version.
 OMM removes the old one while it downloads, so press Install in Local Library
 afterwards or the gateway is not installed.
 
