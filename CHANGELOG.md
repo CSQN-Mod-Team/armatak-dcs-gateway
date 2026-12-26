@@ -8,8 +8,9 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
-- User manual: pilots now install, update and remove the gateway with Open Mod
-  Manager. `install.ps1` stays for DCS servers and as the other way.
+- User manual: calls the gateway DCS Data Gateway. Pilots now install, update and
+  remove it with Open Mod Manager. `install.ps1` stays for DCS servers and as
+  the other way.
 - New HELP tab (Ctrl+Shift+D) and a Start menu entry, "ArmaTAK gateway help":
   - Report a bug: saves a zip with the logs and a picture of DCS, without
     passwords, server names or your Windows user name, and opens a filled-in

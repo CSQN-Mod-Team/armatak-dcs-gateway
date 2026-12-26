@@ -1,8 +1,10 @@
-# DCS Gateway user manual
+# DCS Data Gateway user manual
 
 Dec 26, 2026
 
-The gateway puts a JTAC’s 9-line on the datalink pages of a DCS jet, and sends the jet’s position and targeting pod video back to the JTAC.
+DCS Data Gateway puts a JTAC’s 9-line on the datalink pages of a DCS jet, and sends the jet’s position and targeting pod video back to the JTAC.
+
+Version 0.8.1 still shows older names on screen, such as ArmaTAK or SADL gateway. The next version shows DCS Data Gateway. Folders, files and the Open Mod Manager package keep their ArmaTAK and SADL names.
 
 ## At a glance
 
@@ -14,7 +16,7 @@ One gateway takes any JTAC sender to any of the four jets\
 ATAK or WinTAK · 9-line to the jet’s contact\
 Arma 3 with ArmaTAK · 9-line to a proxy aircraft\
 Composer inside DCS · Ctrl+Shift+D\
-The gateway mod · on the pilot’s PC\
+DCS Data Gateway · on the pilot’s PC\
 A-10C II · Text and target on the TAD\
 AH-64D · Three texts and a point\
 F/A-18C · Yellow track on the SA page\
@@ -38,7 +40,7 @@ Where to start:
 
 ## Install
 
-Install the mod with Open Mod Manager (OMM), a free program that also updates and removes it. Every pilot installs the mod on their own PC. So does a JTAC who sends from the window inside DCS. ATAK and WinTAK users need nothing extra.
+Install DCS Data Gateway with Open Mod Manager (OMM), a free program that also updates and removes it. Every pilot installs the mod on their own PC. So does a JTAC who sends from the window inside DCS. ATAK and WinTAK users need nothing extra.
 
 A DCS server that runs with the hub is set up from the release zip instead; see Server hosts.
 
@@ -58,7 +60,7 @@ OMM does not check the gateway’s release signature. It only checks that the do
 ### Check the install
 
 1. Start DCS and take a slot in a supported jet.
-2. Press **Ctrl+Shift+D**. The gateway window opens.
+2. Press **Ctrl+Shift+D**. The gateway window opens. In 0.8.1 its title is `ArmaTAK DATALINK COMPOSER`; from the next version it is `DCS DATA GATEWAY`.
 3. Open `Saved Games\DCS\Logs\ArmaTAK-SADL.log`. A working install shows `armatak_sadl 0.8.1 loaded`, then your unit’s name after `player unit:`.
 
 The mod has been tested on DCS 2.9.30 to 2.9.34. After a DCS update, check the log before you rely on it.
@@ -120,7 +122,7 @@ To update a zip install and check the release signature, close DCS and download 
 powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\Saved Games\DCS\Mods\tech\ArmaTAK-SADL\Install-Release.ps1" "<path to the zip>"
 ```
 
-It says `Genuine: ArmaTAK DCS gateway` and the version, then installs it. If it says `NOT INSTALLED`, the zip is damaged or did not come from us: download it again, and ask before you install it another way. Add `-CheckOnly` to check without installing. It also refuses a release older than the one you have, unless you add `-AllowOlder`. The other options above work too, except `-Uninstall` and `-ServerOnly`.
+It says `Genuine: ArmaTAK DCS gateway` and the version, then installs it. After the next version is installed, the check says `Genuine: DCS Data Gateway` instead. If it says `NOT INSTALLED`, the zip is damaged or did not come from us: download it again, and ask before you install it another way. Add `-CheckOnly` to check without installing. It also refuses a release older than the one you have, unless you add `-AllowOlder`. The other options above work too, except `-Uninstall` and `-ServerOnly`.
 
 The check is part of the mod from version 0.8.1 on, so it cannot check your first install or an update from an older version. For those, use the numbered steps above. An OMM install does not include it. Your settings file is kept either way.
 
@@ -412,7 +414,7 @@ Live A-10C II pod video in TABTAK, beside the map.
 
 ## Server hosts
 
-The hub lets JTACs and pilots work together over the internet. It runs beside the DCS server or on a machine of its own, and each pilot’s mod connects out to it, so pilots need no port forwarding or VPN. On one local network you do not need it.
+The DCS Data Gateway hub lets JTACs and pilots work together over the internet. It runs beside the DCS server or on a machine of its own, and each pilot’s mod connects out to it, so pilots need no port forwarding or VPN. On one local network you do not need it.
 
 *Diagram: ATAK connects to the hub on TCP 8087, ArmaTAK on UDP 17200 and pilots on TCP 17300. The hub talks to the DCS server on the same PC on TCP 17302. (Who connects to the hub, and on which port. Port 17302 stays inside the server PC.)*
 
@@ -457,6 +459,8 @@ python sadl_hub.py -c sadl-hub.toml
 ```
 
 It is ready when it logs a line starting `SADL hub` with the word `up`.
+
+From the next version, the line starts `gateway hub` instead.
 
 On Windows, you cannot select text with the mouse in the hub’s window while the hub runs. To copy from it, click the icon in the title bar, then Edit, then Mark.
 
@@ -544,8 +548,8 @@ Use the 0.8.1 gateway with an ArmaTAK build from the 0.8.0 release. There is no 
 
 | PC | Needs |
 | --- | --- |
-| Pilot | Gateway 0.8.1, from Open Mod Manager or the release zip |
-| DCS server and hub | Gateway 0.8.1 release zip, which includes the hub |
+| Pilot | DCS Data Gateway 0.8.1, from Open Mod Manager or the release zip |
+| DCS server and hub | DCS Data Gateway 0.8.1 release zip, which includes the hub |
 | JTAC in Arma, standard edition | ArmaTAK from `armatak-1.1.1.0-gw0.8.0.zip` |
 | JTAC in Arma, cTab edition | ArmaTAK from `armatak-ctab-1.1.1.0-gw0.8.0.zip` |
 | Arma server that checks signatures | The new `.bikey` from that zip’s `keys` folder, copied to the server’s `keys` folder |
