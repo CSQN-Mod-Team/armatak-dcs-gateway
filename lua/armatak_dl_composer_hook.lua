@@ -24,6 +24,7 @@ local cfg = {
     tgp_hotkey = nil,
     callsign = nil,          -- default FROM; nil: your player name
     window_x = 120, window_y = 120,
+    welcome = true,          -- a short "ready" message on the first flight
     subscribe_s = 120,       -- ask the jets for their SPIs this often
     spi_stale_s = 60,        -- drop an SPI from PICK after this long without news
 }
@@ -417,6 +418,68 @@ local function pollChat(now)
     end
 end
 
+-- ---------------------------------------------------------------- first flight
+-- "DCS Data Gateway is ready", once: WELCOME_NOTE says it has been shown.
+local WELCOME_NOTE = WD .. 'Config\\ArmaTAK-SADL-welcome.txt'
+local WELCOME_S = 15
+local welcome            -- { next, note, until_t } while there is something to do
+
+local function inAircraft()
+    local id = try(function() return DCS.getPlayerUnit() end)
+    if not id or id == '' then return false end
+    local cat = try(function() return DCS.getUnitProperty(id, DCS.UNIT_GROUPCATEGORY) end)
+    if cat == 'plane' or cat == 'helicopter' then return true end
+    if cat and cat ~= '' then return false end
+    local me = try(function() return Export.LoGetSelfData() end)
+    return type(me) == 'table' and type(me.Type) == 'table' and me.Type.level1 == 1
+end
+
+local function armWelcome()
+    welcome = nil
+    if cfg.welcome == false or SHARED.welcomed then return end
+    local fh = io.open(WELCOME_NOTE, 'rb')
+    if fh then fh:close(); SHARED.welcomed = true; return end
+    welcome = { next = 0 }
+end
+
+local function endWelcome()
+    local w = welcome
+    if w and w.note then
+        welcome = nil
+        pcall(w.note.hide)
+    end
+end
+
+local function tickWelcome(now)
+    local w = welcome
+    if w.note then
+        if now >= w.until_t then endWelcome() end
+        return
+    end
+    if now < w.next then return end
+    w.next = now + 1
+    if not U.welcome_due({ enabled = cfg.welcome, shown = SHARED.welcomed, gateway = SHARED.gateway ~= nil,
+                           in_aircraft = inAircraft(), window_open = not ui.hidden }) then return end
+    SHARED.welcomed = true        -- once per DCS session, also if what follows fails
+    w.note, w.until_t = U.welcome(cfg.hotkey), now + WELCOME_S
+    SHARED.welcome = w.note
+    pcall(function()
+        local fh = assert(io.open(WELCOME_NOTE, 'w'))
+        fh:write('The "DCS Data Gateway is ready" message has been shown. Delete this file to see it once more.\n')
+        fh:close()
+    end)
+end
+
+local function stepWelcome(now)
+    if not welcome then return end
+    local ok, err = pcall(tickWelcome, now)
+    if not ok then
+        L(log.ERROR, 'welcome message: ' .. tostring(err))
+        endWelcome()
+        welcome = nil
+    end
+end
+
 -- ---------------------------------------------------------------- window
 local function createUi()
     local me = myInfo()
@@ -461,6 +524,7 @@ local function createUi()
     SHARED.composer = ARMATAK_DL_COMPOSER
     ui.window:addHotKeyCallback(cfg.hotkey, function()
         if ui.hidden then
+            endWelcome()
             refreshRecipients()
             -- A pilot in a jet that can stream gets the TGP tab the first time.
             if not tgpTabSeen then
@@ -487,6 +551,7 @@ function cb.onSimulationStart()
     sent, tasks, spis, marks = {}, {}, {}, {}
     nextSubscribe, nextBoard = 0, 0
     chatIndex = select(2, try(netcall, 'get_chat_history', 0)) or 0
+    pcall(armWelcome)
 end
 
 function cb.onSimulationFrame()
@@ -503,6 +568,7 @@ function cb.onSimulationFrame()
     pcall(pollChat, now)
     pcall(ownSpi, now)
     pcall(pollHelp, now)
+    stepWelcome(now)
     if now >= nextSubscribe then nextSubscribe = now + (cfg.subscribe_s or 120); pcall(subscribe, now) end
     if now >= nextBoard then nextBoard = now + 1; pcall(refreshBoard, now); pcall(refreshTgp) end
     if t0 then
@@ -519,6 +585,7 @@ end
 
 function cb.onSimulationStop()
     lockKeyboard(false)
+    endWelcome()
     if ui then pcall(ui.hide) end
 end
 
