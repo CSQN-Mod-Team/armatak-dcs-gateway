@@ -6,6 +6,8 @@ into DCS Saved Games.
   .\install.ps1 -SavedGames "D:\Saved Games\DCS.openbeta"
   .\install.ps1 -DcsExe "E:\DCS World\bin-mt\DCS.exe"   # DCS not found by itself
   .\install.ps1 -NoShortcut    # no "DCS - TGP stream" desktop shortcut
+  .\install.ps1 -InstallDriver # install the Parsec virtual display driver without asking
+  .\install.ps1 -NoDriver      # don't check for or offer the Parsec driver
 Lua changes take effect the next time DCS starts.
 
 On a DCS server, with the hub on another machine (docs\hub.md):
@@ -16,6 +18,8 @@ param(
     [string]$SavedGames = (Join-Path $env:USERPROFILE 'Saved Games\DCS'),
     [string]$DcsExe = '',
     [switch]$NoShortcut,
+    [switch]$InstallDriver,
+    [switch]$NoDriver,
     [switch]$Uninstall,
     [switch]$ServerOnly,
     [string]$HubUrl = '',
@@ -151,8 +155,20 @@ if ($shortcut -and -not $NoShortcut) {
 }
 # Parsec Virtual Display Adapter (the hidden screen)
 $vda = Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName -like '*Parsec Virtual Display*' }
-if (-not $vda) {
+if ($vda) { Write-Host 'Parsec Virtual Display Adapter: installed' }
+elseif (-not $NoDriver) {
     Write-Host 'Parsec Virtual Display Adapter not found: the TGP MFCD cannot be hidden until it is installed (docs\tgp-video.md).'
+    # Parsec's driver is free but not ours to ship, so winget fetches it from Parsec.
+    # Its setup asks for admin rights once (UAC prompt).
+    if ((Get-Command winget -ErrorAction SilentlyContinue) -and ($InstallDriver -or ([Environment]::UserInteractive -and -not [Console]::IsInputRedirected))) {
+        $a = if ($InstallDriver) { 'y' } else { Read-Host 'Install it now with winget (Parsec.ParsecVDD, asks for admin rights once)? [Y/n]' }
+        if ($a -eq '' -or $a -match '^[Yy]') {
+            winget install --id Parsec.ParsecVDD -e --accept-source-agreements --accept-package-agreements
+            $vda = Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName -like '*Parsec Virtual Display*' }
+            if ($vda) { Write-Host 'Parsec Virtual Display Adapter: installed' }
+            else { Write-Host 'The Parsec driver did not show up yet; a restart of Windows may be needed, then run install.ps1 again to check.' }
+        }
+    } else { Write-Host 'Install it: winget install Parsec.ParsecVDD (or the Parsec VDD setup from parsec.app)' }
 }
 # ffmpeg (the gateway finds it by itself: tgp_video.ffmpeg = 'auto')
 $ff = @('C:\ffmpeg\bin\ffmpeg.exe') + @(Get-ChildItem 'C:\ffmpeg\ffmpeg*\bin\ffmpeg.exe' -ErrorAction SilentlyContinue | ForEach-Object FullName) +

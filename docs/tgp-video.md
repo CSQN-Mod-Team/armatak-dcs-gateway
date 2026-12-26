@@ -11,7 +11,11 @@ Once: run `install.ps1`. Besides the mod it
 - puts a **DCS - TGP stream** shortcut on the desktop (`-NoShortcut` skips it),
 - finds DCS (registry, `D:\DCS World`, ...; else `install.ps1 -DcsExe "<path>\bin-mt\DCS.exe"`),
 - finds ffmpeg, or offers to install it with `winget install Gyan.FFmpeg`,
-- says whether the Parsec Virtual Display Adapter (the hidden screen) is there.
+- checks for the Parsec Virtual Display Adapter (the hidden screen) and, if it
+  is missing, offers to install it with `winget install Parsec.ParsecVDD`
+  (one admin/UAC prompt; `-InstallDriver` installs it without asking,
+  `-NoDriver` skips the check). The driver is Parsec's, fetched from Parsec,
+  not shipped in the mod.
 
 Every time:
 
@@ -54,7 +58,8 @@ What the shortcut does (`Start-DCS-TGP.ps1`, log `%TEMP%\armatak_tgp_launcher.lo
    After a crash, the next start of the shortcut (or `Start-DCS-TGP.ps1
    -Restore`) puts them back first.
 
-If the virtual screen does not come up (no Parsec driver), it says so and
+If the virtual screen does not come up (no Parsec driver: run
+`install.ps1 -InstallDriver`), it says so and
 offers to start DCS the usual way. `Start-DCS-TGP.cmd` in the mod folder does
 the same as the shortcut. Settings for the launcher are in
 `Mods\tech\ArmaTAK-SADL\launcher-settings.json`: `"dcs_exe"`, `"width"` and

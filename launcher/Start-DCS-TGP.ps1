@@ -381,7 +381,7 @@ if ((Test-Path $vdd) -and $spot) {
 
 if (-not $virtual) {
     if (Test-Path $vdd) { & $vdd --stop 2>$null }
-    $a = Say ("The hidden screen for the TGP stream did not come up (is the Parsec Virtual Display Adapter installed? See %TEMP%\armatak_vdd.log).`n`n" +
+    $a = Say ("The hidden screen for the TGP stream did not come up (is the Parsec Virtual Display Adapter installed? install.ps1 -InstallDriver adds it. See %TEMP%\armatak_vdd.log).`n`n" +
               "Start DCS anyway, the usual way?") 'Warning' 'YesNo'
     if ($a -eq 'Yes' -and $dcs) { Start-Process -FilePath $dcs -WorkingDirectory (Split-Path $dcs) }
     return
