@@ -8,8 +8,6 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
-- The gateway is now called DCS Data Gateway, and its server hub the DCS Data
-  Gateway hub. Folders, file names and settings are unchanged.
 - New HELP tab (Ctrl+Shift+D) and a Start menu entry, "DCS Data Gateway help":
   - Report a bug: saves a zip with the logs and a picture of DCS, without
     passwords, server names or your Windows user name, and opens a filled-in
@@ -29,6 +27,8 @@ release time, rename "Unreleased" to the new version and date.
   Driver (MIT) as well as Parsec's adapter; `install.ps1 -InstallOpenDriver`
   installs it, `"driver"` in `launcher-settings.json` picks one. Not yet
   tested on a PC.
+- The gateway is now called DCS Data Gateway, and its server hub the DCS Data
+  Gateway hub. Folders, file names and settings are unchanged.
 
 ## 0.8.1 - 2026-12-24 (prerelease)
 
