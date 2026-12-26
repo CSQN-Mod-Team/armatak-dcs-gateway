@@ -126,6 +126,8 @@ out\lua_host.exe tests\test_hub_mode.lua .    # gateway hook in hub mode (mocked
 out\lua_host.exe tests\test_tgp_video.lua .   # TGP video: ffmpeg command, monitor setup, CoT <__video>/<sensor>, START/STOP, ffmpeg search
 out\lua_host.exe tests\test_tgp_lease.lua .   # TGP video: CloudTAK lease by own token (curl) and from the hub, kept/renewed, TGP tab
 out\lua_host.exe tests\test_manual.lua .      # user manual: Markdown to text pages, MANUAL tab
+out\lua_host.exe tests\test_help.lua .        # HELP tab: texts, daily check, the two buttons
+powershell -ExecutionPolicy Bypass -File tests\test_gateway_tools.ps1 -Window   # bug reports (privacy), update, undo, go back
 out\lua_host.exe tests\test_source.lua .      # the Lua source: no top-level local declared twice in a file
 powershell -ExecutionPolicy Bypass -File tests\test_launcher.ps1   # TGP launcher: options.lua edit and restore
 python -m unittest hub\test_hub.py           # SADL hub (needs openssl on PATH for the test cert)
@@ -173,6 +175,36 @@ so they work offline.
 document (Markdown and PDF). Don't edit them here: change the document, export
 both again, and remove the author from the Markdown's date line. Keep both in
 the release zip, because `install.ps1` copies them.
+
+## Bug reports and updates
+
+Ctrl+Shift+D > **HELP**, or **ArmaTAK gateway help** in the Windows Start menu,
+opens a window outside DCS (`launcher\Gateway-Tools.ps1`). Downloads and reports
+live in the public repository
+[armatak-dcs-gateway](https://github.com/CSQN-Mod-Team/armatak-dcs-gateway); the
+address is `$PublicRepo` in `launcher\Gateway-Lib.ps1`. There is no GitHub key in
+the gateway.
+
+**Report a bug** saves a zip in `Saved Games\DCS\ArmaTAK-Gateway\bugreports`:
+the report, the gateway, ffmpeg and launcher logs, the gateway's lines of the DCS
+log, the last DCS crash, and, unless you switch them off, the settings and a
+picture of DCS. Passwords, tokens, pairing codes, stream paths, server names,
+public IP addresses, and the Windows user and PC names are taken out first. In-game
+names and positions stay in. *Open on GitHub* then opens an issue with the short
+version filled in; the user drags the zip in and submits it. *Save the zip only*
+and *Copy the report text* work without GitHub. When DCS crashed with the
+gateway in the call stack, the HELP tab offers once to report it.
+
+**Updates**: when DCS starts, a hidden check reads `latest.json` from the public
+repository, at most once a day (there is a switch in the window). *Update now*
+downloads the release, waits until DCS is closed, checks the signature, size and
+SHA-256 with the installed `Install-Release.ps1`, and runs the release's own
+`install.ps1`. If anything fails, every file goes back. Settings and add-ons are
+left alone. *Go back* restores the version before, which is kept in
+`Saved Games\DCS\ArmaTAK-Gateway\previous`. A version that is not signed with the
+release key is never installed.
+
+The first version with this must be installed by hand.
 
 ## Datalink composer (Combined Arms JTAC / commander)
 

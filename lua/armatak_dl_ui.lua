@@ -7,11 +7,12 @@
 -- on_tgp_toggle() (TGP tab: start / stop the pod video), on_tab(name),
 -- on_tgp_address(text, viewer_login) -> ok, note and on_tgp_address_clear()
 -- -> ok, note (TGP tab: the pilot's own stream address),
--- on_manual() -> pages, chapters | nil, why (armatak_manual), on_manual_pdf()
+-- on_manual() -> pages, chapters | nil, why (armatak_manual), on_manual_pdf(),
+-- on_report_bug(), on_updates() -> text for the HELP tab
 local M = {}
 
 local W, H = 560, 790
-local TAB_H = 30        -- the DATALINK / TGP VIDEO / MANUAL tab row above the panels
+local TAB_H = 30        -- the DATALINK / TGP VIDEO / MANUAL / HELP tab row above the panels
 local LABEL_W = 92
 
 M.TGP_TYPES = 'A-10C II, A-10C, F/A-18C, F-16C, AH-64D, OH-58D'
@@ -121,6 +122,34 @@ function M.tgp_lines(st)
     return st.on and 'STOP STREAM' or 'START STREAM', state, table.concat(L, '\n')
 end
 
+-- What the HELP tab shows for status.json (Gateway-Lib.ps1, Update-Status), or
+-- nil before there is one. -> body text, tab text
+function M.help_lines(st)
+    local L, note = {}, false
+    if type(st) ~= 'table' then
+        L[1] = 'Update check: no news yet.'
+    else
+        L[1] = 'Installed: gateway ' .. tostring(st.current or '?')
+        if st.crash == true then
+            L[#L + 1] = 'DCS crashed last time, and the gateway was involved. REPORT A BUG adds the crash details for you.'
+            note = true
+        end
+        if type(st.latest) == 'string' and st.latest ~= '' then
+            note = true
+            if st.signed == true then
+                L[#L + 1] = 'New version: ' .. st.latest .. '. UPDATES installs it after you close DCS.'
+            else
+                L[#L + 1] = 'Version ' .. st.latest .. ' is listed but not signed. Do not install it.'
+            end
+        elseif st.auto == false then L[#L + 1] = 'The daily update check is off.'
+        elseif (tonumber(st.checked) or 0) > 0 then L[#L + 1] = 'No newer version found.' end
+    end
+    L[#L + 1] = ''
+    L[#L + 1] = 'Both buttons open a window outside DCS. A bug report is saved on your PC and is sent only if you'
+        .. ' submit it yourself. The same window is in the Windows Start menu: ArmaTAK gateway help.'
+    return table.concat(L, '\n'), note and 'HELP (!)' or 'HELP'
+end
+
 local function req(name) return require(name) end
 
 -- Widget classes and skins are looked up at create() time, so tests can
@@ -169,6 +198,12 @@ function M.create(handlers, opts)
     win:insertWidget(manPanel)
     ui.manPanel = manPanel
 
+    local helpPanel = Panel.new()
+    helpPanel:setSkin(skins.panel)
+    helpPanel:setBounds(0, TAB_H, W, H - 30)
+    win:insertWidget(helpPanel)
+    ui.helpPanel = helpPanel
+
     local edits = {}
     local function static(text, x, y, w, h, parent)
         local s = Static.new(text)
@@ -208,6 +243,8 @@ function M.create(handlers, opts)
     ui.tabDatalink = button('DATALINK', 8, 3, 130, 24, function() ui.set_tab('datalink') end, tabs)
     ui.tabTgp = button('TGP VIDEO', 142, 3, 130, 24, function() ui.set_tab('tgp') end, tabs)
     ui.tabManual = button('MANUAL', 276, 3, 130, 24, function() ui.set_tab('manual') end, tabs)
+    ui.tabHelp = button('HELP', 410, 3, 130, 24, function() ui.set_tab('help') end, tabs)
+    ui.helpLabel = 'HELP'
 
     -- TGP VIDEO tab: the pilot starts / stops the pod video to ATAK
     static('TARGETING POD VIDEO TO ATAK (ROVER-STYLE)', 8, 8, W - 16, 22, tgpPanel)
@@ -320,6 +357,30 @@ function M.create(handlers, opts)
         ui.manual_go(1)
     end
 
+    -- HELP tab: bug reports and updates (Gateway-Tools.ps1, outside DCS)
+    static('BUG REPORTS AND UPDATES', 8, 8, W - 16, 22, helpPanel)
+    local function helpButton(text, x, handler)
+        return button(text, x, 38, 260, 44, function()
+            if handlers[handler] then ui.helpNote:setText(handlers[handler]() or '') end
+        end, helpPanel)
+    end
+    ui.helpBug = helpButton('REPORT A BUG', 8, 'on_report_bug')
+    ui.helpUpdates = helpButton('UPDATES', W - 268, 'on_updates')
+    ui.helpNote = static('', 8, 90, W - 16, 22, helpPanel)
+    local helpBox = EditBox.new('')
+    helpBox:setSkin(skins.edit)
+    helpBox:setBounds(8, 118, W - 16, 200)
+    helpBox:setMultiline(true)
+    helpBox:setReadOnly(true)
+    helpPanel:insertWidget(helpBox)
+    ui.helpBox = helpBox
+    function ui.set_help(st)
+        local body, label = M.help_lines(st)
+        helpBox:setText(body)
+        ui.helpLabel = label
+        ui.tabHelp:setText((ui.tab == 'help' and '> ' or '') .. label)
+    end
+
     local y = 8
     -- recipient row
     static('TO', 8, y, 40)
@@ -430,15 +491,17 @@ function M.create(handlers, opts)
     end
 
     function ui.set_tab(name)
-        ui.tab = (name == 'tgp' or name == 'manual') and name or 'datalink'
+        ui.tab = (name == 'tgp' or name == 'manual' or name == 'help') and name or 'datalink'
         ui.tabDatalink:setText((ui.tab == 'datalink' and '> ' or '') .. 'DATALINK')
         ui.tabTgp:setText((ui.tab == 'tgp' and '> ' or '') .. 'TGP VIDEO')
         ui.tabManual:setText((ui.tab == 'manual' and '> ' or '') .. 'MANUAL')
+        ui.tabHelp:setText((ui.tab == 'help' and '> ' or '') .. ui.helpLabel)
         if ui.tab == 'manual' then loadManual() end
         if not ui.hidden then
             panel:setVisible(ui.tab == 'datalink')
             tgpPanel:setVisible(ui.tab == 'tgp')
             manPanel:setVisible(ui.tab == 'manual')
+            helpPanel:setVisible(ui.tab == 'help')
         end
         if handlers.on_tab then handlers.on_tab(ui.tab) end
     end
@@ -557,6 +620,7 @@ function M.create(handlers, opts)
         panel:setVisible(ui.tab == 'datalink')
         tgpPanel:setVisible(ui.tab == 'tgp')
         manPanel:setVisible(ui.tab == 'manual')
+        helpPanel:setVisible(ui.tab == 'help')
         win:setHasCursor(true)
         ui.hidden = false
     end
@@ -568,6 +632,7 @@ function M.create(handlers, opts)
         panel:setVisible(false)
         tgpPanel:setVisible(false)
         manPanel:setVisible(false)
+        helpPanel:setVisible(false)
         win:setHasCursor(false)
         ui.hidden = true
     end
@@ -577,6 +642,7 @@ function M.create(handlers, opts)
     ui.set_kind('nine_line')
     ui.set_tab('datalink')
     ui.set_tgp(nil)
+    ui.set_help(nil)
     win:setVisible(true)
     ui.hide()
     return ui
