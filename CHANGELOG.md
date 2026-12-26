@@ -8,6 +8,8 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
+- Pilots can install and update the gateway with Open Mod Manager from
+  `https://omm.clearedhot.ca` (docs/omm.md).
 - Helicopter 9-lines: line 3 is read as kilometres from a battle position
   too, not only from a keyhole, and the Apache shows it in km
   (`3 DIST 5.0 KM`). 9-lines through ArmaTAK need the ArmaTAK build with the

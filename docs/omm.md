@@ -1,0 +1,53 @@
+# Open Mod Manager repository
+
+Pilots can install and update the gateway with
+[Open Mod Manager](https://github.com/iquercorb/OpenModMan/releases) (OMM) from
+`https://omm.clearedhot.ca`. It is public: anyone with the address can download
+what is published there.
+
+## For pilots
+
+1. In OMM, make a channel whose target is your DCS folder in Saved Games.
+2. Add Repository. Base: `https://omm.clearedhot.ca`, Name: `default`.
+3. Close DCS, download `ArmaTAK DCS Gateway` in Network Library, then select it
+   in Local Library and press Install.
+
+To update, close DCS, refresh the repository and download the newer version.
+OMM removes the old one while it downloads, so press Install in Local Library
+afterwards or the gateway is not installed.
+
+If you installed with `install.ps1` before, run `install.ps1 -Uninstall` first.
+Otherwise OMM saves those files as "originals" and puts them back when you
+remove the gateway.
+
+OMM installs the same files as `install.ps1`, except:
+
+- `Config\` is never touched. The gateway runs without a config file; copy
+  `ArmaTAK-SADL.example.lua` from the mod folder to change a default.
+- No desktop shortcut and no ffmpeg set-up. For pod video, start DCS with
+  `Mods\tech\ArmaTAK-SADL\Start-DCS-TGP.cmd`.
+- `Install-Release.ps1` is left out. Update an OMM install with OMM only.
+
+## Publishing a release
+
+The server lists what is attached to releases in the private
+[omm-mods](https://github.com/CSQN-Mod-Team/omm-mods) repository. Publish only
+a signed gateway release. With the release zip and its `.sig.json`:
+
+    pip install xxhash
+    python tools/make_omm_repo.py ArmaTAK-DCS-gateway-v<version>.zip --out omm-site
+
+The script refuses a zip whose signature does not match. Attach
+`omm-site/files/ArmaTAK-DCS-Gateway_v<version>.ozp` to a new release in
+`omm-mods`. The release notes are what pilots read, so say there if it has not
+been flown. The server picks it up within five minutes.
+
+Do not copy files to the server by hand: it replaces them from the releases.
+
+## What OMM does not check
+
+OMM compares a download with the checksum in `default.xml` and does not verify
+the server's certificate. The release signature is checked only when the
+package is built. Someone who can change what the server sends, or what a
+pilot's network receives, can change the package. A pilot who wants the
+signature checked installs from the zip with `Install-Release.ps1`.

@@ -46,7 +46,8 @@ sessions alike.
    `Install-Release.ps1 <zip> -CheckOnly`. A zip that is built again needs a
    new signature. The private key and its passphrase never go in the repo, a
    log or a chat.
-5. If the release needs a matching ArmaTAK build, name the ArmaTAK commit in
+5. Publish the signed zip to the Open Mod Manager repository (docs/omm.md).
+6. If the release needs a matching ArmaTAK build, name the ArmaTAK commit in
    the notes.
 
 This repo has no GitHub workflows, so tags and releases here start nothing.
