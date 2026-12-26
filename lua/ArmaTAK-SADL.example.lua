@@ -145,6 +145,7 @@ composer = {
     hotkey = 'Ctrl+Shift+D',   -- toggles the window
     -- callsign = 'WARRIOR 21', -- default FROM (default: your player name)
     -- window_x = 120, window_y = 120,
+    -- welcome = false,        -- no "ready" message on your first flight
     subscribe_s = 120,         -- ask the jets for their SPIs this often
     spi_stale_s = 60,          -- forget an SPI after this long without news
 }

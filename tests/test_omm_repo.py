@@ -91,13 +91,14 @@ class Repository(unittest.TestCase):
             for n in src.namelist():
                 data = src.read(n)
                 if n == 'gw/launcher/Start-DCS-TGP.ps1':
-                    data += b'function Add-FirstRunShortcut {}'
+                    data += b'function Add-FirstRunShortcut {} function Install-MissingParts {}'
                 dst.writestr(n, data)
         site = self.build(str(newer), '--unsigned')
         with zipfile.ZipFile(site / 'files' / 'ArmaTAK-DCS-Gateway_v9.8.7.ozp') as z:
             text = z.read('ModPack.xml').decode()
         self.assertIn('the first start puts a shortcut', text)
         self.assertNotIn('make a shortcut', text)
+        self.assertIn('offers\nto install what is missing', text)
 
     def test_reference(self):
         site = self.build(str(self.zip), '--unsigned')

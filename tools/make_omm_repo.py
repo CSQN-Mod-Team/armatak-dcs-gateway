@@ -147,6 +147,10 @@ def build_package(zip_path, version, out_dir, note=''):
     if b'Add-FirstRunShortcut' in files[f'{MOD}/Start-DCS-TGP.ps1']:
         description = description.replace('(make a shortcut to it if you like).',
                                           '(the first start puts a shortcut on the desktop).')
+    # ... and one that offers ffmpeg and the driver says so.
+    if b'Install-MissingParts' in files[f'{MOD}/Start-DCS-TGP.ps1']:
+        description = description.replace('Virtual Display Adapter. Start DCS with',
+                                          'Virtual Display Adapter; it offers\nto install what is missing. Start DCS with')
     if note:
         description = description.replace('\n\n', f'\n\n{note}\n\n', 1)
     definition = ('<?xml version="1.0" encoding="UTF-8"?>\n<Open_Mod_Manager_Package>\n'

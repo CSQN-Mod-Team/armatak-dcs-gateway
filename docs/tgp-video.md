@@ -6,7 +6,8 @@ from the **TGP VIDEO** tab of the in-game window.
 
 ## Quick start (one click)
 
-Once: run `install.ps1`. Besides the mod it
+Installed with Open Mod Manager: see below. With `install.ps1`, run it once.
+Besides the mod it
 
 - puts a **DCS - TGP stream** shortcut on the desktop (`-NoShortcut` skips it),
 - finds DCS (registry, `D:\DCS World`, ...; else `install.ps1 -DcsExe "<path>\bin-mt\DCS.exe"`),
@@ -26,6 +27,19 @@ so a shortcut you delete stays deleted. To get it back, delete
 `Saved Games\DCS\Config\ArmaTAK-TGP-shortcut.txt` and run the `.cmd` again.
 OMM can't remove the shortcut with the mod: delete it by hand (left there, it
 does nothing until the mod is back).
+
+The shortcut and the `.cmd` also set up what is missing, however the gateway
+was installed:
+
+- DCS is looked for in the registry, the usual folders and every Steam library.
+  If it is not there, a box asks for `DCS.exe` and the answer is kept as
+  `dcs_exe` in `launcher-settings.json`.
+- With no virtual display driver or no ffmpeg, one question names what is
+  missing and offers to install it with winget (`Parsec.ParsecVDD`,
+  `Gyan.FFmpeg`). Yes accepts their licence terms; Windows may ask for
+  permission. Nothing is installed without a Yes. After a No, ffmpeg is not
+  offered again (delete `no_ffmpeg_offer` from `launcher-settings.json` to be
+  asked again). With `"driver": "vdd"`, Parsec's driver is not offered.
 
 Every time:
 
@@ -68,9 +82,8 @@ What the shortcut does (`Start-DCS-TGP.ps1`, log `%TEMP%\armatak_tgp_launcher.lo
    After a crash, the next start of the shortcut (or `Start-DCS-TGP.ps1
    -Restore`) puts them back first.
 
-If the virtual screen does not come up (no virtual display driver: run
-`install.ps1 -InstallDriver` or `-InstallOpenDriver`), it says so and
-offers to start DCS the usual way. `Start-DCS-TGP.cmd` in the mod folder does
+If the virtual screen does not come up (for example with no virtual display
+driver), it says so and offers to start DCS the usual way. `Start-DCS-TGP.cmd` in the mod folder does
 the same as the shortcut. Settings for the launcher are in
 `Mods\tech\ArmaTAK-SADL\launcher-settings.json`: `"dcs_exe"`, `"width"` and
 `"height"` of the hidden screen, `"gpu"`, and `"position"`, the first place
