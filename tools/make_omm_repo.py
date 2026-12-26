@@ -93,6 +93,7 @@ def check_signature(zip_path, keys):
     if not any(signed_by(text, s.get('signature', ''), k) for k in keys):
         raise SystemExit(f'NOT PUBLISHED: {zip_path.name}: the signature was not made with a release key')
     return version
+OMM_MARKER = b'Installed by Open Mod Manager. Update or remove the gateway there.\n'
 
 
 def installed_files(release, top):
@@ -125,6 +126,12 @@ def installed_files(release, top):
     # The GPL has to travel with each copy. Releases up to 0.8.1 have no file.
     if top + 'LICENSE' in release.namelist():
         files[f'{MOD}/LICENSE'] = read('LICENSE')
+    # Releases with the HELP tab: its scripts, and a marker that only an OMM
+    # install has, so the gateway leaves updating to OMM.
+    if top + 'launcher/Gateway-Tools.ps1' in release.namelist():
+        for script in ('Gateway-Tools.ps1', 'Gateway-Lib.ps1'):
+            files[f'{MOD}/{script}'] = read(f'launcher/{script}')
+        files[f'{MOD}/installed-by-omm.txt'] = OMM_MARKER
     return files
 
 

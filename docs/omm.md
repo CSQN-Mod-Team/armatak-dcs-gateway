@@ -30,6 +30,7 @@ OMM installs the same files as `install.ps1`, except:
 - No desktop shortcut and no ffmpeg set-up. For pod video, start DCS with
   `Mods\tech\ArmaTAK-SADL\Start-DCS-TGP.cmd`.
 - `Install-Release.ps1` is left out. Update an OMM install with OMM only.
+- There is no Start menu shortcut. Report a bug from Ctrl+Shift+D > HELP.
 
 ## Publishing a release
 

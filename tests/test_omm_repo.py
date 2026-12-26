@@ -68,6 +68,22 @@ class Repository(unittest.TestCase):
         with zipfile.ZipFile(site / 'files' / 'ArmaTAK-DCS-Gateway_v9.8.7.ozp') as z:
             self.assertEqual(z.read('ArmaTAK-DCS-Gateway_v9.8.7/Mods/tech/ArmaTAK-SADL/LICENSE'), b'GPL')
 
+    def test_help_scripts_and_marker(self):
+        mod = 'ArmaTAK-DCS-Gateway_v9.8.7/Mods/tech/ArmaTAK-SADL/'
+        three = [mod + n for n in ('Gateway-Tools.ps1', 'Gateway-Lib.ps1', 'installed-by-omm.txt')]
+        package = Path('files') / 'ArmaTAK-DCS-Gateway_v9.8.7.ozp'
+        with zipfile.ZipFile(self.build(str(self.zip), '--unsigned') / package) as z:
+            self.assertEqual([n for n in three if n not in z.namelist()], [])
+        # a release from before the HELP tab gets none of them
+        old = self.tmp / 'old' / self.zip.name
+        old.parent.mkdir()
+        with zipfile.ZipFile(self.zip) as src, zipfile.ZipFile(old, 'w') as dst:
+            for n in src.namelist():
+                if not n.startswith('gw/launcher/Gateway-'):
+                    dst.writestr(n, src.read(n))
+        with zipfile.ZipFile(self.build(str(old), '--unsigned') / package) as z:
+            self.assertEqual([n for n in three if n in z.namelist()], [])
+
     def test_reference(self):
         site = self.build(str(self.zip), '--unsigned')
         repo = ET.parse(site / 'default.xml').getroot()
