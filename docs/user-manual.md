@@ -63,6 +63,8 @@ OMM does not check the gateway’s release signature. It only checks that the do
 2. Press **Ctrl+Shift+D**. The gateway window opens. Its title is DCS DATA GATEWAY.
 3. Open `Saved Games\DCS\Logs\ArmaTAK-SADL.log`. A working install shows `armatak_sadl 0.9.0 loaded`, then your unit’s name after `player unit:`.
 
+On your first flight, a small “DCS Data Gateway is ready” message also shows at the top of the screen for 15 seconds. It shows only once.
+
 The mod has been tested on DCS 2.9.30 to 2.9.34. After a DCS update, check the log before you rely on it.
 
 ### Update or remove it
@@ -73,6 +75,8 @@ Close DCS first. If DCS crashed while you were using the pod video shortcut, put
 - **Remove:** on the Local Library tab, select the gateway and press Uninstall. If you have the “DCS - TGP stream” desktop shortcut, delete it by hand, because OMM leaves it behind.
 
 OMM never changes your settings file, `Saved Games\DCS\Config\ArmaTAK-SADL.lua`.
+
+When you remove the gateway, OMM also leaves two small notes in that folder, `ArmaTAK-TGP-shortcut.txt` and `ArmaTAK-SADL-welcome.txt`. They do no harm. If you install again later, delete them first to get the shortcut and the first-flight message again.
 
 ### Move over from install.ps1
 
@@ -325,16 +329,21 @@ Video server · JTAC anywhere online
 
 ### Set up once
 
-1. Install the free Parsec Virtual Display Adapter, which provides the hidden screen. Open PowerShell, run `winget install Parsec.ParsecVDD` and accept the Windows prompt.
-2. Install ffmpeg 6.1 or later, which records the display: run `winget install Gyan.FFmpeg`.
-3. Decide where the video goes, using the table below, and edit `Saved Games\DCS\Config\ArmaTAK-SADL.lua`. If you have no such file, see Settings.
-4. Close DCS, open `Saved Games\DCS\Mods\tech\ArmaTAK-SADL` and double-click `Start-DCS-TGP.cmd`. It starts DCS and puts a “DCS - TGP stream” shortcut on your desktop. Use the shortcut from then on.
+1. Close DCS, open `Saved Games\DCS\Mods\tech\ArmaTAK-SADL` and double-click `Start-DCS-TGP.cmd`.
+2. If a box asks for `DCS.exe`, choose the one in the `bin-mt` folder of your DCS World folder. It only asks when it cannot find DCS, and it remembers your answer.
+3. If it offers to install Parsec’s display driver or ffmpeg, press **Yes**. The driver provides the hidden screen, and ffmpeg records it. Yes also accepts their licence terms. Windows may ask for permission.
 
-If you installed from the release zip, `install.ps1` already made the shortcut and offered to install a display driver and ffmpeg.
+DCS then starts, and a “DCS - TGP stream” shortcut is on your desktop. Use the shortcut from then on.
+
+If you pressed No, you can install them yourself in PowerShell with `winget install Parsec.ParsecVDD` and `winget install Gyan.FFmpeg`. It offers the driver again next time, but not ffmpeg.
+
+If you installed from the release zip, `install.ps1` already made the shortcut and offered to install both. Start with the shortcut.
 
 The shortcut is made only once, so it stays gone if you delete it. To get it back, delete `Saved Games\DCS\Config\ArmaTAK-TGP-shortcut.txt` and run `Start-DCS-TGP.cmd` again.
 
-The open-source [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver) can provide the hidden screen instead of Parsec’s. With the release zip, install it with `install.ps1 -InstallOpenDriver`. With OMM, install it from its own page. If you have both, the gateway uses Parsec’s. The open-source driver can leave an extra, empty screen on your desktop: press Windows+P and choose PC screen only to turn it off.
+The open-source [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver) can provide the hidden screen instead of Parsec’s. With the release zip, install it with `install.ps1 -InstallOpenDriver`. With OMM, install it from its own page before step 1, so that you are not offered Parsec’s. If you have both, the gateway uses Parsec’s. The open-source driver can leave an extra, empty screen on your desktop: press Windows+P and choose PC screen only to turn it off.
+
+The video goes to your local network unless you change it. To send it somewhere else, add the setting below to `Saved Games\DCS\Config\ArmaTAK-SADL.lua` and restart DCS. If you have no such file, see Settings.
 
 | Your JTAC is | Setting |
 | --- | --- |
@@ -629,6 +638,7 @@ Open Mod Manager does not create this file, and the gateway runs on its defaults
 | `l16_life_s` | 900 | How long a Hornet or Viper marker stays, in seconds |
 | `composer.hotkey` | `'Ctrl+Shift+D'` | Opens the composer window |
 | `composer.callsign` | Player name | The composer’s FROM name |
+| `composer.welcome` | `true` | Shows the “ready” message once, on your first flight |
 | `hub.enabled` | `true` | Allows the server to pair this PC with its hub |
 
 If WinTAK holds port 6969, add this line, then add a UDP output to this PC’s address on port 4349 in ATAK:
@@ -702,7 +712,8 @@ Start with the pilot’s log, `Saved Games\DCS\Logs\ArmaTAK-SADL.log`. It record
 | STREAMING, but the picture is not the pod | Put the TGP page back on the right-hand display |
 | DCS opens with the wrong screen size | Close DCS and run `Start-DCS-TGP.cmd -Restore`; see Stream in flight for the full line |
 | NO VIDEO LEASE | Read the reason on the tab, then check the CloudTAK address and token in your settings, or ask the server host to check the hub’s |
-| DCS.exe not found, when you start the shortcut | Right-click the shortcut, choose Properties, and add a space and this to the end of Target: `-DcsExe "<DCS folder>\bin-mt\DCS.exe"` |
+| The shortcut asks for `DCS.exe` | Choose it in the `bin-mt` folder of your DCS World folder. If you press Cancel, DCS does not start |
+| The hidden screen for the TGP stream did not come up | Check that a virtual display driver is installed; see Set up once. If you have just installed it, restart Windows |
 
 ### Report a bug
 
@@ -727,6 +738,8 @@ Not tested yet, as of 26 December 2026:
 - The HELP tab inside DCS, an update from it with a real release, and sending a real bug report.
 - The distance box in the composer, which switches between km and nautical miles.
 - The desktop shortcut that `Start-DCS-TGP.cmd` makes, after an OMM install.
+- The “DCS Data Gateway is ready” message on the first flight.
+- Installing the display driver and ffmpeg by pressing Yes when `Start-DCS-TGP.cmd` offers them.
 - Pod video with the open-source display driver and a pilot flying. It passed automated tests on one PC.
 - Answers to a JTAC behind a real home router. They worked through a simulated one.
 - The composer between two players on a multiplayer server.
