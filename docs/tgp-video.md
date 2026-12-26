@@ -11,11 +11,13 @@ Once: run `install.ps1`. Besides the mod it
 - puts a **DCS - TGP stream** shortcut on the desktop (`-NoShortcut` skips it),
 - finds DCS (registry, `D:\DCS World`, ...; else `install.ps1 -DcsExe "<path>\bin-mt\DCS.exe"`),
 - finds ffmpeg, or offers to install it with `winget install Gyan.FFmpeg`,
-- checks for the Parsec Virtual Display Adapter (the hidden screen) and, if it
-  is missing, offers to install it with `winget install Parsec.ParsecVDD`
-  (one admin/UAC prompt; `-InstallDriver` installs it without asking,
-  `-NoDriver` skips the check). The driver is Parsec's, fetched from Parsec,
-  not shipped in the mod.
+- says which virtual display driver (the hidden screen) is there: the Parsec
+  Virtual Display Adapter or the open-source Virtual Display Driver. With
+  neither, it offers Parsec's first (`winget install Parsec.ParsecVDD`, one
+  admin/UAC prompt; fetched from Parsec, not shipped in the mod), then the
+  open-source one (see [The hidden screen's driver](#the-hidden-screens-driver)).
+  `-InstallDriver` / `-InstallOpenDriver` install one without asking,
+  `-NoDriver` skips the check.
 
 Every time:
 
@@ -35,8 +37,8 @@ Every time:
 
 What the shortcut does (`Start-DCS-TGP.ps1`, log `%TEMP%\armatak_tgp_launcher.log`):
 
-1. `bin\armatak_vdd.exe` adds a Parsec virtual display (1920x1080) **above**
-   the main monitor and keeps it alive until DCS exits. If a monitor is
+1. `bin\armatak_vdd.exe` puts a virtual display (1920x1080) **above**
+   the main monitor and keeps it there until DCS exits. If a monitor is
    already there, it goes right of the DCS window, else below it, else right
    of the rightmost monitor: the first place that touches a monitor and
    overlaps none.
@@ -58,14 +60,14 @@ What the shortcut does (`Start-DCS-TGP.ps1`, log `%TEMP%\armatak_tgp_launcher.lo
    After a crash, the next start of the shortcut (or `Start-DCS-TGP.ps1
    -Restore`) puts them back first.
 
-If the virtual screen does not come up (no Parsec driver: run
-`install.ps1 -InstallDriver`), it says so and
+If the virtual screen does not come up (no virtual display driver: run
+`install.ps1 -InstallDriver` or `-InstallOpenDriver`), it says so and
 offers to start DCS the usual way. `Start-DCS-TGP.cmd` in the mod folder does
 the same as the shortcut. Settings for the launcher are in
 `Mods\tech\ArmaTAK-SADL\launcher-settings.json`: `"dcs_exe"`, `"width"` and
 `"height"` of the hidden screen, `"gpu"`, and `"position"`, the first place
 tried for the hidden screen: `"above"` (default), `"right"`, `"below"` or
-`"rightmost"`.
+`"rightmost"`; and `"driver"`, which virtual display driver to use (below).
 
 Nothing in `Config\ArmaTAK-SADL.lua` is needed: `tgp_video` defaults work.
 `tgp_video = { enabled = false }` removes the feature, `autostart = true`
@@ -117,8 +119,60 @@ page is on the right MFCD goes out, so keep the TGP there.
    unless a program keeps it alive (armatak_vdd.exe does), and Windows may add
    it detached (armatak_vdd.exe extends the desktop onto it). The helper logs
    to `%TEMP%\armatak_vdd.log`; `armatak_vdd.exe --stop` removes the display.
+   With the open-source driver the same commands work (`--driver vdd` forces
+   it); see the next section for how it differs.
 4. Fly. `Logs\ArmaTAK-SADL.log` shows `video: streaming ...` with the ffmpeg
    command; ffmpeg's own messages go to `Logs\ArmaTAK-TGP-ffmpeg.log`.
+
+## The hidden screen's driver
+
+Windows needs an indirect display driver for the hidden screen. Two work;
+`armatak_vdd.exe` drives either one and places, watches and logs the display
+the same way.
+
+| | Parsec Virtual Display Adapter | Virtual Display Driver |
+| --- | --- | --- |
+| Source | proprietary, free | open source, MIT, [VirtualDrivers/Virtual-Display-Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver), SignPath-signed |
+| Install | Parsec's installer | `install.ps1 -InstallOpenDriver`, or the project's own Control app |
+| Controlled by | device IOCTLs | named pipe `\\.\pipe\MTTVirtualDisplayPipe` and `C:\VirtualDisplayDriver\vdd_settings.xml` |
+| The display | added for the run, dropped when the pings stop | always there while the device is enabled |
+| Tested here | yes (driver 0x2d) | **not yet on a PC** |
+
+Which one is used: `"driver"` in `launcher-settings.json`, or
+`armatak_vdd.exe --driver`: `"auto"` (default: Parsec if its adapter is
+installed, else the open-source one), `"parsec"` or `"vdd"`.
+
+**Installing the open-source driver.** When `install.ps1` finds neither
+driver it asks (default no); `install.ps1 -InstallOpenDriver` does it without
+asking. It downloads release 26.12.2
+(`VirtualDisplayDriver-x64.Driver.Only.zip`) and
+[nefcon](https://github.com/nefarius/nefcon) v1.14.0 from GitHub, checks both
+against SHA256 values fixed in `install.ps1`, and then, elevated (one UAC
+prompt, and Windows' own "trust this publisher" prompt for the driver), copies
+`vdd_settings.xml` to `C:\VirtualDisplayDriver` if there is none and creates
+the `Root\MttVDD` device with `nefconc install MttVDD.inf Root\MttVDD`, the way
+the driver's own silent-install script does. x64 only. To remove it: Device
+Manager > Display adapters > Virtual Display Driver > Uninstall device.
+
+**How it differs from Parsec.** The driver reads a display count of 0 as 1, so
+its display cannot be removed, only taken off the desktop. `armatak_vdd.exe`
+therefore attaches the display for the run and detaches it when DCS exits
+(as "Disconnect this display" in Windows' display settings does); if the
+display was already on the desktop when it started, it leaves it there. It
+sends no pings. If the display disappears it sends `RELOAD_DRIVER` down the
+pipe. A hidden-screen size the driver does not list (it ships 1920x1080,
+2560x1440 and 3840x2160) is added to `vdd_settings.xml` as a `<resolution>`
+(the old file is kept as `vdd_settings.xml.armatak.bak`) followed by a reload.
+If `armatak_vdd.exe` is killed, the display stays on the desktop above the
+main monitor until the next run ends; `armatak_vdd.exe --detach` takes it off.
+
+**Shipping it with the mod (next step).** The repository holds no driver
+binaries. The MIT licence allows putting the signed release (`MttVDD.inf`,
+`MttVDD.cat`, `MttVDD.dll`, `vdd_settings.xml`, unchanged so the signature
+stays valid) in the mod zip, as long as its copyright and licence notice
+("MIT License, Copyright (c) 2024 Virtual Display") goes with it; the same
+holds for nefcon (MIT, Copyright (c) 2022-2025 Nefarius Software Solutions
+e.U.). Then the installer would need no download.
 
 ## Settings (`tgp_video`)
 

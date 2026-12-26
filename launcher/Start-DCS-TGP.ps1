@@ -3,9 +3,13 @@ Start-DCS-TGP.ps1 -- one click: DCS with a hidden screen for the TGP video
 stream (docs\tgp-video.md). install.ps1 puts a "DCS - TGP stream" shortcut to
 this on the desktop.
 
-  1. armatak_vdd.exe adds a Parsec virtual display next to the main monitor
+  1. armatak_vdd.exe puts a virtual display next to the main monitor
      (above it; else right, below, or right of the rightmost monitor;
-     "position" in launcher-settings.json) and keeps it alive until DCS exits.
+     "position" in launcher-settings.json) and keeps it there until DCS exits.
+     The display comes from the Parsec Virtual Display Adapter or from the
+     open-source Virtual Display Driver (VirtualDrivers/Virtual-Display-Driver);
+     "driver" in launcher-settings.json: "auto" (default: Parsec if it is
+     installed, else the open-source one), "parsec" or "vdd".
   2. DCS's display settings are set for this run (Config\options.lua: one
      window over the usual one and the hidden screen, Monitors = "ArmaTAK TGP")
      and the monitor setup is written: the pilot's own one plus the TGP display
@@ -103,6 +107,22 @@ function Table-Span([string]$text, [string]$name = 'graphics') {
     }
     return $null
 }
+# Puts table $name of $text back to what $saved says (@{ present; body }): the
+# body between its braces, or no table at all. DCS writes appSettings.lua
+# monitors = { ... } on exit, with the hidden screen in it. -> new text
+function Restore-TableBody([string]$text, [string]$name, $saved) {
+    $span = Table-Span $text $name
+    if ($saved.present) {
+        if ($span) { return $text.Substring(0, $span.start) + $saved.body + $text.Substring($span.end) }
+        return $text   # gone now: DCS rebuilds it, leave it
+    }
+    if (-not $span) { return $text }
+    $m = [regex]::Match($text, '(?m)^[ \t]*(\["' + [regex]::Escape($name) + '"\]|(?<![\w"])' + [regex]::Escape($name) + ')\s*=\s*\{')
+    if (-not $m.Success) { return $text }
+    $end = $span.end + 1
+    $rest = [regex]::Match($text.Substring($end), '^[ \t]*[,;]?[ \t]*\r?\n?')
+    return $text.Substring(0, $m.Index) + $text.Substring($end + $rest.Length)
+}
 # The first match of $rx in $body that is not inside a nested table.
 function Top-Match([string]$body, [regex]$rx) {
     foreach ($m in $rx.Matches($body)) {
@@ -163,6 +183,16 @@ function Restore-Settings {
             $old = if ($e.old -eq '<absent>') { $null } else { $e.old }
             Write-Text $path (Set-TableKey $f.text $e.table $e.key $old).text $f.bom
         } catch { Log "restore $($e.file) $($e.table).$($e.key) failed: $_" }
+    }
+    if ($r.appsettings_monitors) {
+        $path = Join-Path $SavedGames 'Config\appSettings.lua'
+        if (Test-Path $path) {
+            try {
+                $f = Read-Text $path
+                $t = Restore-TableBody $f.text 'monitors' $r.appsettings_monitors
+                if ($t -ne $f.text) { Write-Text $path $t $f.bom }
+            } catch { Log "restore appSettings.lua monitors failed: $_" }
+        }
     }
     if ($r.monitor_backup -eq 'copy' -and (Test-Path $monitorBackup)) {
         Copy-Item $monitorBackup $monitorFile -Force; Remove-Item $monitorBackup
@@ -305,10 +335,16 @@ public static class ArmaTakScreens {
         var ad = new DISPLAY_DEVICE(); ad.cb = Marshal.SizeOf(ad);
         for (int i = 0; EnumDisplayDevices(null, i, ref ad, 0); i++, ad.cb = Marshal.SizeOf(ad)) {
             if ((ad.StateFlags & 1) == 0) continue;   // DISPLAY_DEVICE_ATTACHED_TO_DESKTOP
-            bool virt = false;
+            // Virtual only if every active monitor on it is virtual: a virtual display
+            // duplicated with the laptop panel shares the panel's source, which is real.
+            bool hasVirt = false, hasReal = false;
             var md = new DISPLAY_DEVICE(); md.cb = Marshal.SizeOf(md);
-            for (int j = 0; EnumDisplayDevices(ad.DeviceName, j, ref md, 0); j++, md.cb = Marshal.SizeOf(md))
-                if (md.DeviceID != null && md.DeviceID.Contains("PSCCDD")) virt = true;
+            for (int j = 0; EnumDisplayDevices(ad.DeviceName, j, ref md, 0); j++, md.cb = Marshal.SizeOf(md)) {
+                if ((md.StateFlags & 1) == 0) continue;   // DISPLAY_DEVICE_ACTIVE
+                if (md.DeviceID != null && (md.DeviceID.Contains("PSCCDD") || md.DeviceID.Contains("MTT1337"))) hasVirt = true;   // Parsec, open-source VDD
+                else hasReal = true;
+            }
+            bool virt = hasVirt && !hasReal;
             var dm = new DEVMODE(); dm.dmSize = (short)Marshal.SizeOf(dm);
             if (!EnumDisplaySettings(ad.DeviceName, -1, ref dm)) continue;   // ENUM_CURRENT_SETTINGS
             res.Add(string.Format("{0} {1} {2} {3} {4} {5} {6}", ad.DeviceName, dm.dmPositionX, dm.dmPositionY,
@@ -367,8 +403,13 @@ $spot = Pick-HiddenSpot $real $own $Width $Height $prefer
 if ($spot) { Log "hidden screen $($spot.where): $($spot.x),$($spot.y) ${Width}x${Height}" } else { Log 'no free spot next to the DCS window' }
 
 $virtual = $null
+# Which driver provides the hidden screen: "driver" = auto (default), parsec or vdd.
+$driver = if ($settings.driver) { ([string]$settings.driver).ToLower() } else { 'auto' }
+if ($driver -notin 'auto', 'parsec', 'vdd') { Log "launcher-settings.json: unknown driver '$driver', using auto"; $driver = 'auto' }
 if ((Test-Path $vdd) -and $spot) {
-    Start-Process -FilePath $vdd -ArgumentList '--width', $Width, '--height', $Height, '--x', $spot.x, '--y', $spot.y, '--until-exit', 'DCS.exe' | Out-Null
+    $vddArgs = @('--width', $Width, '--height', $Height, '--x', $spot.x, '--y', $spot.y, '--until-exit', 'DCS.exe')
+    if ($driver -ne 'auto') { $vddArgs += '--driver', $driver }
+    Start-Process -FilePath $vdd -ArgumentList $vddArgs | Out-Null
     $ready = Start-Process -FilePath $vdd -ArgumentList '--wait-ready', '20' -Wait -PassThru
     if ($ready.ExitCode -eq 0) {
         Start-Sleep -Milliseconds 500
@@ -381,7 +422,7 @@ if ((Test-Path $vdd) -and $spot) {
 
 if (-not $virtual) {
     if (Test-Path $vdd) { & $vdd --stop 2>$null }
-    $a = Say ("The hidden screen for the TGP stream did not come up (is the Parsec Virtual Display Adapter installed? install.ps1 -InstallDriver adds it. See %TEMP%\armatak_vdd.log).`n`n" +
+    $a = Say ("The hidden screen for the TGP stream did not come up (is a virtual display driver installed: the Parsec Virtual Display Adapter (install.ps1 -InstallDriver), or the open-source Virtual Display Driver that install.ps1 -InstallOpenDriver sets up? See %TEMP%\armatak_vdd.log).`n`n" +
               "Start DCS anyway, the usual way?") 'Warning' 'YesNo'
     if ($a -eq 'Yes' -and $dcs) { Start-Process -FilePath $dcs -WorkingDirectory (Split-Path $dcs) }
     return
@@ -439,9 +480,18 @@ if ($Gpu -and $dcs) {
     $gpuOld = (Get-ItemProperty -Path $gpuKey -Name $gpuExe -ErrorAction SilentlyContinue).$gpuExe
     if ($null -eq $gpuOld) { $gpuOld = '<absent>' }
 }
+# DCS also writes its monitor list (monitors = { ... }) into appSettings.lua on
+# exit, hidden screen included: keep the pilot's own list to put back.
+$appSettings = Join-Path $SavedGames 'Config\appSettings.lua'
+$appMonitors = $null
+if (Test-Path $appSettings) {
+    $a0 = (Read-Text $appSettings).text
+    $sp = Table-Span $a0 'monitors'
+    $appMonitors = if ($sp) { @{ present = $true; body = $a0.Substring($sp.start, $sp.end - $sp.start) } } else { @{ present = $false; body = '' } }
+}
 $hadMonitor = Test-Path $monitorFile
 if ($hadMonitor) { Copy-Item $monitorFile $monitorBackup -Force }
-@{ changes = $changes; monitor_backup = $(if ($hadMonitor) { 'copy' } else { 'none' })
+@{ changes = $changes; monitor_backup = $(if ($hadMonitor) { 'copy' } else { 'none' }); appsettings_monitors = $appMonitors
    gpu_exe = $gpuExe; gpu_old = $gpuOld } |
     ConvertTo-Json -Depth 4 | Set-Content -Path $restoreFile -Encoding UTF8
 foreach ($path in $writes.Keys) { Write-Text $path $writes[$path].text $writes[$path].bom }
