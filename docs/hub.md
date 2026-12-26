@@ -418,18 +418,23 @@ leaves the server:
 1. The hub's `welcome` tells the client `video_lease: true`.
 2. The pilot presses START STREAM; the client sends `{"type":"video_lease"}`.
 3. The hub asks CloudTAK (`POST /api/video/lease`, 24 h by default) for a
-   lease for that jet, named from `video.name`, and answers
+   lease for that pilot, named from `video.name`, and answers
    `{"type":"video_lease","ok":true,"mediamtx":{"host","path","srt_port","rtsp_port",...},"expires":<unix s>,"name"}`
    or `{"ok":false,"reason":"..."}` (shown on the pilot's TGP tab).
 4. The client streams to that address and advertises it in the jet's CoT.
 
-Each jet (DCS unit) has one lease. The hub keeps them in
+Each pilot has one lease, tied to their DCS account (UCID) and not to the
+jet. A pilot who changes jets keeps the same address, and the next pilot in
+that jet gets a lease of their own, never the last pilot's. (A pilot with no
+UCID is told apart by player name and jet.) The hub keeps the leases in
 `<log_dir>/video-leases.json` and hands the same one out again (after asking
 CloudTAK that it still exists) until it has less than `renew_min` minutes
-left, across reconnects and hub restarts, so ATAK keeps one address per jet
-for the day. Lease paths are not written to the logs or the status page.
+left, across reconnects and hub restarts, so ATAK keeps one address per
+pilot for the day. Leases kept by an older hub, which were per jet, are not
+handed out again; they run out in CloudTAK by themselves. The status page
+lists leases by player name. Lease paths are not written to the logs or the status page.
 The token's account owns every lease; use an account made for the purpose.
-Requests are limited to `rate_per_10s` (3) per jet. The hub machine needs
+Requests are limited to `rate_per_10s` (3) per pilot. The hub machine needs
 outbound HTTPS to the CloudTAK server.
 
 ## Wire protocol (client link)
