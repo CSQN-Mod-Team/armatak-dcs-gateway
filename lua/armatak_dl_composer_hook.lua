@@ -228,7 +228,7 @@ local tgpTabSeen = false
 local function tgpStatus()
     local gw = SHARED.gateway
     if not gw or not gw.tgp_status then
-        return { enabled = false, why = 'the DCS Data Gateway hook is not running in this DCS (install.ps1)' }
+        return { enabled = false, why = 'the DCS Data Gateway hook is not running in this DCS (install the gateway again)' }
     end
     local ok, st = pcall(gw.tgp_status)
     if not ok then return { enabled = false, why = 'gateway error: ' .. tostring(st) } end
@@ -281,7 +281,7 @@ local MANUAL_MD, MANUAL_PDF = MODDIR .. 'docs\\user-manual.md', MODDIR .. 'docs\
 
 local function readManual()
     local fh, err = io.open(MANUAL_MD, 'rb')
-    if not fh then return nil, tostring(err) .. ' (run install.ps1 again)' end
+    if not fh then return nil, tostring(err) .. ' (install the gateway again)' end
     local md = fh:read('*a')
     fh:close()
     local ok, pages, chapters = pcall(function() return require('armatak_manual').parse(md) end)
@@ -292,7 +292,7 @@ end
 -- Opens the PDF in the Windows default reader. -> text for the tab
 local function openManualPdf()
     local fh = io.open(MANUAL_PDF, 'rb')
-    if not fh then return 'PDF not found: run install.ps1' end
+    if not fh then return 'PDF not found: install the gateway again' end
     fh:close()
     -- "start" returns at once, so the game does not wait for the reader
     local ok, err = pcall(os.execute, 'start "" "' .. MANUAL_PDF .. '"')

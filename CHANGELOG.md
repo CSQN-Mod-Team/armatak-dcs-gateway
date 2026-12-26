@@ -30,6 +30,12 @@ release time, rename "Unreleased" to the new version and date.
   copies files. Delete it and it stays deleted. Removing the mod through Open
   Mod Manager leaves the shortcut behind: delete it by hand. Not yet tried with
   an Open Mod Manager install.
+- TGP video: the "DCS - TGP stream" shortcut now sets up what is missing. It
+  finds DCS in any Steam library, asks for `DCS.exe` if it still cannot find
+  it, and offers to install a missing virtual display driver or ffmpeg with
+  winget, only after a Yes. It no longer fails on a PC with no D: drive. Error
+  messages no longer point Open Mod Manager installs to `install.ps1`. Not yet
+  tried on a PC.
 - The gateway is now under the GNU General Public License, version 3
   (`LICENSE`).
 - Helicopter 9-lines: line 3 is read as kilometres from a battle position

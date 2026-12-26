@@ -7,7 +7,8 @@ $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $roo
 foreach ($fn in $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false)) {
     if ($fn.Name -in 'Read-Text', 'Write-Text', 'Table-Span', 'Graphics-Span', 'Top-Match', 'Set-GraphicsKey', 'Get-GraphicsKey',
                      'Set-TableKey', 'Get-TableKey', 'Pick-HiddenSpot', 'New-TgpMonitorSetup', 'Restore-TableBody',
-                     'Save-TgpShortcut', 'Add-FirstRunShortcut') {
+                     'Save-TgpShortcut', 'Add-FirstRunShortcut', 'Get-VdfLibraries', 'Get-SteamDcsCandidates', 'Save-Setting',
+                     'Request-DcsExe', 'Find-Ffmpeg', 'Get-MissingParts', 'Install-MissingParts') {
         . ([scriptblock]::Create($fn.Extent.Text))
     }
 }
@@ -244,8 +245,137 @@ GU_MAIN_VIEWPORT = Viewports.Center
     Remove-Item $dir -Recurse -Force
 }
 
-# The first run's desktop shortcut, on a temp "desktop" (never the real one).
 function Log([string]$s) { }
+
+# ---------------------------------------------------------------- DCS in a Steam library
+$vdf = @'
+"libraryfolders"
+{
+	"0"
+	{
+		"path"		"C:\\Program Files (x86)\\Steam"
+		"label"		""
+		"apps" { "228980" "1" }
+	}
+	"1"
+	{
+		"path"		"E:\\Games\\SteamLibrary"
+	}
+	"2"
+	{
+		"path"		"F:\\Flight sims \"old\""
+	}
+}
+'@
+$libs = @(Get-VdfLibraries $vdf)
+Check 'vdf: every library' ($libs.Count -eq 3) ($libs -join ' | ')
+Check 'vdf: backslashes unescaped' ($libs[0] -ceq 'C:\Program Files (x86)\Steam' -and $libs[1] -ceq 'E:\Games\SteamLibrary') ($libs -join ' | ')
+Check 'vdf: quotes unescaped' ($libs[2] -ceq 'F:\Flight sims "old"') $libs[2]
+Check 'vdf: nothing in an empty file' (@(Get-VdfLibraries '').Count -eq 0)
+
+$dir = Join-Path ([IO.Path]::GetTempPath()) ('armatak-setup-' + [guid]::NewGuid().ToString('N'))
+$steam = Join-Path $dir 'Steam'
+New-Item -ItemType Directory -Force (Join-Path $steam 'steamapps') | Out-Null
+$second = Join-Path $dir 'Library'
+[IO.File]::WriteAllText([IO.Path]::Combine($steam, 'steamapps', 'libraryfolders.vdf'),
+    "`"libraryfolders`" { `"0`" { `"path`" `"$($second.Replace('\', '\\'))`" } `"1`" { `"path`" `"Q:\\not there`" } }")
+$c = @(Get-SteamDcsCandidates @($steam, $null))
+$want = [IO.Path]::Combine([string[]]@($second, 'steamapps', 'common', 'DCSWorld', 'bin-mt', 'DCS.exe'))
+Check 'steam: the second library, bin-mt before bin' ($c.Count -eq 6 -and $c[2] -eq $want -and $c[3] -like '*bin?DCS.exe') ($c -join ' | ')
+Check 'steam: a drive that is not there does no harm' ($c[4] -like 'Q:*') ($c -join ' | ')
+Check 'steam: no Steam, no candidates' (@(Get-SteamDcsCandidates @()).Count -eq 0)
+
+# ---------------------------------------------------------------- launcher-settings.json
+$file = Join-Path $dir 'launcher-settings.json'
+Save-Setting $file 'dcs_exe' 'D:\DCS\bin\DCS.exe'
+Check 'settings: a new file' ((Get-Content $file -Raw | ConvertFrom-Json).dcs_exe -eq 'D:\DCS\bin\DCS.exe')
+Set-Content $file '{"width":2560,"position":"right","dcs_exe":"old","more":{"a":[1,2]}}'
+Save-Setting $file 'dcs_exe' 'E:\DCS\bin\DCS.exe'
+$j = Get-Content $file -Raw | ConvertFrom-Json
+Check 'settings: other keys kept' ($j.width -eq 2560 -and $j.position -eq 'right' -and $j.more.a.Count -eq 2 -and $j.dcs_exe -eq 'E:\DCS\bin\DCS.exe') (Get-Content $file -Raw)
+Set-Content $file '{ not json'
+Save-Setting $file 'no_ffmpeg_offer' $true
+Check 'settings: a bad file is kept aside' ((Test-Path "$file.bad") -and (Get-Content $file -Raw | ConvertFrom-Json).no_ffmpeg_offer -eq $true)
+
+# the DCS.exe box, with the box itself replaced
+function Say([string]$s, [string]$icon = 'Information', [string]$buttons = 'OK') { $script:said += $s; return $script:answer }
+function Select-DcsExe { $p = $script:picks[0]; $script:picks = @($script:picks | Select-Object -Skip 1); return $p }
+Set-Content $file '{"width":1280}'
+$script:said = @(); $script:picks = @((Join-Path $dir 'DCS_updater.exe'), (Join-Path $dir 'DCS.exe'))
+$got = Request-DcsExe $file
+$j = Get-Content $file -Raw | ConvertFrom-Json
+Check 'ask: only DCS.exe is taken' ($got -eq (Join-Path $dir 'DCS.exe') -and $script:said.Count -eq 1) "$got $($script:said)"
+Check 'ask: saved, the rest kept' ($j.dcs_exe -eq $got -and $j.width -eq 1280)
+$script:picks = @($null)
+Check 'ask: Cancel gives nothing' ($null -eq (Request-DcsExe $file))
+
+# ---------------------------------------------------------------- what is missing
+function Missing($p, $v, $f, $driver, $declined) { return (@(Get-MissingParts @{ parsec = $p; vdd = $v; ffmpeg = $f } $driver $declined) -join ',') }
+Check 'missing: all there' ((Missing $true $false $true 'auto' $false) -eq '')
+Check 'missing: nothing there' ((Missing $false $false $false 'auto' $false) -eq 'driver,ffmpeg')
+Check 'missing: auto takes the open-source driver' ((Missing $false $true $true 'auto' $false) -eq '')
+Check 'missing: parsec asked for, only the other there' ((Missing $false $true $true 'parsec' $false) -eq 'driver')
+Check 'missing: vdd is never offered Parsec' ((Missing $false $false $true 'vdd' $false) -eq '' -and (Missing $true $false $false 'vdd' $false) -eq 'ffmpeg')
+Check 'missing: ffmpeg not offered after a No' ((Missing $false $false $false 'auto' $true) -eq 'driver')
+
+# the offer: what is found, winget and the question are replaced
+function Get-InstalledParts { $f = $script:found[0]; if ($script:found.Count -gt 1) { $script:found = @($script:found | Select-Object -Skip 1) }; return $f }
+function Find-Winget { return $script:winget }
+function Invoke-Winget([string]$winget, [string]$id) { $script:installed += $id; if ($script:fail) { throw 'winget broke' } }
+function Offer($found, $answer, $settingsNow = @{}, $winget = 'winget.exe') {
+    $script:found = @($found); $script:answer = $answer; $script:winget = $winget; $script:fail = $false
+    $script:said = @(); $script:installed = @(); $script:settings = $settingsNow
+    Set-Content $file '{"width":1280}'
+    Install-MissingParts 'auto' $file
+    return (Get-Content $file -Raw | ConvertFrom-Json)
+}
+$none = @{ parsec = $false; vdd = $false; ffmpeg = $false }
+$all = @{ parsec = $true; vdd = $false; ffmpeg = $true }
+$j = Offer @($all) 'Yes'
+Check 'offer: nothing shown when all is there' ($script:said.Count -eq 0 -and $script:installed.Count -eq 0)
+$j = Offer @($none) 'No'
+Check 'offer: one question naming both' ($script:said.Count -eq 1 -and $script:said[0] -like '*Parsec.ParsecVDD, Gyan.FFmpeg*licence*') "$($script:said)"
+Check 'offer: No installs nothing' ($script:installed.Count -eq 0)
+Check 'offer: No to ffmpeg is remembered' ($j.no_ffmpeg_offer -eq $true -and $j.width -eq 1280)
+$j = Offer @(@{ parsec = $false; vdd = $false; ffmpeg = $true }) 'No'
+Check 'offer: No to the driver alone does not silence ffmpeg' ($null -eq $j.no_ffmpeg_offer)
+$j = Offer @(@{ parsec = $true; vdd = $false; ffmpeg = $false }) 'No' @{ no_ffmpeg_offer = $true }
+Check 'offer: not asked again about ffmpeg' ($script:said.Count -eq 0)
+$j = Offer @($none, $all) 'Yes'
+Check 'offer: Yes installs both, then quiet' (($script:installed -join ',') -eq 'Parsec.ParsecVDD,Gyan.FFmpeg' -and $script:said.Count -eq 1 -and $null -eq $j.no_ffmpeg_offer) "$($script:installed)"
+$j = Offer @($none, @{ parsec = $true; vdd = $false; ffmpeg = $false }) 'Yes'
+Check 'offer: says what is still missing' ($script:said.Count -eq 2 -and $script:said[1] -like 'Still missing*ffmpeg*restart*' -and $script:said[1] -notlike '*Parsec*') "$($script:said)"
+$j = Offer @($none) 'Yes' @{} $null
+Check 'offer: without winget, both named with where from' ($script:installed.Count -eq 0 -and $script:said.Count -eq 1 -and $script:said[0] -like '*parsec.app*gyan.dev*') "$($script:said)"
+$script:found = @($none); $script:winget = 'winget.exe'; $script:answer = 'Yes'; $script:fail = $true; $script:said = @(); $script:installed = @(); $script:settings = @{}
+$threw = $false
+try { Install-MissingParts 'auto' $file } catch { $threw = $true }
+Check 'offer: a winget that fails does not stop the launcher' (-not $threw -and $script:installed.Count -eq 2 -and $script:said[-1] -like 'Still missing*')
+
+# ---------------------------------------------------------------- ffmpeg
+function Put([string[]]$parts) { $p = [IO.Path]::Combine($parts); New-Item -ItemType File -Force $p | Out-Null; return $p }
+$places = @{ mod = (Join-Path $dir 'mod'); cffmpeg = (Join-Path $dir 'cffmpeg'); localAppData = (Join-Path $dir 'local')
+             userProfile = (Join-Path $dir 'user'); programData = (Join-Path $dir 'data'); programFiles = (Join-Path $dir 'pf'); onPath = $null }
+Check 'ffmpeg: none' ($null -eq (Find-Ffmpeg $places))
+Check 'ffmpeg: no folders at all' ($null -eq (Find-Ffmpeg @{}))
+$places.onPath = 'from-path'
+Check 'ffmpeg: else the one on PATH' ((Find-Ffmpeg $places) -eq 'from-path')
+foreach ($case in @(
+        @('Program Files', @($places.programFiles, 'ffmpeg', 'bin', 'ffmpeg.exe')),
+        @('chocolatey', @($places.programData, 'chocolatey', 'bin', 'ffmpeg.exe')),
+        @('scoop', @($places.userProfile, 'scoop', 'shims', 'ffmpeg.exe')),
+        @('winget package', @($places.localAppData, 'Microsoft', 'WinGet', 'Packages', 'Gyan.FFmpeg_x', 'ffmpeg-9.1-full_build', 'bin', 'ffmpeg.exe')),
+        @('winget link', @($places.localAppData, 'Microsoft', 'WinGet', 'Links', 'ffmpeg.exe')),
+        @('C:\ffmpeg\ffmpeg*', @($places.cffmpeg, 'ffmpeg-9.1', 'bin', 'ffmpeg.exe')),
+        @('C:\ffmpeg', @($places.cffmpeg, 'bin', 'ffmpeg.exe')),
+        @('mod bin', @($places.mod, 'bin', 'ffmpeg.exe')))) {
+    $p = Put $case[1]
+    $got = Find-Ffmpeg $places   # each case comes before the ones already there
+    Check "ffmpeg: $($case[0])" ($got -eq $p) $got
+}
+Remove-Item $dir -Recurse -Force
+
+# The first run's desktop shortcut, on a temp "desktop" (never the real one).
 $dir = Join-Path ([IO.Path]::GetTempPath()) ('armatak-shortcut-' + [guid]::NewGuid().ToString('N'))
 $desk = Join-Path $dir 'Desktop'
 New-Item -ItemType Directory -Force $desk | Out-Null

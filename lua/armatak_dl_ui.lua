@@ -114,7 +114,7 @@ function M.tgp_lines(st)
     end
     if st.ffmpeg then
         local f = 'ffmpeg: ' .. tostring(st.ffmpeg) .. (st.ffmpeg_where and (' (' .. st.ffmpeg_where .. ')') or '')
-        if st.ffmpeg_where == 'PATH' then f = f .. '. Not found in the usual places: winget install Gyan.FFmpeg' end
+        if st.ffmpeg_where == 'PATH' then f = f .. '. Not in the usual places: if the stream does not start, install ffmpeg (winget install Gyan.FFmpeg)' end
         add(f)
     end
     add('')

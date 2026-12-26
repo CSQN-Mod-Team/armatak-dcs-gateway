@@ -27,8 +27,11 @@ OMM installs the same files as `install.ps1`, except:
 
 - `Config\` is never touched. The gateway runs without a config file; copy
   `ArmaTAK-SADL.example.lua` from the mod folder to change a default.
-- No desktop shortcut and no ffmpeg set-up. For pod video, start DCS with
-  `Mods\tech\ArmaTAK-SADL\Start-DCS-TGP.cmd`.
+- Nothing is set up for pod video at install time. Start DCS with
+  `Mods\tech\ArmaTAK-SADL\Start-DCS-TGP.cmd`: the first run puts the
+  "DCS - TGP stream" shortcut on the desktop, asks for `DCS.exe` if it cannot
+  find it, and offers to install a missing virtual display driver or ffmpeg
+  with winget. It installs nothing without a Yes.
 - `Install-Release.ps1` is left out. Update an OMM install with OMM only.
 - There is no Start menu shortcut. Report a bug from Ctrl+Shift+D > HELP.
 
