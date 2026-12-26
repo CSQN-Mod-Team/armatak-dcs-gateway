@@ -8,6 +8,8 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
+- Pilots can install and update the gateway with Open Mod Manager from
+  `https://omm.clearedhot.ca` (docs/omm.md).
 - New HELP tab (Ctrl+Shift+D) and a Start menu entry, "ArmaTAK gateway help":
   - Report a bug: saves a zip with the logs and a picture of DCS, without
     passwords, server names or your Windows user name, and opens a filled-in

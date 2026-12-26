@@ -61,7 +61,9 @@ that (MIT and BSD do), and keep its copyright notice. Nothing from DCS itself.
    this out for a version that only testers should have.
 7. Run `tools\Check-Published.ps1` (GitHub may serve the old `latest.json` for
    five minutes).
-8. If the release needs a matching ArmaTAK build, name the ArmaTAK commit in
+8. The Open Mod Manager repository takes the signed zip from the release on
+   Mondays, or sooner if published by hand (docs/omm.md).
+9. If the release needs a matching ArmaTAK build, name the ArmaTAK commit in
    the notes.
 
 This repo has no GitHub workflows, so tags and releases here start nothing.
