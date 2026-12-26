@@ -30,7 +30,8 @@ release time, rename "Unreleased" to the new version and date.
 - TGP video: the first run of `Start-DCS-TGP.cmd` puts the "DCS - TGP stream"
   shortcut on the desktop, for installs through Open Mod Manager, which only
   copies files. Delete it and it stays deleted. Removing the mod through Open
-  Mod Manager leaves the shortcut behind: delete it by hand.
+  Mod Manager leaves the shortcut behind: delete it by hand. The first-run
+  shortcut has not been tried with an Open Mod Manager install yet.
 - On your first flight after installing, a small message at the top of the
   screen says the gateway is ready and which keys open it. It is shown once.
   `composer = { welcome = false }` turns it off.
