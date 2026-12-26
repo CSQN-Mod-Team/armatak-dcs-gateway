@@ -8,6 +8,8 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
+- The gateway is now under the GNU General Public License, version 3
+  (`LICENSE`).
 - Helicopter 9-lines: line 3 is read as kilometres from a battle position
   too, not only from a keyhole, and the Apache shows it in km
   (`3 DIST 5.0 KM`). 9-lines through ArmaTAK need the ArmaTAK build with the

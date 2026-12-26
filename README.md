@@ -566,6 +566,26 @@ different terrain, is rejected with the reason rather than sent unshifted. No
 placement and no `map_coord`: positions are used as they are, which is right
 for Salkhad on DCS Syria (zero shift).
 
+## Licence
+
+Copyright (C) 2026 the ArmaTAK DCS gateway contributors.
+
+The gateway is free software under the [GNU General Public License,
+version 3](LICENSE) (GPL-3.0). You may use, change and share it. If you share
+it, changed or not, share the source under the same licence and pass the
+licence on with it. It comes with no warranty.
+
+Not covered by that licence, because they are other people's work:
+
+- DCS World and its files. None of them are in this repo or in a release.
+- The display drivers and ffmpeg that the installer can fetch. They come from
+  their own publishers, under their own licences.
+- The fonts embedded in `docs/user-manual.pdf`.
+
+The height and magnetic tables (`lua/armatak_geoid_data.lua`,
+`lua/armatak_wmm_data.lua`) are generated from the public EGM96 and World
+Magnetic Model data.
+
 ## Known limits
 
 - Coordinates: ArmaTAK sends lat/lon in its projection of the Arma terrain.
