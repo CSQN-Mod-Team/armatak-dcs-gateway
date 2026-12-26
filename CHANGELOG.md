@@ -8,7 +8,7 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
-## 0.9.0 - not released yet
+## 0.9.0 - 2026-12-26 (prerelease)
 
 - Hub video leases belong to the pilot (their DCS account), not the jet. A
   pilot keeps one address across jets, and the next pilot in a jet gets their
