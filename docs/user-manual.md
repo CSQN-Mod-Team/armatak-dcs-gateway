@@ -44,9 +44,26 @@ Install DCS Data Gateway with Open Mod Manager (OMM), a free program that also u
 
 A DCS server that runs with the hub is set up from the release zip instead; see Server hosts.
 
-### Install with Open Mod Manager
+If you ever installed the gateway with `install.ps1`, remove that copy first; see Move over from install.ps1 below.
 
-If you ever installed the gateway with `install.ps1`, remove that copy first; see Move over from install.ps1 below. If you already use OMM, add the repository in step 4 to a channel that targets your `Saved Games\DCS` folder, then go on to step 5.
+### Install with the setup file
+
+The setup file gets OMM ready for you. Start DCS once before you use it, so that your DCS folder in Saved Games exists.
+
+1. **Download the file.** Open [DCS-Data-Gateway-Setup.cmd](https://github.com/CSQN-Mod-Team/armatak-dcs-gateway/blob/main/setup/DCS-Data-Gateway-Setup.cmd) on GitHub and press the **Download raw file** button.
+2. **Run it.** Close DCS, double-click the file and press OK. Windows may warn you about a file from the internet. It is plain text, so you can open it in Notepad first to read what it does.
+3. **Download the gateway.** OMM opens by itself. On the Network Library tab, press Query. Select `ArmaTAK-DCS-Gateway` and press Download.
+4. **Install it.** On the Local Library tab, select it and press Install.
+
+The file downloads OMM into `Documents\Open Mod Manager`, points it at your DCS folder, adds the gateway’s download address and puts an “Open Mod Manager” shortcut on your desktop. It needs no administrator rights and changes nothing in your DCS folders. If you have more than one DCS folder, it asks which one to use.
+
+If you already use OMM for that DCS folder, it keeps your set-up and only adds the address if it is missing. If your OMM is a portable copy outside `Documents\Open Mod Manager`, start OMM before you run the file, and close it when the file asks.
+
+If the file does not work for you, use the steps below instead.
+
+### Set up Open Mod Manager by hand
+
+Skip this if you used the setup file. If you already use OMM, add the repository in step 4 to a channel that targets your `Saved Games\DCS` folder, then go on to step 5.
 
 1. **Get OMM.** On its [releases page](https://github.com/iquercorb/OpenModMan/releases/latest), download the file ending in `x64_setup.exe` and run it. It is not signed, so Windows may warn you.
 2. **Make a hub.** In OMM, choose File > New > Mod Hub. Name it DCS and pick a folder outside your DCS folders, such as Documents.
@@ -692,6 +709,7 @@ Start with the pilot’s log, `Saved Games\DCS\Logs\ArmaTAK-SADL.log`. It record
 
 | What you see | Fix |
 | --- | --- |
+| The setup file stops with a message | Do what the message says and run it again. Its log is `%TEMP%\dcs-data-gateway-setup.log` |
 | The gateway is not listed on the Network Library tab | Press Query. If it is still missing, check that the repository’s address is `https://omm.clearedhot.ca` and its name is `default` |
 | The gateway is gone after an update | Select the new version on the Local Library tab and press Install |
 | An old version comes back after you uninstall | It was installed with `install.ps1` before OMM. Remove it with `install.ps1 -Uninstall`, then install with OMM again |
@@ -764,7 +782,7 @@ Not tested yet, as of 26 December 2026:
 - Map placement, automatic stand-in aircraft, and chat and markers from ArmaTAK, in a real mission.
 - TRYING AGAIN and the shorter video delay, with a real video server.
 
-Open Mod Manager, as of 26 December 2026: downloading, installing and removing version 0.8.1 worked on Windows with the portable version of OMM 1.3.6. Its setup program, an update to a newer gateway, and flying with an OMM install have not been tested.
+Open Mod Manager, as of 26 December 2026: downloading, installing and removing version 0.8.1 worked on Windows with the portable version of OMM 1.3.6. An update from 0.8.1 to 0.9.0 worked in test folders. The gateway’s setup file worked with the real OMM in test folders, but no pilot has run it yet. OMM’s own setup program, and a pilot flying with an OMM install, have not been tested.
 
 Limits of DCS itself:
 
