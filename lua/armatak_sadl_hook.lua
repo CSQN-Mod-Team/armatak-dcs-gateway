@@ -1048,6 +1048,10 @@ ARMATAK_SADL_GATEWAY.tgp_set = function(on)
     return true
 end
 -- The TGP tab's own stream address (a pasted CloudTAK lease). -> ok, why
+ARMATAK_SADL_GATEWAY.tgp_klv = function(on)
+    if not tgp then return false, tgpWhy end
+    return tgp:set_klv(on)
+end
 ARMATAK_SADL_GATEWAY.tgp_address = function(text, viewer)
     if not tgp then return false, tgpWhy end
     return tgp:set_address(text, viewer)

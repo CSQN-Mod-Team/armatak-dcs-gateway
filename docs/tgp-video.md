@@ -218,7 +218,7 @@ e.U.). Then the installer would need no download.
 | `encoder` | `'auto'` | tries `h264_nvenc`, `h264_amf`, `h264_qsv`, `libx264` in turn |
 | `types` | A-10C II, A-10C, F/A-18C, F-16C, AH-64D, OH-58D | aircraft that stream |
 | `sensor`, `sensor_fov` | `true`, `4` | `<sensor>` line of sight while the TGP owns the SPI |
-| `klv` | `false` | put KLV metadata into a `udp://` or `srt://` (video lease) stream (below) |
+| `klv` | `false` | put KLV metadata into a `udp://` or `srt://` (video lease) stream; the KLV MARKER button in the window overrides it (below) |
 | `alias` | `'<callsign> TGP'` (OH-58D `MMS`) | name of the feed in ATAK |
 | `mediamtx` | `nil` | publish to a MediaMTX server (below); sets `url` and `advertise_url` |
 | `cloudtak` | `nil` | get a CloudTAK video lease with your own API token when you press START (below) |
@@ -267,11 +267,16 @@ Wi-Fi.
 
 ### KLV metadata (look-point marker)
 
+Press **KLV MARKER** on the TGP VIDEO tab of the composer window (Ctrl+Shift+D).
+The choice is kept for later DCS starts in
+`Saved Games\DCS\Config\ArmaTAK-TGP-klv.txt`, and a running stream restarts
+with or without it. To set it in the settings file instead:
+
 ```lua
 tgp_video = { klv = true }
 ```
 
-The stream then also carries MISB ST 0601 metadata, five updates a second:
+A choice made with the button is used before the settings file. The stream then also carries MISB ST 0601 metadata, five updates a second:
 the time, the jet's position, altitude and heading, and, while the TGP owns
 the SPI (A-10C II), the pod's angles, slant range and the ground point at the
 centre of the picture. ATAK's manual says its video player can mark that

@@ -628,6 +628,7 @@ function M.new(user, native, log, dirs)
     self.user_mediamtx = o.mediamtx      -- what the settings say, before any lease
     local d = dirs or {}
     self:address_load()
+    self:klv_load()
     -- The pilot's own address (a lease path pasted into mediamtx, or a url)
     -- comes first: no lease is asked for, from the hub or with a token.
     local u = type(user) == 'table' and user or {}
@@ -799,6 +800,61 @@ end
 function S:running() return self.id ~= nil end
 
 -- ---------------------------------------------------------------- KLV
+-- The KLV button of the TGP tab keeps its choice in its own small file, which
+-- comes before tgp_video.klv; the pilot's settings file is never rewritten.
+function S:klv_file()
+    local d = self.dirs or {}
+    return d.klv_file or (d.writedir and (d.writedir .. 'Config\\ArmaTAK-TGP-klv.txt')) or nil
+end
+
+function S:klv_load()
+    local d, path = self.dirs or {}, self:klv_file()
+    if not path then return end
+    local ok, src = pcall(d.klv_read or readFile, path)
+    local word = ok and type(src) == 'string' and src:match('^%s*(%a+)')
+    if word == 'on' or word == 'off' then self.o.klv = word == 'on' end
+end
+
+-- KLV ON / OFF in the TGP tab. A running stream restarts with or without it.
+-- -> true [, note]
+function S:set_klv(on)
+    on = on and true or false
+    local d, path = self.dirs or {}, self:klv_file()
+    local saved = false
+    if path then
+        local write = d.klv_write or function(p, s)
+            local f = io.open(p, 'wb')
+            if not f then return false end
+            f:write(s); f:close()
+            return true
+        end
+        local ok, done = pcall(write, path, on and 'on\n' or 'off\n')
+        saved = ok and done ~= false
+    end
+    if on ~= (self.o.klv and true or false) then
+        self:stop('KLV ' .. (on and 'on' or 'off'))
+        self.o.klv = on
+        self.klv_why, self.klv_fail = nil, nil
+        self:fresh(true)
+        self.log('video: KLV ' .. (on and 'on' or 'off') .. ' from the TGP tab' .. (saved and '' or ' (not saved to disk)'))
+    end
+    if not saved then return true, 'it could not be saved: press it again after a DCS restart' end
+    return true
+end
+
+local KLV_URL = 'only a udp:// or srt:// stream can carry it'
+local KLV_DLL = 'the installed armatak_sadl.dll is too old, streaming without it'
+
+-- Why a stream to `ro` goes without KLV, as far as that shows before it starts.
+function S:klv_cannot(ro)
+    if ro then
+        local proto, _, port = M.parse_url(ro.url)
+        if proto ~= 'srt' and (proto ~= 'udp' or not port) then return KLV_URL end
+    end
+    if not (self.N.klv_start and self.N.klv_set and self.N.klv_stop) then return KLV_DLL end
+    return nil
+end
+
 -- With klv on, a relay in the DLL takes ffmpeg's output and adds the metadata.
 -- A udp:// stream goes from the relay to its address. For srt:// (a video
 -- lease) the relay hands it to a second ffmpeg on this PC, which publishes it.
@@ -806,23 +862,21 @@ function S:running() return self.id ~= nil end
 local KLV_EVERY_S = 0.2
 function S:klv_open(ro)
     self:klv_close()
+    self.klv_fail = nil
     if not ro.klv then return ro end
     local proto, host, port, _, query = M.parse_url(ro.url)
     local srt = proto == 'srt'
-    if not srt and (proto ~= 'udp' or not port) then
-        self:klv_note('klv: only a udp:// or srt:// stream can carry it'); return ro
-    end
-    if not (self.N.klv_start and self.N.klv_set and self.N.klv_stop) then
-        self:klv_note('klv: the installed armatak_sadl.dll is too old, streaming without it'); return ro
-    end
+    local cannot = self:klv_cannot(ro)
+    if cannot then self.klv_fail = cannot; self:klv_note('klv: ' .. cannot); return ro end
     local ok, K = pcall(require, 'armatak_klv')
-    if not ok then self:klv_note('klv: ' .. tostring(K)); return ro end
+    if not ok then self.klv_fail = tostring(K); self:klv_note('klv: ' .. tostring(K)); return ro end
     local ttl = not srt and tonumber(query:match('ttl=(%d+)') or ro.ttl) or 1
     local iface = not srt and query:match('localaddr=([%d%.]+)') or ''
     local okS, id, localPort, outPort = pcall(self.N.klv_start, srt and '127.0.0.1' or host, srt and 0 or port,
                                               math.floor(ttl), iface)
     if not okS or not id then
-        self:klv_note('klv: relay did not start (' .. tostring(okS and localPort or id) .. '), streaming without it')
+        self.klv_fail = 'relay did not start (' .. tostring(okS and localPort or id) .. '), streaming without it'
+        self:klv_note('klv: ' .. self.klv_fail)
         return ro
     end
     self.klv = { id = id, K = K, next = 0, forward = srt and M.forward_command(ro, outPort) or nil }
@@ -942,6 +996,11 @@ function S:status(now, unit_type, unit_name)
                        viewer_login = self.ui_address.read_user ~= nil }
     elseif self.own_address then
         st.address = { from = 'settings', shown = st.url_shown }
+    end
+    st.klv = { on = self.o.klv and true or false }
+    if st.klv.on then
+        if self.id then st.klv.why = self.klv == nil and self.klv_fail or nil
+        else st.klv.why = self:klv_cannot(ro) end
     end
     local d = self:display(now, unit_type)
     st.region, st.region_why, st.output, st.hidden = d.region, d.region_why, d.output, d.hidden

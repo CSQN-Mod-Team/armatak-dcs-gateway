@@ -8,10 +8,11 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
-- Pod video: `tgp_video = { klv = true }` puts KLV metadata (MISB 0601) into a
-  `udp://` stream or a video lease (`srt://`), so that ATAK can mark the point
-  the pod looks at. Off unless set. Tested off Windows with ffmpeg, a MediaMTX
-  server and a separate KLV reader; not yet in DCS or ATAK.
+- Pod video: a KLV MARKER button on the TGP VIDEO tab (or `tgp_video = { klv =
+  true }`) puts KLV metadata (MISB 0601) into a `udp://` stream or a video lease
+  (`srt://`), so that ATAK can mark the point the pod looks at. Off at first.
+  Tested off Windows with ffmpeg, a MediaMTX server and a separate KLV reader;
+  not yet in DCS or ATAK.
 - A setup file for pilots, `setup\DCS-Data-Gateway-Setup.cmd`: double-click it
   and it gets Open Mod Manager ready with your DCS folder and the gateway's
   download address, so that you only press Download and Install (docs/omm.md).

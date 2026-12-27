@@ -156,5 +156,47 @@ s = streamer({ klv = true }, old)
 s:tick(1, 'A-10C_2')
 check('older DLL: streams without it', s:running() and procs[#procs].cmd:find('239.255.17.40', 1, true) and not s:klv_due(2))
 
+-- ---------------------------------------------------------------- the TGP tab button
+do
+    local disk, n0 = {}, #stops
+    local dirs = { klv_file = 'K.txt', klv_read = function(p) return disk[p] end,
+                   klv_write = function(p, v) disk[p] = v; return true end }
+    local function make(user, nat)
+        user.autostart, user.enabled, user.log_path = true, true, 'L.log'
+        user.region, user.monitor, user.encoder = { x = 0, y = 0, w = 600, h = 600 }, 0, 'libx264'
+        return TV.new(user, nat or native, log, dirs)
+    end
+    local b = make({})
+    b:tick(200, 'A-10C_2', 'Hog')
+    local st = b:status(200, 'A-10C_2', 'Hog')
+    check('button: off by default', st.klv.on == false and st.klv.why == nil)
+    local relaysBefore = #relays
+    check('button: on', b:set_klv(true) == true and disk['K.txt'] == 'on\n')
+    check('button: a running stream is restarted', b.on and b.id == nil)
+    for t = 201, 215 do b:tick(t, 'A-10C_2', 'Hog') end
+    st = b:status(215, 'A-10C_2', 'Hog')
+    check('button: the restarted stream has the relay', b.id ~= nil and #relays == relaysBefore + 1 and st.klv.on and st.klv.why == nil,
+        tostring(b.id) .. ' ' .. #relays)
+    check('button: kept for the next DCS start', make({}).o.klv == true)
+    check('button: comes before the settings file', make({ klv = false }).o.klv == true)
+    b:set_klv(false)
+    check('button: off stops the relay', disk['K.txt'] == 'off\n' and #stops > n0 and make({ klv = true }).o.klv == false)
+    local r = make({ url = 'rtsp://video.example.com:8554/x' })
+    r:set_klv(true)
+    st = r:status(300, 'A-10C_2', 'Hog')
+    check('button: says why an rtsp stream has none', st.klv.why and st.klv.why:find('udp:// or srt://', 1, true))
+    local old = make({}, { proc_start = native.proc_start, proc_alive = native.proc_alive, proc_stop = native.proc_stop })
+    st = old:status(300, 'A-10C_2', 'Hog')
+    check('button: says why an old DLL has none', st.klv.why and st.klv.why:find('too old', 1, true))
+    local U2 = require('armatak_dl_ui')
+    local body = select(3, U2.tgp_lines(st))
+    check('tab text: not sent', body:find('KLV marker: on, but not sent: ', 1, true), body)
+    check('tab text: on', select(3, U2.tgp_lines({ klv = { on = true } })):find('look point goes with the video', 1, true))
+    check('tab text: off says nothing', not select(3, U2.tgp_lines({ klv = { on = false } })):find('KLV', 1, true))
+    local q = TV.new({}, native, log, { klv_file = 'K.txt', klv_read = dirs.klv_read, klv_write = function() return false end })
+    local ok, why = q:set_klv(true)
+    check('button: says when it cannot save', ok == true and why:find('could not be saved', 1, true))
+end
+
 print(string.format('klv: %d passed, %d failed', passed, failed))
 if failed > 0 then os.exit(1) end
