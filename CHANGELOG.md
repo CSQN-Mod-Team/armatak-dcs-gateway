@@ -6,7 +6,7 @@ checksums are on the [Releases page](https://github.com/CSQN-Mod-Team/armatak-dc
 Add a line under "Unreleased" in the same pull request as the change. At
 release time, rename "Unreleased" to the new version and date.
 
-## Unreleased
+## 0.9.1 - 2026-12-27 (prerelease)
 
 - Pod video: a KLV MARKER button on the TGP VIDEO tab (or `tgp_video = { klv =
   true }`) puts KLV metadata (MISB 0601) into a `udp://` stream or a video lease
