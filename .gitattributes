@@ -1,2 +1,3 @@
 # Downloaded raw from GitHub, so the Windows line ends are stored as they are.
 setup/DCS-Data-Gateway-Setup.cmd -text
+setup/DCS-Data-Gateway-Pilot-Setup.cmd -text

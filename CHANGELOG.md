@@ -8,6 +8,11 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
+- A new setup file for pilots that needs no Open Mod Manager,
+  `setup\DCS-Data-Gateway-Pilot-Setup.cmd`: double-click it and it downloads the
+  newest release, checks its signature and installs, updates or removes the
+  gateway. It will not install over a copy that Open Mod Manager put there.
+  Not yet tried by a pilot.
 - A setup file for pilots, `setup\DCS-Data-Gateway-Setup.cmd`: double-click it
   and it gets Open Mod Manager ready with your DCS folder and the gateway's
   download address, so that you only press Download and Install (docs/omm.md).

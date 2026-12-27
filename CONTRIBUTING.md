@@ -58,6 +58,8 @@ that (MIT and BSD do), and keep its copyright notice. Nothing from DCS itself.
    log or a chat.
 5. Publish release `vX.Y.Z` with the zip and its `.sig.json` in the public
    repository, `CSQN-Mod-Team/armatak-dcs-gateway`. Never replace a published zip.
+   Attach `setup\DCS-Data-Gateway-Pilot-Setup.cmd` too: pilots download it
+   from the release page.
 6. Last, because this is what offers the update to everyone: commit
    `<zip name>.sig.json` there as `latest.json`, unchanged, on `main`. Leave
    this out for a version that only testers should have.
