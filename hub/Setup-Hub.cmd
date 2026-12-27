@@ -249,7 +249,7 @@ function Add-Shortcut([string]$folder, [string]$target) {
 }
 
 # ---------------------------------------------------------------- the window
-# -> $true and the answers filled in, or $false when cancelled
+# -> the answers by parameter name, or nothing when cancelled
 function Read-Answers([bool]$keepSettings) {
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     [Windows.Forms.Application]::EnableVisualStyles()
@@ -304,19 +304,23 @@ function Read-Answers([bool]$keepSettings) {
             $picture = New-Object Drawing.Bitmap($form.Width, $form.Height)
             $form.DrawToBitmap($picture, (New-Object Drawing.Rectangle(0, 0, $form.Width, $form.Height)))
             $picture.Save($FormPicture)
-            return $false
+            return
         }
         $pressed = if ($OnForm) { & $OnForm $form } else { [string]$form.ShowDialog() }
-        if ($pressed -ne 'OK') { return $false }
-        $script:InstallDir = $dir.Text.Trim()
-        if ($name) { $script:PublicName = $name.Text.Trim() }
-        $script:DcsFolder = $folder.Text.Trim().Trim('"')
-        $script:DcsServer = if ($here.Checked) { 'here' } elseif ($other.Checked) { 'other' } else { 'later' }
-        $script:Firewall = $firewallBox.Checked
-        $script:Shortcut = $shortcutBox.Checked
-        $script:AutoStart = $autoBox.Checked
-        $script:Start = $startBox.Checked
-        return $true
+        if ($pressed -ne 'OK') { return }
+        # Returned, not assigned here: this function cannot reach the setup's
+        # variables when the .cmd runs it.
+        $answers = @{
+            InstallDir = $dir.Text.Trim()
+            DcsFolder = $folder.Text.Trim().Trim('"')
+            DcsServer = if ($here.Checked) { 'here' } elseif ($other.Checked) { 'other' } else { 'later' }
+            Firewall = $firewallBox.Checked
+            Shortcut = $shortcutBox.Checked
+            AutoStart = $autoBox.Checked
+            Start = $startBox.Checked
+        }
+        if ($name) { $answers.PublicName = $name.Text.Trim() }
+        return $answers
     } finally { $form.Dispose() }
 }
 
@@ -345,10 +349,19 @@ try {
     while ($true) {
         $keep = [IO.File]::Exists([IO.Path]::Combine($InstallDir, 'sadl-hub.toml'))
         if (-not $Quiet) {
-            if (-not (Read-Answers $keep)) {
+            $answers = Read-Answers $keep
+            if (-not $answers) {
                 if ($FormPicture) { return 0 }
                 Stop-Setup 'Cancelled. Nothing was changed.'
             }
+            $InstallDir = $answers.InstallDir
+            if ($answers.ContainsKey('PublicName')) { $PublicName = $answers.PublicName }
+            $DcsFolder = $answers.DcsFolder
+            $DcsServer = $answers.DcsServer
+            $Firewall = $answers.Firewall
+            $Shortcut = $answers.Shortcut
+            $AutoStart = $answers.AutoStart
+            $Start = $answers.Start
         }
         $problem = ''
         $hostName = $null
