@@ -38,8 +38,8 @@ port = 17200
 reply_port = 17201          # replies go to the sender's host on this port, or to
                             # the port it sent from if it asks ("reply_to": "source")
 coalition = "blue"          # "blue", "red" or "any": which jets this input may task
-# Who may send (docs/hub.md, "Who can task the jets"). Not set: loopback and
-# private LAN only. List your JTACs' public addresses here; ["any"] = anyone.
+# Who may send (docs/hub.md, "Who can task the jets"). Not set: anyone who can
+# reach the port. To limit it, list the addresses that may send:
 # allow = ["127.0.0.1/32", "203.0.113.7/32"]
 spi_subscribe_s = 600       # a sender gets jets' SPI this long after its last message
 frame = "arma"              # positions from and to these senders when they do not say ("arma" or "wgs84")
@@ -51,7 +51,7 @@ enabled = true
 host = "0.0.0.0"
 port = 8087
 coalition = "blue"
-# allow = ["127.0.0.1/32", "203.0.113.7/32"]   # as above; not set: LAN only
+# allow = ["127.0.0.1/32", "203.0.113.7/32"]   # as above; not set: anyone
 max_conns_per_addr = 4
 max_conns = 64
 idle_timeout_s = 300        # close an EUD connection that sent nothing for this long (0 = never)

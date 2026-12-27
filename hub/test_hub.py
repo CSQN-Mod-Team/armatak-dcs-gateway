@@ -1242,14 +1242,16 @@ class PureTest(unittest.TestCase):
         # N2: empty = no one, "any" = everyone, default = loopback + private LAN
         self.assertFalse(H.addr_allowed("127.0.0.1", []))
         self.assertTrue(H.addr_allowed("203.0.113.7", ["any"]))
-        lan = H.DEFAULTS["jtac_udp"]["allow"]
+        # by default any JTAC address may send; a host can still list them
+        for name in ("jtac_udp", "cot_tcp"):
+            self.assertTrue(H.addr_allowed("203.0.113.7", H.DEFAULTS[name]["allow"]))
+        lan = H.LAN_ALLOW
         self.assertTrue(H.addr_allowed("127.0.0.1", lan))
         self.assertTrue(H.addr_allowed("192.168.1.20", lan))
         self.assertTrue(H.addr_allowed("::ffff:10.1.2.3", lan))
         self.assertFalse(H.addr_allowed("203.0.113.7", lan))
         self.assertFalse(H.addr_allowed("100.64.0.1", lan))       # CGNAT is not a LAN
         self.assertTrue(H.addr_allowed("203.0.113.7", ["203.0.113.0/24", "bad entry"]))
-        self.assertEqual(H.DEFAULTS["cot_tcp"]["allow"], lan)
 
     def test_load_json_and_rate_table(self):
         self.assertEqual(H.load_json(b'{"a":[1,{"b":2}]}'), {"a": [1, {"b": 2}]})

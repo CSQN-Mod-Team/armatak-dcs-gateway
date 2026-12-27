@@ -109,18 +109,17 @@ DEFAULTS: dict[str, Any] = {
     # The DCS server's hook. Same machine: plain TCP on host:port. Another
     # machine: `remote` lets it log in on the pilots' TLS port instead.
     "server_hook": {"host": "127.0.0.1", "port": 17302, "remote": False},
-    # N2: the JTAC inputs accept only loopback and private LAN addresses unless
-    # `allow` says otherwise. "any" in the list accepts anyone; an empty list
-    # accepts no one.
+    # The JTAC inputs accept any address unless `allow` in the config lists the
+    # ones that may send (docs/hub.md). An empty list accepts no one.
     "jtac_udp": {"enabled": True, "host": "0.0.0.0", "port": 17200, "reply_port": 17201,
-                 "coalition": "blue", "allow": LAN_ALLOW, "spi_subscribe_s": 600,
+                 "coalition": "blue", "allow": ["any"], "spi_subscribe_s": 600,
                  # frame of this input's positions when a message does not say
                  "frame": "arma",
                  # the jet roster, to senders that ask (keepalive "roster": true):
                  # repeated this often, until this long after the last ask
                  "roster_interval_s": 3, "roster_subscribe_s": 90},
     "cot_tcp": {"enabled": True, "host": "0.0.0.0", "port": 8087, "coalition": "blue",
-                "allow": LAN_ALLOW, "relay_between_euds": True, "chat_sender_type": "a-f-A-M-F-A",
+                "allow": ["any"], "relay_between_euds": True, "chat_sender_type": "a-f-A-M-F-A",
                 # "arma" when the EUDs' map is fed by ArmaTAK, "wgs84" when it
                 # is the DCS theatre
                 "frame": "wgs84",

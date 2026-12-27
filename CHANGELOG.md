@@ -8,6 +8,11 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
+- **Hub: any address can now send 9-lines** on UDP 17200 and TCP 8087, so
+  hosts no longer list their JTACs. On a server open to the internet that
+  includes strangers who find the ports. A host who set `allow` keeps that
+  list; one who never set it is now open. To limit it again, set `allow`
+  (docs/hub.md, "Who can task the jets").
 - A setup file for pilots, `setup\DCS-Data-Gateway-Setup.cmd`: double-click it
   and it gets Open Mod Manager ready with your DCS folder and the gateway's
   download address, so that you only press Download and Install (docs/omm.md).
