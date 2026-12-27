@@ -476,6 +476,10 @@ Set up the hub and the DCS server from the gateway release zip. The Open Mod Man
 
 The server PC must let you run extra programs. It needs Python 3.11 or later, and openssl to make a certificate. Git for Windows includes openssl.
 
+**Setup tool:** unzip the gateway release on the server PC and double-click `hub\Setup-Hub.cmd`. It asks for the server’s address and where the DCS server is, then does steps 1 to 5 and 7 for you, adds a shortcut to start the hub and can open the firewall. If Python or openssl is missing, it offers to install it. It ends with a list of what is left, such as forwarding ports on your router. To update the hub, run it again from the newer release; your settings are kept. It has not yet been used with a real dedicated server.
+
+To set up by hand instead:
+
 1. Unzip the gateway release on the server PC and copy its `hub` folder to where you want to run it.
 2. In that folder, copy `sadl-hub.example.toml` to `sadl-hub.toml` and set these two lines. Make up your own long random token.
 

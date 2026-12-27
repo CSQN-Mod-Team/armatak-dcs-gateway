@@ -32,6 +32,22 @@ out to the TAK Server.
 
 ## Set up a server
 
+**On Windows, double-click `hub\Setup-Hub.cmd`** in the unzipped release. It
+asks for the hub's public address and where the DCS server is, then does steps
+1, 2 and 5 below (and 4, if you leave "Start the hub now" ticked). It installs
+to `DCS-Data-Gateway-Hub` in your user folder, makes a long random token, makes
+the certificate, adds a shortcut and can open Windows Firewall. If Python or
+openssl is missing it offers to install it with winget. Router port forwarding
+is still yours to do. For a DCS server on another PC it writes the command to
+run there, in `For-the-DCS-server.txt` (keep that private).
+
+To update, run the setup from the newer release: settings, token and
+certificate are kept. Stop the hub first, then start it again. To remove it,
+delete the folder, the shortcuts and the three `DCS Data Gateway hub` rules in
+Windows Firewall. Not yet tried with a real DCS dedicated server.
+
+By hand:
+
 1. Copy `hub/` to the machine that will run the hub. Copy `sadl-hub.example.toml` to
    `sadl-hub.toml`, set `public_url` (that machine's public name or IP) and a
    long random `admin_token`.
