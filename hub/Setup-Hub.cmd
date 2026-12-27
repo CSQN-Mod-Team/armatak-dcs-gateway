@@ -295,19 +295,14 @@ function Read-Answers([bool]$keepSettings) {
     $form.AcceptButton = $ok
     $form.CancelButton = $cancel
     try {
-        if ($FormPicture) {
-            $form.CreateControl()
+        if ($FormPicture) {   # draws the window without showing it
+            function New-Handles($c) { [void]$c.Handle; foreach ($child in $c.Controls) { New-Handles $child } }
+            New-Handles $form
             $form.PerformLayout()
-            $size = $form.PreferredSize
             $form.ClientSize = $panel.PreferredSize
             $picture = New-Object Drawing.Bitmap($form.Width, $form.Height)
-            $form.ShowInTaskbar = $false
-            $form.StartPosition = 'Manual'
-            $form.Location = New-Object Drawing.Point(-4000, -4000)
-            $form.Show()
             $form.DrawToBitmap($picture, (New-Object Drawing.Rectangle(0, 0, $form.Width, $form.Height)))
             $picture.Save($FormPicture)
-            $form.Close()
             return $false
         }
         if ($form.ShowDialog() -ne 'OK') { return $false }
