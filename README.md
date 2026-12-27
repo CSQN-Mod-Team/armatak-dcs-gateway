@@ -124,6 +124,8 @@ out\lua_host.exe tests\test_hub_server.lua .  # DCS server hook: to a hub here, 
 out\lua_host.exe tests\test_hub_server_socket.lua . "D:\DCS World"   # the same hook's plain link over real sockets (DCS's own LuaSocket): no call waits
 out\lua_host.exe tests\test_hub_mode.lua .    # gateway hook in hub mode (mocked DCS and ws transport)
 out\lua_host.exe tests\test_tgp_video.lua .   # TGP video: ffmpeg command, monitor setup, CoT <__video>/<sensor>, START/STOP, ffmpeg search
+out\lua_host.exe tests\test_klv.lua .         # pod video KLV: the ST 0601 packet, the relay's use
+out\test_klv_relay.exe                          # pod video KLV: adding it to the MPEG-TS stream
 out\lua_host.exe tests\test_tgp_lease.lua .   # TGP video: CloudTAK lease by own token (curl) and from the hub, kept/renewed, TGP tab
 out\lua_host.exe tests\test_manual.lua .      # user manual: Markdown to text pages, MANUAL tab
 out\lua_host.exe tests\test_help.lua .        # HELP tab: texts, daily check, the two buttons

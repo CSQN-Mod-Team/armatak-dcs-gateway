@@ -101,6 +101,9 @@ M.DEFAULTS = {
     sensor = true,              -- <sensor> line of sight while the TGP owns the SPI
     sensor_fov = 4,             -- degrees (the pod's zoom is not read)
     sensor_types = { TGP = true },
+    -- true: put KLV metadata (MISB ST 0601) into the stream, so ATAK can mark
+    -- the point the pod looks at. udp:// addresses only (armatak_klv.lua).
+    klv = false,
     restart_s = 5,              -- restart a stream that stopped (1 at least; the wait doubles, to a minute, while it stops at once)
     -- A stream that stops sooner is tried again with the next encoder ('auto')
     -- or after a longer wait. Well over the 3 s ffmpeg waits for an SRT server
@@ -773,6 +776,71 @@ end
 
 function S:running() return self.id ~= nil end
 
+-- ---------------------------------------------------------------- KLV
+-- For a udp:// stream with klv on: a relay in the DLL takes ffmpeg's output
+-- and adds the metadata. -> the options to give ffmpeg (ro unchanged without one)
+local KLV_EVERY_S = 0.2
+function S:klv_open(ro)
+    self:klv_close()
+    if not ro.klv then return ro end
+    local proto, host, port, _, query = M.parse_url(ro.url)
+    if proto ~= 'udp' or not port then self:klv_note('klv: only a udp:// stream can carry it'); return ro end
+    if not (self.N.klv_start and self.N.klv_set and self.N.klv_stop) then
+        self:klv_note('klv: the installed armatak_sadl.dll is too old, streaming without it'); return ro
+    end
+    local ok, K = pcall(require, 'armatak_klv')
+    if not ok then self:klv_note('klv: ' .. tostring(K)); return ro end
+    local ttl = tonumber(query:match('ttl=(%d+)') or ro.ttl) or 1
+    local okS, id, localPort = pcall(self.N.klv_start, host, port, math.floor(ttl), query:match('localaddr=([%d%.]+)') or '')
+    if not okS or not id then
+        self:klv_note('klv: relay did not start (' .. tostring(okS and localPort or id) .. '), streaming without it')
+        return ro
+    end
+    self.klv = { id = id, K = K, next = 0 }
+    self.log('video: KLV metadata on, to ' .. host .. ':' .. port)
+    local r = {}
+    for k, v in pairs(ro) do r[k] = v end
+    r.url = 'udp://127.0.0.1:' .. tostring(localPort)
+    return r
+end
+
+function S:klv_note(why)
+    if why ~= self.klv_why then self.klv_why = why; self.log('video: ' .. why) end
+end
+
+function S:klv_close()
+    if self.klv then pcall(self.N.klv_stop, self.klv.id) end
+    self.klv = nil
+end
+
+-- Is it time for new metadata?
+function S:klv_due(now) return self.id ~= nil and self.klv ~= nil and now >= self.klv.next end
+
+-- The jet (pos, as for the PPLI) and its SPI, put into the stream. The look
+-- point is sent only while a sensor_types source owns the SPI. utc: epoch
+-- seconds. Pitch and roll are sent as 0 and the pod's angles are given from a
+-- level jet, which is consistent: the gateway does not read the attitude.
+function S:klv_update(now, pos, spi, utc)
+    if not self.klv or not pos or not pos.lat then return end
+    self.klv.next = now + KLV_EVERY_S
+    local f = {
+        time_us = (utc or os.time()) * 1000000,
+        platform = self.unit_type, sensor = self.unit_type == 'OH58D' and 'MMS' or 'TGP',
+        coordinates = 'Geodetic WGS84',
+        platform_heading = pos.heading_deg or 0, platform_pitch = 0, platform_roll = 0,
+        sensor_lat = pos.lat, sensor_lon = pos.lon, sensor_alt = pos.alt_m or 0,
+    }
+    if type(spi) == 'table' and spi.lat and spi.lon and (self.o.sensor_types or {})[spi.source or ''] then
+        local az, el, rng = M.look(pos, spi)
+        local fov = tonumber(self.o.sensor_fov) or 4
+        f.hfov, f.vfov = fov, fov
+        f.rel_azimuth, f.rel_elevation, f.rel_roll = (az - (pos.heading_deg or 0)) % 360, el, 0
+        f.slant_range = rng
+        f.center_lat, f.center_lon, f.center_elevation = spi.lat, spi.lon, spi.alt_m or 0
+    end
+    pcall(self.N.klv_set, self.klv.id, self.klv.K.packet(f))
+end
+
 -- Can this aircraft stream at all (enabled, and a listed type)?
 function S:supports(unit_type)
     if not self.o.enabled or not unit_type then return false end
@@ -886,6 +954,7 @@ function S:stop(reason)
         else pcall(self.N.proc_stop, self.id) end
         self.log('video: stopped (' .. tostring(reason) .. ')')
     end
+    self:klv_close()
     self.id, self.started = nil, nil
 end
 
@@ -932,6 +1001,7 @@ function S:tick(now, unit_type, unit_name)
         if ok and alive then return end
         local age = now - (self.started or now)
         self.id, self.started = nil, nil
+        self:klv_close()
         self.log(string.format('video: ffmpeg (%s) exited with %s after %.1f s; see %s',
             tostring(self.encs[self.ei]), tostring(code), age, tostring(self.o.log_path)))
         local base = tonumber(self.o.restart_s) or 5
@@ -970,11 +1040,13 @@ function S:tick(now, unit_type, unit_name)
     if not ro then self.dead = true; self:note('off: ' .. tostring(rwhy)); return end
     ro.ffmpeg = self:ffmpeg()
     ro.keys = self.N.proc_quit ~= nil
+    ro = self:klv_open(ro)
     local cmd, why = M.command(ro, unit_type, self.encs[self.ei], self.dirs)
-    if not cmd then self.dead = true; self:note('off for ' .. tostring(unit_type) .. ': ' .. tostring(why)); return end
+    if not cmd then self.dead = true; self:klv_close(); self:note('off for ' .. tostring(unit_type) .. ': ' .. tostring(why)); return end
     local id, info = self.N.proc_start(cmd, self.o.log_path or '', self.o.priority or 'normal', ro.keys)
     if not id then
         self.dead = true
+        self:klv_close()
         self:note('ffmpeg did not start (' .. tostring(info) .. '): check tgp_video.ffmpeg = ' .. tostring(ro.ffmpeg))
         return
     end

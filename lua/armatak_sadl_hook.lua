@@ -1834,6 +1834,16 @@ function cb.onSimulationFrame()
     if tgp then
         local okV, errV = pcall(tgp.tick, tgp, now, playerUnitType(), playerUnitName())
         if not okV then N.log('video error: ' .. tostring(errV)) end
+        local okK, errK = pcall(function()
+            if not tgp:klv_due(now) then return end
+            local pos = ARMATAK_OWNSHIP()
+            if not pos then return end
+            local okSpi, snap = pcall(SHARED.gateway.spi)
+            local spi = okSpi and type(snap) == 'table' and snap or nil   -- as for the CoT <sensor>
+            -- the same map frame as the jet's CoT, so the marker lands beside it
+            tgp:klv_update(now, (outCopy(pos)), spi and (outCopy(spi)), os.time())
+        end)
+        if not okK then N.log('video klv error: ' .. tostring(errK)) end
     end
     if t0 then
         local tEnd = N.now_us()

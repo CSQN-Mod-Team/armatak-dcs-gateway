@@ -186,6 +186,7 @@ cot_reply = true
 --     autostart = false,                        -- true: stream on every spawn, no button
 --     ffmpeg = 'auto',                          -- or 'C:\\ffmpeg\\bin\\ffmpeg.exe'
 --     url = 'udp://239.255.17.40:17400',        -- MPEG-TS multicast on the LAN (one port per jet)
+--     klv = false,                              -- true: KLV metadata (look point) in a udp:// stream
 --     -- or publish to MediaMTX / a CloudTAK video lease (SRT out, RTSP for viewers):
 --     -- mediamtx = { host = 'map.example.com', path = '<lease path>' },
 --     -- or let the gateway get a 24 h CloudTAK lease itself on START STREAM, with your own
