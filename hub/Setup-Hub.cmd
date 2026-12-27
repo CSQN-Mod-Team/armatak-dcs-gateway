@@ -33,6 +33,7 @@ param(
     [string]$OpenSsl = '',
     [string]$LogPath = '',
     [string]$FormPicture = '',     # save a picture of the window and stop
+    [scriptblock]$OnForm,          # fills in the window in place of showing it; returns 'OK' or 'Cancel'
     [switch]$Firewall,
     [switch]$Shortcut,
     [switch]$AutoStart,
@@ -57,7 +58,7 @@ function Log([string]$text) {
 function Say([string]$text) { Write-Host $text; Log $text }
 function Show([string]$text, [string]$buttons = 'OK', [string]$icon = 'Information') {
     Log "ASK [$buttons] $text"
-    if ($Quiet) { Write-Host $text; return $(if ($buttons -eq 'YesNo') { 'No' } else { 'OK' }) }
+    if ($Quiet -or $OnForm) { Write-Host $text; return $(if ($buttons -eq 'YesNo') { 'No' } else { 'OK' }) }
     Add-Type -AssemblyName System.Windows.Forms
     $owner = New-Object Windows.Forms.Form -Property @{ TopMost = $true }   # so the box is not hidden
     try { $answer = [string][Windows.Forms.MessageBox]::Show($owner, $text, "$product setup", $buttons, $icon) }
@@ -268,24 +269,24 @@ function Read-Answers([bool]$keepSettings) {
     function Add-Label([string]$text) { [void](Add-Control Label @{ Text = $text; MaximumSize = New-Object Drawing.Size(520, 0); Margin = New-Object Windows.Forms.Padding(3, 8, 3, 2) }) }
 
     Add-Label 'Install the hub in this folder:'
-    $dir = Add-Control TextBox @{ Text = $InstallDir; Width = 520 }
+    $dir = Add-Control TextBox @{ Name = 'dir'; Text = $InstallDir; Width = 520 }
     if ($keepSettings) {
         Add-Label 'There is a hub in that folder already. Its settings, token and certificate are kept; only the program files are updated.'
         $name = $null
     } else {
         Add-Label 'The address pilots and JTACs connect to (this PC''s public IP address or host name):'
-        $name = Add-Control TextBox @{ Text = $PublicName; Width = 520 }
+        $name = Add-Control TextBox @{ Name = 'address'; Text = $PublicName; Width = 520 }
     }
     Add-Label 'Where is the DCS server?'
-    $here = Add-Control RadioButton @{ Text = 'On this PC. Its Saved Games folder:' }
-    $folder = Add-Control TextBox @{ Text = $DcsFolder; Width = 520 }
-    $other = Add-Control RadioButton @{ Text = 'On another PC (setup writes the command to run there)' }
-    $later = Add-Control RadioButton @{ Text = 'Set it up later' }
+    $here = Add-Control RadioButton @{ Name = 'here'; Text = 'On this PC. Its Saved Games folder:' }
+    $folder = Add-Control TextBox @{ Name = 'folder'; Text = $DcsFolder; Width = 520 }
+    $other = Add-Control RadioButton @{ Name = 'other'; Text = 'On another PC (setup writes the command to run there)' }
+    $later = Add-Control RadioButton @{ Name = 'later'; Text = 'Set it up later' }
     @{ here = $here; other = $other; later = $later }[$DcsServer].Checked = $true
-    $firewallBox = Add-Control CheckBox @{ Text = 'Open the hub''s ports in Windows Firewall (asks for an administrator)'; Checked = [bool]$Firewall; Margin = New-Object Windows.Forms.Padding(3, 12, 3, 2) }
-    $shortcutBox = Add-Control CheckBox @{ Text = 'Desktop shortcut to start the hub'; Checked = [bool]$Shortcut }
-    $autoBox = Add-Control CheckBox @{ Text = 'Start the hub when I sign in to Windows'; Checked = [bool]$AutoStart }
-    $startBox = Add-Control CheckBox @{ Text = 'Start the hub now'; Checked = [bool]$Start }
+    $firewallBox = Add-Control CheckBox @{ Name = 'firewall'; Text = 'Open the hub''s ports in Windows Firewall (asks for an administrator)'; Checked = [bool]$Firewall; Margin = New-Object Windows.Forms.Padding(3, 12, 3, 2) }
+    $shortcutBox = Add-Control CheckBox @{ Name = 'shortcut'; Text = 'Desktop shortcut to start the hub'; Checked = [bool]$Shortcut }
+    $autoBox = Add-Control CheckBox @{ Name = 'autostart'; Text = 'Start the hub when I sign in to Windows'; Checked = [bool]$AutoStart }
+    $startBox = Add-Control CheckBox @{ Name = 'start'; Text = 'Start the hub now'; Checked = [bool]$Start }
     Add-Label 'Anyone who can reach TCP 8087 or UDP 17200 can send 9-lines to your jets. To limit who can, see "Who can task the jets" in docs\hub.md.'
     $buttons = New-Object Windows.Forms.FlowLayoutPanel -Property @{ AutoSize = $true; FlowDirection = 'LeftToRight'; Margin = New-Object Windows.Forms.Padding(0, 10, 0, 0) }
     $ok = New-Object Windows.Forms.Button -Property @{ Text = 'Set up'; DialogResult = 'OK'; AutoSize = $true }
@@ -305,7 +306,8 @@ function Read-Answers([bool]$keepSettings) {
             $picture.Save($FormPicture)
             return $false
         }
-        if ($form.ShowDialog() -ne 'OK') { return $false }
+        $pressed = if ($OnForm) { & $OnForm $form } else { [string]$form.ShowDialog() }
+        if ($pressed -ne 'OK') { return $false }
         $script:InstallDir = $dir.Text.Trim()
         if ($name) { $script:PublicName = $name.Text.Trim() }
         $script:DcsFolder = $folder.Text.Trim().Trim('"')
@@ -359,7 +361,7 @@ try {
             $problem = 'Give the DCS server''s Saved Games folder (for example Saved Games\DCS.release_server), or choose another answer. Start the DCS server once if it has no folder yet.'
         }
         if (-not $problem) { break }
-        if ($Quiet) { Stop-Setup $problem }
+        if ($Quiet -or $OnForm) { Stop-Setup $problem }
         [void](Show $problem 'OK' 'Warning')
     }
 

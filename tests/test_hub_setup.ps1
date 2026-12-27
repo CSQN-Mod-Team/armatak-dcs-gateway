@@ -94,6 +94,27 @@ try {
     Check 'refused: no such server folder' ($r.Code -eq 10 -and -not [IO.Directory]::Exists($r.Dir)) $r.Log
     $r = Run 'nossl' @{ PublicName = 'hub.example.org'; OpenSsl = (Join $base 'none') }
     Check 'no openssl: says so, changes nothing' ($r.Code -eq 10 -and $r.Log -like '*needs openssl*' -and -not [IO.Directory]::Exists($r.Dir)) $r.Log
+
+    # what is typed into the window is what gets set up (Windows only; nothing is shown)
+    if ([Environment]::OSVersion.Platform -eq 'Win32NT') {
+        $dir = Join $base 'window/hub'
+        $typed = {
+            param($form)
+            function C($n) { $form.Controls.Find($n, $true)[0] }
+            (C 'dir').Text = $dir
+            (C 'address').Text = 'typed.example.org'
+            (C 'other').Checked = $true
+            foreach ($n in 'firewall', 'shortcut', 'autostart', 'start') { (C $n).Checked = $false }
+            'OK'
+        }
+        $code = @(& $setup -Source (Join $release 'hub') -SavedGames (Join $base 'window/Saved Games') -Desktop '' -Startup '' -LogPath (Join $base 'window.log') -OnForm $typed 6>$null)[-1]
+        $log = Read (Join $base 'window.log')
+        Check 'window: succeeds' ($code -eq 0) $log
+        $toml = Join $dir 'sadl-hub.toml'
+        Check 'window: the typed folder and address are used' ([IO.File]::Exists($toml) -and (Read $toml).Contains('wss://typed.example.org:17300/sadl')) $log
+        Check 'window: the chosen server answer is used' ([IO.File]::Exists((Join $dir 'For-the-DCS-server.txt'))) $log
+        Check 'window: unticked means not done' (-not $log.Contains('firewall:') -and -not $log.Contains('Opened TCP')) $log
+    }
 } finally {
     Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
 }
