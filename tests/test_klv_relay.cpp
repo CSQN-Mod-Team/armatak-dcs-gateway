@@ -73,6 +73,12 @@ int main() {
     const Bytes junk = { 1, 2, 3 };
     check("not TS: unchanged", run(inj, junk) == junk);
 
+    int port = 0, local = 0;
+    std::string err;
+    klv::Relay* r = klv::open("127.0.0.1", port, 1, "", local, err);
+    check("port 0: a free one is chosen", r != nullptr && port > 0 && local > 0 && port != local);
+    if (r) klv::close(r);
+
     std::printf("klv_relay: %d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
 }

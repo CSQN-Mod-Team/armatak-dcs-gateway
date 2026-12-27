@@ -102,7 +102,8 @@ M.DEFAULTS = {
     sensor_fov = 4,             -- degrees (the pod's zoom is not read)
     sensor_types = { TGP = true },
     -- true: put KLV metadata (MISB ST 0601) into the stream, so ATAK can mark
-    -- the point the pod looks at. udp:// addresses only (armatak_klv.lua).
+    -- the point the pod looks at. udp:// and srt:// (a video lease) addresses
+    -- (armatak_klv.lua); srt takes a second ffmpeg.
     klv = false,
     restart_s = 5,              -- restart a stream that stopped (1 at least; the wait doubles, to a minute, while it stops at once)
     -- A stream that stops sooner is tried again with the next encoder ('auto')
@@ -321,6 +322,33 @@ local ENCODER_ARGS = {
     h264_qsv = '-c:v h264_qsv -preset veryfast -async_depth 1',
 }
 
+-- An srt:// url with the mode the gateway needs: a streamid means publishing
+-- to a server (MediaMTX: publish:<path>), so call it; otherwise listen for one
+-- viewer.
+function M.srt_url(url)
+    local given = url:match('%?(.*)$')
+    if given and given:find('mode=') then return url end
+    local mode = (given and given:find('streamid=')) and 'caller' or 'listener'
+    return url .. (given and '&' or '?') .. 'mode=' .. mode
+end
+
+-- KLV on an SRT stream: the second ffmpeg, which takes the stream with its
+-- metadata from the relay on 127.0.0.1:port and passes it on as it is.
+-- It ends by itself when nothing has arrived for 5 s.
+function M.forward_command(o, port)
+    local ff = o.ffmpeg
+    if ff == nil or ff == '' or ff == 'auto' then ff = 'ffmpeg' end
+    local d = tonumber(o.mux_delay_s)
+    if not d or d ~= d or d < 0 or d > 10 then d = M.DEFAULTS.mux_delay_s end
+    local args = { q(ff), '-hide_banner -loglevel warning' .. (o.keys and '' or ' -nostdin'),
+        '-fflags nobuffer -probesize 500000 -analyzeduration 1000000 -f mpegts',
+        '-i ' .. q(string.format('udp://127.0.0.1:%d?timeout=5000000&fifo_size=100000&overrun_nonfatal=1', port)),
+        '-map 0 -c copy' }
+    if o.mux_delay_s ~= false then args[#args + 1] = string.format('-muxdelay %g', d) end
+    args[#args + 1] = '-f mpegts -flush_packets 1 ' .. q(M.srt_url(o.url))
+    return table.concat(args, ' ')
+end
+
 -- The ffmpeg command line for one encoder. -> string | nil, why
 function M.command(o, unit_type, encoder, dirs)
     local r, rwhy = M.region_for(o, unit_type, dirs)
@@ -394,13 +422,7 @@ function M.command(o, unit_type, encoder, dirs)
         local given = o.url:match('%?(.*)$')
         out = '-f mpegts -mpegts_flags resend_headers -flush_packets 1 ' .. q(base .. '?' .. (given and (given .. '&') or '') .. opts)
     elseif proto == 'srt' then
-        local given = o.url:match('%?(.*)$')
-        local url = o.url
-        -- a streamid means publishing to a server (MediaMTX: publish:<path>),
-        -- so call it; otherwise listen for one viewer
-        local mode = (given and given:find('streamid=')) and 'caller' or 'listener'
-        if not (given and given:find('mode=')) then url = url .. (given and '&' or '?') .. 'mode=' .. mode end
-        out = '-f mpegts -flush_packets 1 ' .. q(url)
+        out = '-f mpegts -flush_packets 1 ' .. q(M.srt_url(o.url))
     elseif proto == 'rtsp' then
         out = '-f rtsp -rtsp_transport tcp ' .. q(o.url)
     elseif proto == 'rtmp' or proto == 'rtmps' then
@@ -777,31 +799,46 @@ end
 function S:running() return self.id ~= nil end
 
 -- ---------------------------------------------------------------- KLV
--- For a udp:// stream with klv on: a relay in the DLL takes ffmpeg's output
--- and adds the metadata. -> the options to give ffmpeg (ro unchanged without one)
+-- With klv on, a relay in the DLL takes ffmpeg's output and adds the metadata.
+-- A udp:// stream goes from the relay to its address. For srt:// (a video
+-- lease) the relay hands it to a second ffmpeg on this PC, which publishes it.
+-- -> the options to give ffmpeg (ro unchanged without a relay)
 local KLV_EVERY_S = 0.2
 function S:klv_open(ro)
     self:klv_close()
     if not ro.klv then return ro end
     local proto, host, port, _, query = M.parse_url(ro.url)
-    if proto ~= 'udp' or not port then self:klv_note('klv: only a udp:// stream can carry it'); return ro end
+    local srt = proto == 'srt'
+    if not srt and (proto ~= 'udp' or not port) then
+        self:klv_note('klv: only a udp:// or srt:// stream can carry it'); return ro
+    end
     if not (self.N.klv_start and self.N.klv_set and self.N.klv_stop) then
         self:klv_note('klv: the installed armatak_sadl.dll is too old, streaming without it'); return ro
     end
     local ok, K = pcall(require, 'armatak_klv')
     if not ok then self:klv_note('klv: ' .. tostring(K)); return ro end
-    local ttl = tonumber(query:match('ttl=(%d+)') or ro.ttl) or 1
-    local okS, id, localPort = pcall(self.N.klv_start, host, port, math.floor(ttl), query:match('localaddr=([%d%.]+)') or '')
+    local ttl = not srt and tonumber(query:match('ttl=(%d+)') or ro.ttl) or 1
+    local iface = not srt and query:match('localaddr=([%d%.]+)') or ''
+    local okS, id, localPort, outPort = pcall(self.N.klv_start, srt and '127.0.0.1' or host, srt and 0 or port,
+                                              math.floor(ttl), iface)
     if not okS or not id then
         self:klv_note('klv: relay did not start (' .. tostring(okS and localPort or id) .. '), streaming without it')
         return ro
     end
-    self.klv = { id = id, K = K, next = 0 }
-    self.log('video: KLV metadata on, to ' .. host .. ':' .. port)
+    self.klv = { id = id, K = K, next = 0, forward = srt and M.forward_command(ro, outPort) or nil }
+    self.log('video: KLV metadata on' .. (srt and ', through a second ffmpeg' or (', to ' .. host .. ':' .. port)))
     local r = {}
     for k, v in pairs(ro) do r[k] = v end
     r.url = 'udp://127.0.0.1:' .. tostring(localPort)
     return r
+end
+
+-- The second ffmpeg's own messages, beside the first one's log.
+function S:klv_log_path()
+    local p = self.o.log_path or ''
+    if p == '' then return '' end
+    local base = p:match('^(.*)%.log$')
+    return (base or p) .. '-klv.log'
 end
 
 function S:klv_note(why)
@@ -946,16 +983,23 @@ end
 -- The DLL ends one that is still there after QUIT_MS. Nothing waits here: the
 -- next stream starts once the old ffmpeg has gone (S:tick).
 local QUIT_MS = 10000
+-- -> the id, while ffmpeg is still to go; nil once it has been killed
+function S:quit(id)
+    local ok, asked = false, false
+    if self.N.proc_quit then ok, asked = pcall(self.N.proc_quit, id, QUIT_MS) end
+    if ok and asked then return id end
+    pcall(self.N.proc_stop, id)
+    return nil
+end
+
 function S:stop(reason)
     if self.id then
-        local ok, asked = false, false
-        if self.N.proc_quit then ok, asked = pcall(self.N.proc_quit, self.id, QUIT_MS) end
-        if ok and asked then self.closing = self.id
-        else pcall(self.N.proc_stop, self.id) end
+        self.closing = self:quit(self.id) or self.closing
         self.log('video: stopped (' .. tostring(reason) .. ')')
     end
+    if self.fwd then self.closing_fwd = self:quit(self.fwd) or self.closing_fwd end
     self:klv_close()
-    self.id, self.started = nil, nil
+    self.id, self.fwd, self.started = nil, nil, nil
 end
 
 -- Mission end: stop, and try again (every encoder) in the next mission.
@@ -980,11 +1024,13 @@ end
 
 -- unit_name: the player's DCS unit name, for {unit} in the stream address.
 function S:tick(now, unit_type, unit_name)
-    if self.closing then
-        local ok, alive, code = pcall(self.N.proc_alive, self.closing)
-        if not (ok and alive) then
-            self.closing = nil
-            if code == 1000 then self.log('video: ffmpeg did not quit when asked, so it was ended') end
+    for _, k in ipairs({ 'closing', 'closing_fwd' }) do
+        if self[k] then
+            local ok, alive, code = pcall(self.N.proc_alive, self[k])
+            if not (ok and alive) then
+                self[k] = nil
+                if code == 1000 then self.log('video: ffmpeg did not quit when asked, so it was ended') end
+            end
         end
     end
     if unit_type ~= self.unit_type or unit_name ~= self.unit_name then
@@ -998,12 +1044,21 @@ function S:tick(now, unit_type, unit_name)
     end
     if self.id then
         local ok, alive, code = pcall(self.N.proc_alive, self.id)
-        if ok and alive then return end
+        alive = ok and alive
+        local fok, falive, fcode = true, true, nil
+        if self.fwd then fok, falive, fcode = pcall(self.N.proc_alive, self.fwd) end
+        falive = fok and falive
+        if alive and falive then return end
         local age = now - (self.started or now)
-        self.id, self.started = nil, nil
+        local who, path = tostring(self.encs[self.ei]), self.o.log_path
+        if not falive then who, code, path = 'KLV to the server', fcode, self:klv_log_path() end
+        -- one has gone: the other goes too
+        if alive then self.closing = self:quit(self.id) end
+        if self.fwd and falive then self.closing_fwd = self:quit(self.fwd) end
+        self.id, self.fwd, self.started = nil, nil, nil
         self:klv_close()
         self.log(string.format('video: ffmpeg (%s) exited with %s after %.1f s; see %s',
-            tostring(self.encs[self.ei]), tostring(code), age, tostring(self.o.log_path)))
+            who, tostring(code), age, tostring(path)))
         local base = tonumber(self.o.restart_s) or 5
         if not (base >= 1) then base = 1 end    -- 0, below 0 or not a number: never start it tick after tick
         if age >= probe_s(self.o) then
@@ -1033,7 +1088,7 @@ function S:tick(now, unit_type, unit_name)
             self.retry_why = self.last_why      -- for S:status while the next try runs; set anew by every stop at once
         end
     end
-    if self.dead or self.closing or now < self.next_try then return end
+    if self.dead or self.closing or self.closing_fwd or now < self.next_try then return end
     local okL, lwhy = self:lease_ready(now)
     if not okL then self:note('lease: ' .. tostring(lwhy)); return end
     local ro, rwhy = M.resolve(self.o, { unit = unit_name })
@@ -1043,9 +1098,23 @@ function S:tick(now, unit_type, unit_name)
     ro = self:klv_open(ro)
     local cmd, why = M.command(ro, unit_type, self.encs[self.ei], self.dirs)
     if not cmd then self.dead = true; self:klv_close(); self:note('off for ' .. tostring(unit_type) .. ': ' .. tostring(why)); return end
+    -- KLV over SRT: the second ffmpeg first, so that it is listening
+    local forward = self.klv and self.klv.forward
+    if forward then
+        local fid, finfo = self.N.proc_start(forward, self:klv_log_path(), self.o.priority or 'normal', ro.keys)
+        if not fid then
+            self.dead = true
+            self:klv_close()
+            self:note('ffmpeg did not start (' .. tostring(finfo) .. '): check tgp_video.ffmpeg = ' .. tostring(ro.ffmpeg))
+            return
+        end
+        self.fwd = fid
+        self.log('video: KLV to the server (pid ' .. tostring(finfo) .. '): ' .. M.redact(forward))
+    end
     local id, info = self.N.proc_start(cmd, self.o.log_path or '', self.o.priority or 'normal', ro.keys)
     if not id then
         self.dead = true
+        if self.fwd then self.closing_fwd, self.fwd = self:quit(self.fwd), nil end
         self:klv_close()
         self:note('ffmpeg did not start (' .. tostring(info) .. '): check tgp_video.ffmpeg = ' .. tostring(ro.ffmpeg))
         return

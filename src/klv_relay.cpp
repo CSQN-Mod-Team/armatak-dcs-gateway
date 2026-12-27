@@ -215,11 +215,29 @@ struct Relay {
     }
 };
 
-Relay* open(const std::string& host, int port, int ttl, const std::string& iface, int& localPort, std::string& err) {
+namespace {
+// A UDP port on 127.0.0.1 that nothing holds right now (0: none). Whoever is
+// to listen there binds it a moment later.
+int freePort() {
+    const sock_t s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (s == BAD) return 0;
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t len = sizeof a;
+    const bool ok = bind(s, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0 &&
+                    getsockname(s, reinterpret_cast<sockaddr*>(&a), &len) == 0;
+    closeSock(s);
+    return ok ? ntohs(a.sin_port) : 0;
+}
+}  // namespace
+
+Relay* open(const std::string& host, int& port, int ttl, const std::string& iface, int& localPort, std::string& err) {
 #ifdef _WIN32
     WSADATA wd;
     WSAStartup(MAKEWORD(2, 2), &wd);
 #endif
+    if (port == 0) port = freePort();
     addrinfo hints{}, *res = nullptr;
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_DGRAM;

@@ -8,8 +8,9 @@
 //   proc_quit(id [, grace_ms])                   -- presses 'q' (ffmpeg: finish and
 //            exit) and returns at once; a child still there after grace_ms (10000)
 //            is terminated with exit code PROC_KILLED. Poll proc_alive for the end.
-//   id, local_port = klv_start(host, port [, ttl [, iface]])  -- the KLV relay
-//            (klv_relay.h): ffmpeg sends to 127.0.0.1:local_port
+//   id, local_port, port = klv_start(host, port [, ttl [, iface]])  -- the KLV
+//            relay (klv_relay.h): ffmpeg sends to 127.0.0.1:local_port; port 0:
+//            a free port on this PC is chosen and returned
 //   klv_set(id, packet)                          -- the metadata to put in
 //   klv_stop(id)
 //
@@ -277,7 +278,7 @@ int l_display_outputs(lua_State* L) {
 
 int l_klv_start(lua_State* L) {
     const char* host = luaL_checklstring(L, 1, nullptr);
-    const int port = static_cast<int>(luaL_checknumber(L, 2));
+    int port = static_cast<int>(luaL_checknumber(L, 2));
     const int ttl = static_cast<int>(luaL_optnumber(L, 3, 1));
     const char* iface = luaL_optlstring(L, 4, "", nullptr);
     int local = 0;
@@ -289,7 +290,8 @@ int l_klv_start(lua_State* L) {
     g_relays[id] = r;
     lua_pushinteger(L, id);
     lua_pushinteger(L, local);
-    return 2;
+    lua_pushinteger(L, port);
+    return 3;
 }
 
 int l_klv_set(lua_State* L) {

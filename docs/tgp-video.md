@@ -218,7 +218,7 @@ e.U.). Then the installer would need no download.
 | `encoder` | `'auto'` | tries `h264_nvenc`, `h264_amf`, `h264_qsv`, `libx264` in turn |
 | `types` | A-10C II, A-10C, F/A-18C, F-16C, AH-64D, OH-58D | aircraft that stream |
 | `sensor`, `sensor_fov` | `true`, `4` | `<sensor>` line of sight while the TGP owns the SPI |
-| `klv` | `false` | put KLV metadata into a `udp://` stream (below) |
+| `klv` | `false` | put KLV metadata into a `udp://` or `srt://` (video lease) stream (below) |
 | `alias` | `'<callsign> TGP'` (OH-58D `MMS`) | name of the feed in ATAK |
 | `mediamtx` | `nil` | publish to a MediaMTX server (below); sets `url` and `advertise_url` |
 | `cloudtak` | `nil` | get a CloudTAK video lease with your own API token when you press START (below) |
@@ -275,13 +275,19 @@ The stream then also carries MISB ST 0601 metadata, five updates a second:
 the time, the jet's position, altitude and heading, and, while the TGP owns
 the SPI (A-10C II), the pod's angles, slant range and the ground point at the
 centre of the picture. ATAK's manual says its video player can mark that
-point on the map and lock on to it, for live UDP streams with KLV. **Not yet
+point on the map and lock on to it, for live **UDP** streams with KLV; a video
+lease is watched over RTSP, so ATAK may not show the marker there. **Not yet
 tried with ATAK or in DCS.**
 
-- Only `udp://` addresses (the default multicast, or unicast to one EUD).
-  Lease, MediaMTX, RTSP and SRT streams go out without it.
+- `udp://` addresses (the default multicast, or unicast to one EUD) and
+  `srt://` ones (a video lease, MediaMTX). Your own `rtsp://` or `rtmp://`
+  address goes out without it.
 - ffmpeg can't mux live KLV itself, so it sends to a port on this PC and the
-  gateway's DLL adds the metadata and sends the stream on.
+  gateway's DLL adds the metadata and sends the stream on. For SRT a second
+  ffmpeg takes it from the DLL and publishes it without encoding it again
+  (its messages: `Logs\ArmaTAK-TGP-ffmpeg-klv.log`).
+- A MediaMTX server must be new enough to pass KLV on (1.22.1, which
+  CloudTAK's media-infra builds, does).
 - Pitch and roll are sent as 0 and the pod's angles are given from a level
   jet: the gateway does not read the attitude.
 - The field of view is `sensor_fov`, not the pod's real zoom, and the picture's

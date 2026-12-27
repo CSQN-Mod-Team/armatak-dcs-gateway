@@ -65,7 +65,10 @@ local native = {
     proc_start = function(cmd) procs[#procs + 1] = { cmd = cmd, alive = true }; return #procs, 100 end,
     proc_alive = function(id) if procs[id].alive then return true end return false, 1 end,
     proc_stop = function(id) procs[id].alive = false; return true end,
-    klv_start = function(host, port, ttl, iface) relays[#relays + 1] = { host, port, ttl, iface }; return #relays, 50123 end,
+    klv_start = function(host, port, ttl, iface)
+        relays[#relays + 1] = { host, port, ttl, iface }
+        return #relays, 50123, port == 0 and 50456 or port
+    end,
     klv_set = function(id, bytes) sets[#sets + 1] = { id, bytes }; return true end,
     klv_stop = function(id) stops[#stops + 1] = id; return true end,
 }
@@ -113,9 +116,41 @@ check('a restart has its own relay', #stops == 2 and #relays == n + 1 and s:runn
 s:stop('test')
 
 n = #relays
-s = streamer({ klv = true, url = 'srt://0.0.0.0:9000', advertise_url = 'srt://10.0.0.2:9000' })
+s = streamer({ klv = true, url = 'rtsp://10.0.0.2:8554/jet', advertise_url = 'rtsp://10.0.0.2:8554/jet' })
 s:tick(1, 'A-10C_2')
-check('udp only', s:running() and #relays == n and said[#said - 1]:find('only a udp', 1, true), said[#said - 1])
+check('not over rtsp', s:running() and #relays == n and said[#said - 1]:find('only a udp', 1, true), said[#said - 1])
+s:stop('test')
+
+-- a video lease: published over SRT by a second ffmpeg behind the relay
+said = {}
+s = streamer({ klv = true, mediamtx = { host = 'video.example.com', path = 'lease1', publish_user = 'u', publish_pass = 'secret' } })
+local first = #procs + 1
+s:tick(1, 'A-10C_2')
+local fwd, enc = procs[first], procs[first + 1]
+check('lease: relay to this PC', relays[#relays][1] == '127.0.0.1' and relays[#relays][2] == 0)
+check('lease: the second ffmpeg takes the relay\'s stream to the server', fwd and fwd.cmd:find('udp://127.0.0.1:50456?', 1, true)
+    and fwd.cmd:find('-map 0 -c copy', 1, true) and fwd.cmd:find('srt://video.example.com:8890?streamid=publish:lease1:u:secret', 1, true), fwd and fwd.cmd)
+check('lease: the encoder sends to the relay', enc and enc.cmd:find('udp://127.0.0.1:50123?', 1, true)
+    and not enc.cmd:find('example.com', 1, true), enc and enc.cmd)
+check('lease: password not logged', not table.concat(said, '|'):find('secret', 1, true))
+check('lease: ATAK gets the RTSP address', s:detail(pos, spi):find('rtsp://video.example.com:8554/lease1', 1, true))
+s:klv_update(1, pos, spi, 1798405200)
+check('lease: metadata sent', sets[#sets][1] == #relays)
+s:stop('test')
+check('lease: STOP ends both', not fwd.alive and not enc.alive)
+
+s = streamer({ klv = true, mediamtx = { host = 'video.example.com', path = 'lease1' } })
+first = #procs + 1
+s:tick(1, 'A-10C_2')
+procs[first].alive = false      -- the server is away
+s:tick(3, 'A-10C_2')
+check('lease: the second one stopping ends the stream', not s:running() and not procs[first + 1].alive)
+s:tick(30, 'A-10C_2')
+check('lease: and both start again', s:running() and #procs == first + 3)
+procs[#procs].alive = false     -- the encoder
+s:tick(60, 'A-10C_2')
+check('lease: the encoder stopping ends the second too', not procs[#procs - 1].alive)
+s:stop('test')
 local old = { proc_start = native.proc_start, proc_alive = native.proc_alive, proc_stop = native.proc_stop }
 s = streamer({ klv = true }, old)
 s:tick(1, 'A-10C_2')

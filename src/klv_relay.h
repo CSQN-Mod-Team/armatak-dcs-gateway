@@ -38,7 +38,9 @@ private:
 struct Relay;
 // -> the relay and the local port ffmpeg must send to; nullptr and `err` on failure.
 // iface: the local address to send multicast from ('' = the default route).
-Relay* open(const std::string& host, int port, int ttl, const std::string& iface, int& localPort, std::string& err);
+// port 0: a free port on 127.0.0.1 is chosen and put in `port` (for a second
+// ffmpeg on this PC that takes the stream on, e.g. to an SRT server).
+Relay* open(const std::string& host, int& port, int ttl, const std::string& iface, int& localPort, std::string& err);
 void set(Relay* r, const std::string& packet);
 void close(Relay* r);   // joins the thread and frees r
 
