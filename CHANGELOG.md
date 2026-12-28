@@ -8,6 +8,11 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
+- **Pod video KLV is closer to STANAG 4609 / MISB ST 0601** (not compliant
+  yet). Each packet is sent once with the time it was sampled, and carries a
+  `DCS SIMULATION` mission ID and an identifier for the install. A security
+  marking (`klv_security`) and MISP time (`klv_misp_time`) can be set. Pitch,
+  roll and the field of view are no longer sent as made-up values.
 - **A setup tool for hub hosts on Windows**, `hub\Setup-Hub.cmd` in the
   release zip: double-click it, answer where the DCS server is and what address
   people connect to, and it installs the hub, writes its settings with a new

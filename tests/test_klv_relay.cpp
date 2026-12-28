@@ -56,11 +56,14 @@ int main() {
     check("picture untouched", Bytes(o.begin() + 188, o.end()) == video(90000));
     const size_t start = 5 + o[4];   // after the adaptation field
     check("PES private_stream_1", o[start] == 0 && o[start + 1] == 0 && o[start + 2] == 1 && o[start + 3] == 0xBD);
-    check("stamped with the picture's time", std::memcmp(o.data() + start + 9, video(90000).data() + 13, 5) == 0);
-    check("the bytes", std::memcmp(o.data() + 185, "abc", 3) == 0);
-    check("not ten times a second or more", run(inj, video(90000 + 3600)).size() == 188);
-    o = run(inj, video(90000 + 9000));
-    check("again after 100 ms, counting on", o.size() == 376 && (o[3] & 0x0F) == 1);
+    // asynchronous KLV (ST 1402): no PTS or DTS, so no optional header bytes
+    check("no time stamp", (o[start + 7] & 0xC0) == 0 && o[start + 8] == 0);
+    check("length", ((o[start + 4] << 8) | o[start + 5]) == 3 + 3);
+    check("the bytes", std::memcmp(o.data() + start + 9, "abc", 3) == 0 && start + 12 == 188);
+    check("sent once", run(inj, video(90000 + 90000)).size() == 188);
+    inj.set("abc");
+    o = run(inj, video(90000 + 90100));
+    check("the next one goes at the next picture, counting on", o.size() == 376 && (o[3] & 0x0F) == 1);
 
     inj.set(std::string(300, 'x'));
     o = run(inj, video(200000));
@@ -68,8 +71,20 @@ int main() {
           && (o[1] & 0x40) && !(o[189] & 0x40));
     check("and ends with its last byte", o[2 * 188 - 1] == 'x');
 
+    inj.set("abc");
     inj.set("");
-    check("none set: nothing added", run(inj, video(300000)).size() == 188);
+    check("taken back: nothing added", run(inj, video(300000)).size() == 188);
+    // For a second ffmpeg on this PC (the video lease), which holds the video
+    // back without a stamp and takes it off again when it publishes.
+    klv::Injector fwd(true);
+    run(fwd, pat); run(fwd, pmt);
+    fwd.set("abc");
+    o = run(fwd, video(90000));
+    const size_t at = 5 + o[4];
+    check("for ffmpeg: stamped with the picture's time", o[at + 7] == 0x80 && o[at + 8] == 5
+          && std::memcmp(o.data() + at + 9, video(90000).data() + 13, 5) == 0);
+    check("for ffmpeg: length and bytes", ((o[at + 4] << 8) | o[at + 5]) == 3 + 5 + 3 && std::memcmp(o.data() + at + 14, "abc", 3) == 0);
+
     const Bytes junk = { 1, 2, 3 };
     check("not TS: unchanged", run(inj, junk) == junk);
 

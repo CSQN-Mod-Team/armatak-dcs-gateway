@@ -23,9 +23,11 @@ local function read(p)
     local tags, order = {}, {}
     local stop = i + n
     while i < stop do
-        local t, len = p:byte(i), p:byte(i + 1)
-        tags[t], order[#order + 1] = p:sub(i + 2, i + 1 + len), t
-        i = i + 2 + len
+        local t = p:byte(i); i = i + 1
+        if t >= 128 then t = (t - 128) * 128 + p:byte(i); i = i + 1 end
+        local len = p:byte(i)
+        tags[t == 136 and 'leap' or t], order[#order + 1] = p:sub(i + 1, i + len), t
+        i = i + 1 + len
     end
     return tags, order, stop == #p + 1
 end
@@ -58,6 +60,31 @@ tags = read(KLV.packet{ time_us = 0, sensor_lat = 95, platform_heading = -90, pl
 check('out of range is clamped', near(I(tags[13], 90), 90, 1e-6) and near(U(tags[5], 0, 360), 270, 0.01)
     and near(I(tags[6], 20), -20, 0.001))
 check('missing fields are left out', tags[23] == nil and tags[15] == nil)
+
+-- ---------------------------------------------------------------- stage 1 items
+local function hex(x) return (tostring(x):gsub('.', function(c) return string.format('%02x', c:byte()) end)) end
+local sensorId, platformId = string.rep('\17', 16), string.rep('\34', 16)
+tags = read(KLV.packet{ time_us = 0, mission_id = 'DCS SIMULATION', target_width = 5000, leap_seconds = 29,
+    security = { classification = 'UNCLASSIFIED', classifying_country = 'CA', object_countries = 'CA' },
+    core_id = { sensor = sensorId, platform = platformId } })
+check('mission ID', tags[3] == 'DCS SIMULATION', tags[3])
+check('target width', tags[22] and near(U(tags[22], 0, 10000), 5000, 0.1))
+check('leap seconds', tags[136 % 128] == nil and tags.leap == '\29', tags.leap and hex(tags.leap))
+-- ST 0102 local set: classification, coding method (ISO-3166 two letter), //CA,
+-- object coding method, object country in UTF-16, version 12
+check('security set', tags[48] and hex(tags[48]) == '010101' .. '020101' .. '03042f2f4341' .. '0c0101' .. '0d0400430041' .. '1602000c',
+    tags[48] and hex(tags[48]))
+-- ST 1204 core identifier: version 1, virtual sensor and virtual platform
+check('core identifier', tags[94] == '\1\80' .. sensorId .. platformId, tags[94] and hex(tags[94]))
+check('misp offset', KLV.MISP_OFFSET_US == 28999918 and KLV.LEAP_SECONDS == 29)
+
+check('security: complete settings', KLV.security({ classification = 'unclassified', classifying_country = 'ca', object_countries = 'ca;us' }).object_countries == 'CA;US')
+for name, cfg in pairs{ ['nothing'] = false, ['no country'] = { classification = 'UNCLASSIFIED', object_countries = 'CA' },
+    ['no object country'] = { classification = 'UNCLASSIFIED', classifying_country = 'CA' },
+    ['unknown classification'] = { classification = 'PUBLIC', classifying_country = 'CA', object_countries = 'CA' },
+    ['country name'] = { classification = 'SECRET', classifying_country = 'Canada', object_countries = 'CA' } } do
+    check('security: not guessed from ' .. name, KLV.security(cfg or nil) == nil)
+end
 
 -- ---------------------------------------------------------------- the streamer
 local procs, relays, sets, stops, said = {}, {}, {}, {}, {}
@@ -99,6 +126,12 @@ check('metadata sent', sets[1][1] == 1 and near(I(tags[13], 90), 42, 1e-6) and n
 -- the point is due north of a jet heading east: 270 degrees from the nose
 check('angle from the nose', near(U(tags[18], 0, 360), 270, 0.1), U(tags[18], 0, 360))
 check('looks down', I(tags[19], 180) < -20)
+check('mission ID marks a simulation', tags[3] == 'DCS SIMULATION')
+check('no made-up pitch and roll', tags[6] == nil and tags[7] == nil)
+check('no made-up field of view or target width', tags[16] == nil and tags[17] == nil and tags[22] == nil)
+check('no marking unless set', tags[48] == nil)
+check('UTC by default, no leap seconds', uint(tags[2]) == 1798405200000000 and tags.leap == nil)
+check('no core identifier without the DLL\'s random IDs', tags[94] == nil)
 check('not again at once', not s:klv_due(1.1) and s:klv_due(1.25))
 s:klv_update(2, pos, { lat = 42.05, lon = 41, source = 'steerpoint' }, 1798405201)
 tags = read(sets[2][2])
@@ -106,13 +139,65 @@ check('no look point unless the pod owns the SPI', tags[23] == nil and tags[18] 
 s:stop('test')
 check('relay stops with the stream', #stops == 1 and not s:klv_due(9))
 
+-- one packet through a new streamer
+local function sample(user, pos_, spi_, utc, nat, dirs)
+    user.klv, user.autostart, user.enabled, user.log_path = true, true, true, 'L.log'
+    user.region, user.monitor, user.encoder = { x = 0, y = 0, w = 600, h = 600 }, 0, 'libx264'
+    local x = TV.new(user, nat or native, log, dirs or {})
+    x:tick(1, 'A-10C_2')
+    x:klv_update(1, pos_, spi_, utc)
+    x:stop('test')
+    return read(sets[#sets][2])
+end
+tags = sample({}, pos, spi, 1798405200.25)
+check('time to the fraction of a second', uint(tags[2]) == 1798405200250000, uint(tags[2]))
+tags = sample({ klv_misp_time = true }, pos, spi, 1798405200)
+check('MISP time when set', uint(tags[2]) == 1798405228999918 and tags.leap == '\29', uint(tags[2]))
+tags = sample({}, pos, { lat = 42.05, lon = 41, alt_m = 100, source = 'TGP', hfov = 4, vfov = 3 }, 1)
+local rng = uint(tags[21]) / (2 ^ 32 - 1) * 5000000
+check('a field of view that is known is sent, with the target width', near(U(tags[16], 0, 180), 4, 0.01)
+    and near(U(tags[17], 0, 180), 3, 0.01) and near(U(tags[22], 0, 10000), 2 * rng * math.tan(math.rad(2)), 0.2))
+tags = sample({}, { lat = 42, lon = 41 }, spi, 1)
+check('unknown altitude and heading are left out', tags[15] == nil and tags[5] == nil and tags[18] == nil
+    and tags[19] == nil and tags[21] == nil and tags[23] ~= nil)
+tags = sample({}, pos, { lat = 42.05, lon = 41, source = 'TGP' }, 1)
+check('unknown target height is left out', tags[25] == nil and tags[19] == nil and tags[21] == nil and tags[18] ~= nil)
+
+local marking = { classification = 'UNCLASSIFIED', classifying_country = 'CA', object_countries = 'CA' }
+tags = sample({ klv_security = marking }, pos, spi, 1)
+check('marking from the settings', tags[48] and tags[48]:find('//CA', 1, true))
+said = {}
+tags = sample({ klv_security = { classification = 'UNCLASSIFIED' } }, pos, spi, 1)
+check('an incomplete marking is not sent, and the log says so', tags[48] == nil
+    and table.concat(said, '|'):find('klv_security', 1, true))
+
+-- the DLL's clock and random IDs
+local nat = {}
+for k, v in pairs(native) do nat[k] = v end
+local made = 0
+nat.utc_us = function() return 1798405201500000 end
+nat.uuid = function() made = made + 1; return string.rep(string.char(made), 16) end
+local disk = {}
+local idDirs = { klv_id_file = 'ID.txt', klv_read = function(p) return disk[p] end,
+                 klv_write = function(p, v) disk[p] = v; return true end }
+tags = sample({}, pos, spi, nil, nat, idDirs)
+check('time from the DLL\'s clock', uint(tags[2]) == 1798405201500000, uint(tags[2]))
+local first94 = tags[94]
+check('core identifier from two new IDs', first94 and #first94 == 34 and made == 2)
+tags = sample({}, pos, spi, nil, nat, idDirs)
+check('the same identifier at the next DCS start', tags[94] == first94 and made == 2, made)
+disk['ID.txt'] = 'not an id\n'
+tags = sample({}, pos, spi, nil, nat, idDirs)
+check('a broken file gets new ones', tags[94] ~= first94 and made == 4)
+
+local stopped = #stops
 s = streamer({ klv = true })
 s:tick(1, 'A-10C_2')
 procs[#procs].alive = false
 local n = #relays
 s:tick(100, 'A-10C_2')
 s:tick(106, 'A-10C_2')
-check('a restart has its own relay', #stops == 2 and #relays == n + 1 and s:running())
+check('a restart has its own relay', #stops == stopped + 1 and #relays == n + 1 and s:running())
 s:stop('test')
 
 n = #relays

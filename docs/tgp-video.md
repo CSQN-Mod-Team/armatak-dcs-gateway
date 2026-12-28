@@ -276,10 +276,12 @@ with or without it. To set it in the settings file instead:
 tgp_video = { klv = true }
 ```
 
-A choice made with the button is used before the settings file. The stream then also carries MISB ST 0601 metadata, five updates a second:
-the time, the jet's position, altitude and heading, and, while the TGP owns
-the SPI (A-10C II), the pod's angles, slant range and the ground point at the
-centre of the picture. ATAK's manual says its video player can mark that
+A choice made with the button is used before the settings file. The stream then also carries MISB ST 0601 metadata, five packets a second, each sent
+once with the time it was sampled: a mission ID that reads `DCS SIMULATION`,
+the jet's position, altitude and heading, an identifier for this install (the
+MIIS core identifier, kept in `Saved Games\DCS\Config\ArmaTAK-TGP-klv-id.txt`),
+and, while the TGP owns the SPI (A-10C II), the pod's angles, slant range and
+the ground point at the centre of the picture. ATAK's manual says its video player can mark that
 point on the map and lock on to it, for live **UDP** streams with KLV; a video
 lease is watched over RTSP, so ATAK may not show the marker there. **Not yet
 tried with ATAK or in DCS.**
@@ -293,10 +295,25 @@ tried with ATAK or in DCS.**
   (its messages: `Logs\ArmaTAK-TGP-ffmpeg-klv.log`).
 - A MediaMTX server must be new enough to pass KLV on (1.22.1, which
   CloudTAK's media-infra builds, does).
-- Pitch and roll are sent as 0 and the pod's angles are given from a level
-  jet: the gateway does not read the attitude.
-- The field of view is `sensor_fov`, not the pod's real zoom, and the picture's
-  corners are not sent.
+- What the gateway does not know is left out: the jet's pitch and roll, the
+  pod's field of view and target width, and the picture's corners. The pod's
+  angles are still given from a level jet.
+- Over `udp://` the metadata is asynchronous KLV, with no time stamp of the
+  stream's (MISB ST 1402). If you restream that UDP with `ffmpeg -c copy`
+  yourself, ffmpeg holds the video back; the gateway's own second ffmpeg for a
+  video lease is given a stamp on this PC, which it takes off again.
+- **Time** is UTC. `klv_misp_time = true` sends MISP time as the standard wants
+  (29 s ahead of UTC, with the leap seconds beside it). Not yet tried with a
+  viewer.
+- **Security marking:** none is sent unless you set all three, with two-letter
+  country codes:
+
+  ```lua
+  tgp_video = { klv = true,
+      klv_security = { classification = 'UNCLASSIFIED', classifying_country = 'CA', object_countries = 'CA' } }
+  ```
+
+- The stream does not yet meet STANAG 4609.
 - Positions are in the same map frame as the jet's CoT.
 
 ### MediaMTX / CloudTAK video server

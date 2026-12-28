@@ -105,6 +105,13 @@ M.DEFAULTS = {
     -- the point the pod looks at. udp:// and srt:// (a video lease) addresses
     -- (armatak_klv.lua); srt takes a second ffmpeg.
     klv = false,
+    -- KLV time: false sends UTC, true MISP time (ST 0603, 29 s ahead of UTC,
+    -- with the leap seconds beside it), as the standard wants.
+    klv_misp_time = false,
+    -- The security marking in the KLV (ST 0102). Nothing is sent without all
+    -- three:  { classification = 'UNCLASSIFIED', classifying_country = 'CA',
+    --           object_countries = 'CA' }
+    klv_security = nil,
     restart_s = 5,              -- restart a stream that stopped (1 at least; the wait doubles, to a minute, while it stops at once)
     -- A stream that stops sooner is tried again with the next encoder ('auto')
     -- or after a longer wait. Well over the 3 s ffmpeg waits for an SRT server
@@ -233,6 +240,13 @@ local function readFile(path)
     local s = f:read('*a')
     f:close()
     return s
+end
+
+local function writeFile(path, text)
+    local f = io.open(path, 'wb')
+    if not f then return false end
+    f:write(text); f:close()
+    return true
 end
 
 -- The viewport rectangle from DCS's selected monitor setup.
@@ -822,13 +836,7 @@ function S:set_klv(on)
     local d, path = self.dirs or {}, self:klv_file()
     local saved = false
     if path then
-        local write = d.klv_write or function(p, s)
-            local f = io.open(p, 'wb')
-            if not f then return false end
-            f:write(s); f:close()
-            return true
-        end
-        local ok, done = pcall(write, path, on and 'on\n' or 'off\n')
+        local ok, done = pcall(d.klv_write or writeFile, path, on and 'on\n' or 'off\n')
         saved = ok and done ~= false
     end
     if on ~= (self.o.klv and true or false) then
@@ -855,6 +863,35 @@ function S:klv_cannot(ro)
     return nil
 end
 
+-- The sensor and platform IDs of the KLV core identifier: made once by the DLL
+-- and kept in their own file, one pair per install. nil with an older DLL.
+function S:klv_core_id()
+    local d = self.dirs or {}
+    local path = d.klv_id_file or (d.writedir and (d.writedir .. 'Config\\ArmaTAK-TGP-klv-id.txt')) or nil
+    local function bytes(hex) return (hex:gsub('%x%x', function(x) return string.char(tonumber(x, 16)) end)) end
+    if path then
+        local ok, src = pcall(d.klv_read or readFile, path)
+        if ok and type(src) == 'string' then
+            local a, b = src:match('^(%x+)%s+(%x+)')
+            if a and #a == 32 and #b == 32 then return { sensor = bytes(a), platform = bytes(b) } end
+        end
+    end
+    if not self.core_id then
+        if not self.N.uuid then return nil end
+        local okA, a = pcall(self.N.uuid)
+        local okB, b = pcall(self.N.uuid)
+        if not (okA and okB and type(a) == 'string' and type(b) == 'string' and #a == 16 and #b == 16) then return nil end
+        self.core_id = { sensor = a, platform = b }
+    end
+    if path then
+        local function hex(x) return (x:gsub('.', function(c) return string.format('%02x', c:byte()) end)) end
+        local text = hex(self.core_id.sensor) .. '\n' .. hex(self.core_id.platform) .. '\n'
+        local ok, done = pcall(d.klv_write or writeFile, path, text)
+        if not ok or done == false then self.log('video: the KLV core identifier could not be saved') end
+    end
+    return self.core_id
+end
+
 -- With klv on, a relay in the DLL takes ffmpeg's output and adds the metadata.
 -- A udp:// stream goes from the relay to its address. For srt:// (a video
 -- lease) the relay hands it to a second ffmpeg on this PC, which publishes it.
@@ -879,7 +916,12 @@ function S:klv_open(ro)
         self:klv_note('klv: ' .. self.klv_fail)
         return ro
     end
-    self.klv = { id = id, K = K, next = 0, forward = srt and M.forward_command(ro, outPort) or nil }
+    local security = K.security(ro.klv_security)
+    if ro.klv_security and not security then
+        self.log('video: klv_security needs classification, classifying_country and object_countries; no marking is sent')
+    end
+    self.klv = { id = id, K = K, next = 0, forward = srt and M.forward_command(ro, outPort) or nil,
+                 security = security, core_id = self:klv_core_id() }
     self.log('video: KLV metadata on' .. (srt and ', through a second ffmpeg' or (', to ' .. host .. ':' .. port)))
     local r = {}
     for k, v in pairs(ro) do r[k] = v end
@@ -909,27 +951,35 @@ function S:klv_due(now) return self.id ~= nil and self.klv ~= nil and now >= sel
 
 -- The jet (pos, as for the PPLI) and its SPI, put into the stream. The look
 -- point is sent only while a sensor_types source owns the SPI. utc: epoch
--- seconds. Pitch and roll are sent as 0 and the pod's angles are given from a
--- level jet, which is consistent: the gateway does not read the attitude.
+-- seconds of the sample (default: the DLL's clock). What is not known is left
+-- out: pitch and roll (not read yet), and the field of view and target width
+-- unless the SPI says what the zoom is (hfov, vfov in degrees). The pod's
+-- angles are still given from a level jet.
 function S:klv_update(now, pos, spi, utc)
     if not self.klv or not pos or not pos.lat then return end
     self.klv.next = now + KLV_EVERY_S
+    local K = self.klv.K
+    local us = utc and utc * 1000000 or (self.N.utc_us and self.N.utc_us()) or os.time() * 1000000
     local f = {
-        time_us = (utc or os.time()) * 1000000,
+        time_us = math.floor(us + 0.5),
+        mission_id = K.MISSION_ID, security = self.klv.security, core_id = self.klv.core_id,
         platform = self.unit_type, sensor = self.unit_type == 'OH58D' and 'MMS' or 'TGP',
         coordinates = 'Geodetic WGS84',
-        platform_heading = pos.heading_deg or 0, platform_pitch = 0, platform_roll = 0,
-        sensor_lat = pos.lat, sensor_lon = pos.lon, sensor_alt = pos.alt_m or 0,
+        platform_heading = pos.heading_deg,
+        sensor_lat = pos.lat, sensor_lon = pos.lon, sensor_alt = pos.alt_m,
     }
+    if self.o.klv_misp_time then
+        f.time_us, f.leap_seconds = f.time_us + K.MISP_OFFSET_US, K.LEAP_SECONDS
+    end
     if type(spi) == 'table' and spi.lat and spi.lon and (self.o.sensor_types or {})[spi.source or ''] then
         local az, el, rng = M.look(pos, spi)
-        local fov = tonumber(self.o.sensor_fov) or 4
-        f.hfov, f.vfov = fov, fov
-        f.rel_azimuth, f.rel_elevation, f.rel_roll = (az - (pos.heading_deg or 0)) % 360, el, 0
-        f.slant_range = rng
-        f.center_lat, f.center_lon, f.center_elevation = spi.lat, spi.lon, spi.alt_m or 0
+        if pos.heading_deg then f.rel_azimuth, f.rel_roll = (az - pos.heading_deg) % 360, 0 end
+        if pos.alt_m and spi.alt_m then f.rel_elevation, f.slant_range = el, rng end
+        f.hfov, f.vfov = tonumber(spi.hfov), tonumber(spi.vfov)
+        if f.hfov and f.slant_range then f.target_width = 2 * f.slant_range * math.tan(math.rad(f.hfov / 2)) end
+        f.center_lat, f.center_lon, f.center_elevation = spi.lat, spi.lon, spi.alt_m
     end
-    pcall(self.N.klv_set, self.klv.id, self.klv.K.packet(f))
+    pcall(self.N.klv_set, self.klv.id, K.packet(f))
 end
 
 -- Can this aircraft stream at all (enabled, and a listed type)?
