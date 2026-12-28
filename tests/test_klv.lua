@@ -166,10 +166,16 @@ check('unknown target height is left out', tags[25] == nil and tags[19] == nil a
 local marking = { classification = 'UNCLASSIFIED', classifying_country = 'CA', object_countries = 'CA' }
 tags = sample({ klv_security = marking }, pos, spi, 1)
 check('marking from the settings', tags[48] and tags[48]:find('//CA', 1, true))
+-- a wrong setting sends nothing, and nothing is filled in
+for name, bad in pairs{ ['one part only'] = { classification = 'SECRET' }, ['an empty one'] = {}, ['a word'] = 'secret', ['true'] = true } do
+    said = {}
+    tags = sample({ klv_security = bad }, pos, spi, 1)
+    check('no marking from ' .. name .. ', and the log says why', tags[48] == nil
+        and table.concat(said, '|'):find('klv_security', 1, true))
+end
 said = {}
-tags = sample({ klv_security = { classification = 'UNCLASSIFIED' } }, pos, spi, 1)
-check('an incomplete marking is not sent, and the log says so', tags[48] == nil
-    and table.concat(said, '|'):find('klv_security', 1, true))
+tags = sample({ klv_security = false }, pos, spi, 1)
+check('false sends none, quietly', tags[48] == nil and not table.concat(said, '|'):find('klv_security', 1, true))
 
 -- the DLL's clock and random IDs
 local nat = {}
