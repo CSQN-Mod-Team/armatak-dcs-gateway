@@ -99,20 +99,31 @@ local function hornet(els)
     return view and ATFLIR[view][z] or nil
 end
 
--- Sniper, FLIR only (its TV view was never measured): 1.0X..4.0X
+-- Sniper, 1.0X..4.0X. In TV the view label reads TV instead of WIDE or NARO.
+-- XR is its own fixed view, measured at 1.0X: the label it needs, its angle.
+local SNIPER_XR = { ['W-XR'] = { 'WIDE', 1.5 }, ['N-XR'] = { 'NARO', 0.42 }, TVXR = { 'TV', 0.21 } }
+
 local function sniper(els)
     local x = tonumber((named(els, 'ATP_ZoomLevel') or ''):match('^(%d%.%d)X$'))
-    local sensor = says(els, set('WHOT', 'BHOT', 'TV'))
+    local flir = says(els, set('WHOT', 'BHOT'))
     local view = says(els, set('WIDE', 'NARO'))
-    if not x or x < 1 or not view or (sensor ~= 'WHOT' and sensor ~= 'BHOT') then return nil end
-    local xr = one(els, function(n, v)
-        return (n == 'ATP_XR_Processing_Label' and v ~= '') or v == 'W-XR' or v == 'N-XR'
-    end)
-    if xr then
-        if xr == 'W-XR' and view == 'WIDE' and x == 1 then return 1.5 end
+    local tv = false
+    for _, e in ipairs(els) do
+        if e[2] == 'TV' or e[2] == 'TVXR' then tv = true end
+    end
+    if tv then
+        if flir or view then return nil end
+        view = 'TV'
+    elseif not flir then
         return nil
     end
-    return (view == 'WIDE' and 4.5 or 1.25) / x
+    if not x or x < 1 or not view then return nil end
+    local xr = one(els, function(n, v) return (n == 'ATP_XR_Processing_Label' and v ~= '') or SNIPER_XR[v] ~= nil end)
+    if xr then
+        local m = SNIPER_XR[xr]
+        return (m and m[1] == view and x == 1) and m[2] or nil
+    end
+    return (view == 'NARO' and 1.25 or 4.5) / x
 end
 
 local function viper(els)
