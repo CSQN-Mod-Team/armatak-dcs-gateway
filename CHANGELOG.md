@@ -13,11 +13,10 @@ release time, rename "Unreleased" to the new version and date.
   people connect to, and it installs the hub, writes its settings with a new
   token, makes the certificate and a start shortcut, and can open Windows
   Firewall (docs/hub.md). Not yet used with a real dedicated server.
-- **Hub: any address can now send 9-lines** on UDP 17200 and TCP 8087, so
-  hosts no longer list their JTACs. On a server open to the internet that
-  includes strangers who find the ports. A host who set `allow` keeps that
-  list; one who never set it is now open. To limit it again, set `allow`
-  (docs/hub.md, "Who can task the jets").
+- Hub: when it refuses a 9-line sender or an ATAK/WinTAK connection because of
+  the address, the log now says so and names the setting to change. It names
+  one address a minute for each port and counts the rest. By default it still takes only this PC and
+  private networks; the setup tool now says that too.
 
 ## 0.9.1 - 2026-12-27 (prerelease)
 
