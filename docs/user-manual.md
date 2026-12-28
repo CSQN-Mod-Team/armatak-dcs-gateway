@@ -490,7 +490,7 @@ Set up the hub and the DCS server from the gateway release zip. The Open Mod Man
 
 The server PC must let you run extra programs. It needs Python 3.11 or later, and openssl to make a certificate. Git for Windows includes openssl.
 
-**Setup tool:** unzip the gateway release on the server PC and double-click `hub\Setup-Hub.cmd`. It asks for the server’s address and where the DCS server is, then does steps 1 to 5 and 7 for you, adds a shortcut to start the hub and can open the firewall. If Python or openssl is missing, it offers to install it. It ends with a list of what is left, such as forwarding ports on your router. To update the hub, run it again from the newer release; your settings are kept. It has not yet been used with a real dedicated server.
+**Setup tool** (in releases after 0.9.1, not in 0.9.1 or earlier): unzip the gateway release on the server PC and double-click `hub\Setup-Hub.cmd`. It asks for the server’s address and where the DCS server is, then does steps 1, 2 and 4 to 7 for you (6 and 7 only when the DCS server is on the same PC), adds a shortcut to start the hub and can open the firewall. If Python or openssl is missing, it offers to install it. It leaves step 3, who may send, to you. It ends with a list of what is left, such as forwarding ports on your router. To update the hub, run it again from the newer release; your settings are kept. It has not yet been used with a real dedicated server.
 
 To set up by hand instead:
 
@@ -503,7 +503,7 @@ public_url = "wss://<server address>:17300/sadl"
 admin_token = "<long random token>"
 ```
 
-3. Decide who may send 9-lines. By default anyone who can reach ports 8087 and 17200 can. See Who can send 9-lines below.
+3. Decide who may send 9-lines. After version 0.9.1, by default anyone who can reach ports 8087 and 17200 can. See Who can send 9-lines below.
 4. Make the certificate. You do this once. On Windows, run it from Git Bash if the normal command prompt cannot find openssl.
 
 ```
@@ -555,7 +555,9 @@ This replaces steps 6, 7 and 9 above. If the server has more than one Saved Game
 
 ### Who can send 9-lines
 
-Anyone who can reach TCP 8087 or UDP 17200 can send tasking to your jets. On 8087 they can also see where every jet and JTAC is. Neither port asks for a password, and by default the traffic is not encrypted. On a server open to the internet, that includes strangers who find the ports.
+**This depends on the hub’s version.** Version 0.9.1 and earlier, unless you set `allow`, accept only addresses on the same PC or a private network. Versions after 0.9.1 (not released yet) accept **any address** unless you set `allow`. An update keeps your `sadl-hub.toml`, so a hub that never had `allow` set becomes open. A development build after 0.9.1 still calls itself 0.9.1: if the hub’s log warns `allow = any on` when it starts, it accepts any address.
+
+Anyone the hub accepts on TCP 8087 or UDP 17200 can send tasking to your jets. On 8087 they can also see where every jet and JTAC is. Neither port asks for a password, and by default the traffic is not encrypted. On a server open to the internet with no `allow` list on a version after 0.9.1, that includes strangers who find the ports.
 
 To limit who can send, add a list of addresses to the `[jtac_udp]` part that is already in `sadl-hub.toml`. Do not add a second `[jtac_udp]`:
 
@@ -587,7 +589,7 @@ If ATAK users see the Arma map, also set `frame = "arma"` in the `[cot_tcp]` par
 Both are off by default. `docs/hub.md` in the release has the steps.
 
 - **TAK Server:** the hub can connect to your TAK Server, so its users can send 9-lines to the jets without a second connection. Anyone in the groups you give the hub’s certificate can task the jets.
-- **Client certificates:** port 8087 can use TLS, with a certificate for each JTAC. TABTAK needs this to connect. It then shows the jets, but a 9-line from TABTAK names no jet, so it waits in the queue.
+- **Client certificates:** port 8087 can use TLS, with a certificate for each JTAC. TABTAK needs this to connect. It then shows the jets. To task one, choose it under **Send to** on TABTAK’s 9-line page (TABTAK 0.9.46 or later). A 9-line left on Everyone names no jet, so it waits in the queue. This has not been tried between a real TABTAK and the hub.
 
 ### What each person does
 
@@ -699,7 +701,7 @@ Start with the pilot’s log, `Saved Games\DCS\Logs\ArmaTAK-SADL.log`. It record
 | `bind failed (10013)` | WinTAK holds port 6969 | Close WinTAK, or use port 4349 (see Settings) |
 | `ignored 9-line for X (player unit is Y)` | The 9-line names another aircraft | Send it to the right contact, or correct `armatak_dcsUnit` |
 | `ignored broadcast 9-line` | The 9-line names no aircraft | Send it to the jet’s contact |
-| `ignored stale 9-line` | It took over two minutes to arrive, or the sender’s clock is more than an hour behind | Send it again and check the clocks |
+| `ignored 9-line <id>, stale:` | It took over two minutes to arrive, or the sender’s clock is more than an hour behind | Send it again and check the clocks |
 | `no Link 16 traffic from the jet yet` | A Hornet or Viper has just powered up its datalink | Check that Link 16 is on, wait 15 seconds and send again |
 | `refused (not in input_allow)` | The sender’s address is not allowed | Add it to `input_allow` |
 | REJECTED for a TEXT message | Hornets and Vipers cannot show text | Send the 9-line, and pass the text by radio |

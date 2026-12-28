@@ -32,7 +32,8 @@ out to the TAK Server.
 
 ## Set up a server
 
-**On Windows, double-click `hub\Setup-Hub.cmd`** in the unzipped release. It
+**On Windows, double-click `hub\Setup-Hub.cmd`** in the unzipped release (in
+releases after 0.9.1; until then it is only in the repository). It
 asks for the hub's public address and where the DCS server is, then does steps
 1, 2 and 5 below (and 4, if you leave "Start the hub now" ticked). It installs
 to `DCS-Data-Gateway-Hub` in your user folder, makes a long random token, makes
@@ -56,7 +57,7 @@ By hand:
    Windows has one); or bring your own certificate and key.
 3. Forward or open TCP **17300** (pilots) and **8087** (ATAK/WinTAK) to the
    hub, and UDP **17200** if Arma/ArmaTAK JTACs connect from outside.
-   By default **anyone who can reach those two ports can task the jets**; see
+   After 0.9.1, by default **anyone who can reach those two ports can task the jets**; see
    *Who can task the jets* below to limit that.
 4. `python sadl_hub.py -c sadl-hub.toml`. It logs `gateway hub ... up` with the pin.
 5. The DCS server, when the hub runs on the same machine (for another machine
@@ -152,6 +153,14 @@ URLs end up in browser history and proxy logs.
 
 ## Who can task the jets
 
+This section describes `main` after 0.9.1, which is not released yet. **0.9.1
+and earlier are different:** with `allow` not set, they accept only loopback
+and private network addresses. Updating a hub keeps its `sadl-hub.toml`, so a
+host who never set `allow` becomes open to any address on the update.
+`main` still calls itself 0.9.1, so the version number does not tell them
+apart. The log does: at start, a hub with an input open to any address warns
+`allow = any on ...`.
+
 Anyone who can send to UDP 17200 or connect to TCP 8087 can task every jet of
 that input's coalition, and on 8087 can read every jet's and EUD's position
 (`relay_between_euds`). Neither port asks for a password, and **by default
@@ -166,6 +175,13 @@ under `[jtac_udp]` and `[cot_tcp]`:
 | `["203.0.113.7/32", "198.51.100.0/24"]` | only these addresses (add `"127.0.0.1/32"` to keep local tests working) |
 | `["any"]` | anyone, the same as not set; the hub logs a warning at start |
 | `[]` | no one |
+
+To get what 0.9.1 and earlier did by default, set this under both
+`[jtac_udp]` and `[cot_tcp]`:
+
+```toml
+allow = ["127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"]
+```
 
 The EUD port also takes at most `cot_tcp.max_conns_per_addr` (4) connections
 from one address and `cot_tcp.max_conns` (64) in all, and closes one that
@@ -365,10 +381,10 @@ a Data Sync error, because the hub has no missions; that is expected.
 protocol SSL. Import `truststore.p12` as the trust store and `<name>.p12` as the
 client certificate; both passwords are `atakatak`. Do not use enrollment.
 
-**What TABTAK cannot do yet.** TABTAK sends a 9-line with no addressee, so the
-hub puts it in the unassigned queue and tells the sender. A TABTAK user gets the
-jets' positions, but tasking a jet from TABTAK still goes through ArmaTAK.
-ATAK and WinTAK send to the jet's contact.
+**Sending a 9-line from TABTAK** (0.9.46 or later): on the 9-line page choose
+the jet under **Send to**. The default, Everyone, names no jet, so the hub puts
+that 9-line in the unassigned queue and tells the sender. This has not been
+tried between a real TABTAK and the hub.
 
 To take one JTAC's access away, delete `eud-ca.pem` and `eud-ca.key`, run the
 command again for everyone who stays, hand out the new folders and restart the
@@ -462,8 +478,8 @@ JSON text messages on the WebSocket.
 
 | Direction | Message |
 |---|---|
-| client -> hub | `{"type":"hello","version":1,"code":"...","unit":"Hog 1-1","mod":"armatak-sadl","dll":"armatak_sadl 0.5.0"}` |
-| hub -> client | `{"type":"welcome","version":1,"hub":"0.1.0","unit":"Hog 1-1","side":2,"cot_uid":"DCS-Hog_1-1","time_ms":1796700000000}` or `{"type":"error","reason":"..."}` |
+| client -> hub | `{"type":"hello","version":1,"code":"...","unit":"Hog 1-1","mod":"armatak-sadl","dll":"armatak_sadl 0.9.1"}` |
+| hub -> client | `{"type":"welcome","version":1,"hub":"0.9.1","unit":"Hog 1-1","side":2,"cot_uid":"DCS-Hog_1-1","time_ms":1796700000000}` or `{"type":"error","reason":"..."}` |
 | hub -> client | `{"type":"deliver","ref":"H1a2b...","msg":{cas_request or dl_message},"hub_ms":1796700000000}` |
 | hub -> client | `{"type":"cot","ref":"H...","xml":"<event ...nineline...>","context":["<event IP point>", ...],"hub_ms":...}` |
 | client -> hub | `cas_status` / `cas_response` / `dl_status` as on UDP 17201, plus `"ref"` |
