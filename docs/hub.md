@@ -162,13 +162,13 @@ that input's coalition, and on 8087 can read every jet's and EUD's position
 | --- | --- |
 | not set (default) | loopback and private LAN: 127.0.0.0/8, 10/8, 172.16/12, 192.168/16, ::1, fc00::/7 |
 | `["203.0.113.7/32", "198.51.100.0/24"]` | only these addresses (add `"127.0.0.1/32"` to keep local tests working) |
-| `["any"]` | anyone; the hub logs a warning at start. Only on a private network or behind a VPN |
+| `["any"]` | anyone; the hub logs a warning at start. Only on a private network, behind a VPN or, on 8087, with `client_ca` set |
 | `[]` | no one |
 
 A list you set replaces the default, so include your local network too if
 JTACs send from it. When the hub refuses an address it logs `refused <address>,
-not in allow`, at most once a minute for each port, and `rejected_inputs` on
-the status page goes up.
+not in allow`. It names one address a minute for each port and counts the rest,
+and `rejected_inputs` on the status page goes up.
 
 The EUD port also takes at most `cot_tcp.max_conns_per_addr` (4) connections
 from one address and `cot_tcp.max_conns` (64) in all, and closes one that

@@ -14,8 +14,8 @@ release time, rename "Unreleased" to the new version and date.
   token, makes the certificate and a start shortcut, and can open Windows
   Firewall (docs/hub.md). Not yet used with a real dedicated server.
 - Hub: when it refuses a 9-line sender or an ATAK/WinTAK connection because of
-  the address, the log now says so and names the setting to change, at most
-  once a minute for each port. By default it still takes only this PC and
+  the address, the log now says so and names the setting to change. It names
+  one address a minute for each port and counts the rest. By default it still takes only this PC and
   private networks; the setup tool now says that too.
 
 ## 0.9.1 - 2026-12-27 (prerelease)

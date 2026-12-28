@@ -1009,7 +1009,7 @@ class Hub:
         self.video = VideoLeases(cfg.get("video") or {}, cfg["hub"]["log_dir"])
         self.tasks: set = set()
         self.stats = {"tasked": 0, "delivered": 0, "unassigned": 0, "fallback": 0, "rejected_inputs": 0}
-        self.refused_at: dict[str, float] = {}   # input -> when a refused address was last logged
+        self.refused_at: dict[str, tuple[float, int]] = {}   # input -> (when a refusal was last logged, refused since)
 
     # ---------------------------------------------------------- map placement
     def pos_out(self, lat: float, lon: float, frame: str) -> tuple[float, float, str]:
@@ -1693,10 +1693,16 @@ class Hub:
         (forged) addresses cannot fill the log."""
         self.stats["rejected_inputs"] += 1
         now = time.monotonic()
-        if now - self.refused_at.get(name, -60.0) >= 60:
-            self.refused_at[name] = now
-            log.warning("%s: refused %s, not in allow. If it is one of your JTACs, add \"%s\" to allow under [%s] "
-                        "and restart the hub", name, host, host, name)
+        last, more = self.refused_at.get(name, (-60.0, 0))
+        if now - last < 60:
+            self.refused_at[name] = (last, more + 1)
+            return
+        self.refused_at[name] = (now, 0)
+        ip = ipaddress.ip_address(host.split("%")[0])
+        host = str(getattr(ip, "ipv4_mapped", None) or ip)      # as `allow` must name it
+        log.warning("%s: refused %s, not in allow%s. To let a JTAC in, list the address in allow under [%s] and restart "
+                    "the hub. A list you set replaces the default, so keep 127.0.0.1/32 and your local network in it",
+                    name, host, f" ({more} more refused since the last line like this)" if more else "", name)
 
     # ---------------------------------------------------------- JTAC UDP (cas_request JSON)
     def on_udp(self, data: bytes, addr):
