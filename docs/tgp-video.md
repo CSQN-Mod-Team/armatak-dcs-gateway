@@ -464,9 +464,12 @@ without one it listens (`mode=listener`), as before.
 - The stream is only as good as the exported MFCD: its size sets the detail.
 - The field of view follows the pod's zoom in the A-10C (Litening), F/A-18C
   (Litening, ATFLIR) and F-16C (Litening, Sniper FLIR), with the pod page on
-  the right display. It goes into the map cone and the KLV. Elsewhere (the
-  AH-64D, the OH-58D, the page on another display) the cone uses `sensor_fov`
-  and the KLV leaves the field of view out.
+  the right display. It goes into the map cone and the KLV.
+- AH-64D, front seat with the TADS as the sight: the view is unknown until you
+  first press the field of view switch (W, M, N or Z). In the back seat it is
+  never known.
+- Where the angle is not known (those, the OH-58D, a pod page on another
+  display) the cone uses `sensor_fov` and the KLV leaves the field of view out.
 - With the gateway hub, the PPLI reaches ATAK through the hub, but the video does
   not: `url` / `advertise_url` must be reachable from the EUD (RTSP server on
   the WAN, or a VPN). A CloudTAK lease (above) is such a server.

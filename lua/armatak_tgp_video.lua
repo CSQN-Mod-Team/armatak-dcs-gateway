@@ -100,7 +100,7 @@ M.DEFAULTS = {
     hub_lease = true,
     sensor = true,              -- <sensor> line of sight while the TGP owns the SPI
     -- degrees, when the pod's zoom cannot be read (armatak_pod_fov.lua; never
-    -- in the AH-64D or OH-58D). While it can, the live angle is sent instead.
+    -- in the OH-58D). While it can, the live angle is sent instead.
     sensor_fov = 4,
     sensor_types = { TGP = true },
     -- true: put KLV metadata (MISB ST 0601) into the stream, so ATAK can mark
@@ -904,6 +904,7 @@ end
 -- -> the options to give ffmpeg (ro unchanged without a relay)
 local KLV_EVERY_S = 0.2
 local FOV_EVERY_S = 0.5   -- how often the pod page is read for its zoom
+local APACHE = 'AH-64D_BLK_II'
 function S:klv_open(ro)
     self:klv_close()
     self.klv_fail = nil
@@ -965,12 +966,25 @@ function S:live_fov()
         self.fov_read = c
         local ok, F = pcall(require, 'armatak_pod_fov')
         local id = ok and F.indication_id(unit)
-        if id then
+        if unit == APACHE and self.dirs.apache then
+            local okA, h, v = pcall(self.dirs.apache.fov, self.dirs.apache)
+            if okA then c.h, c.v = h, v end
+        elseif id then
             local okR, text = pcall(read, id)
             if okR then c.h, c.v = F.fov(unit, text) end
         end
     end
     return c.h, c.v
+end
+
+-- Every frame: the Apache's view switch shows only while it is held.
+function S:frame(now)
+    if self.unit_type == APACHE and self.dirs and self.dirs.apache then self.dirs.apache:frame(now) end
+end
+
+function S:forget_view()
+    self.fov_read = nil
+    if self.dirs and self.dirs.apache then self.dirs.apache:forget() end
 end
 
 -- Is it time for new metadata?
@@ -1144,6 +1158,7 @@ end
 function S:reset(reason)
     self:stop(reason)
     self.unit_type, self.unit_name = nil, nil
+    self:forget_view()
     self:fresh(true)
     self:leases_retry()
 end
@@ -1175,6 +1190,7 @@ function S:tick(now, unit_type, unit_name)
     if unit_type ~= self.unit_type or unit_name ~= self.unit_name then
         if self.id then self:stop('aircraft ' .. tostring(unit_type) .. ' ' .. tostring(unit_name)) end
         self.unit_type, self.unit_name = unit_type, unit_name
+        self:forget_view()
         self:fresh()
     end
     if not self:wanted(unit_type) then

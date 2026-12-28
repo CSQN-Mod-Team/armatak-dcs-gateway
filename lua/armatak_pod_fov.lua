@@ -6,8 +6,8 @@
 --
 -- The angles are the full width of the picture, measured in DCS. Anything the
 -- page does not say clearly (another page, another pod, a view that was never
--- measured) gives nil: an angle is not guessed. Aircraft that are not listed
--- (AH-64D, OH58D) have no readable zoom.
+-- measured) gives nil: an angle is not guessed. The OH58D has no readable zoom.
+-- The AH-64D's view is on no page: M.apache below watches the view switch.
 local M = {}
 
 -- list_indication device of the right display, by DCS type
@@ -168,6 +168,73 @@ function M.reader(export, net, log)
         if by and by ~= how then how = by; log('video: pod page read with ' .. by) end
         return text
     end
+end
+
+-- ------------------------------------------- AH-64D TADS, front seat (CPG)
+-- The view switch shows only while it is held (cockpit arguments 492 and 493),
+-- so it is read every frame and the last press remembered. Unknown, and so no
+-- angle: before the first press, in the back seat (nothing shows the view the
+-- AI gunner takes), or when the TADS is not the sight.
+local APACHE = {
+    FLIR = { W = 34, M = 6.8, N = 2.1, Z = 1.0 },
+    TV = { W = 2.7, M = 2.7, N = 0.62, Z = 0.31 },
+}
+local APACHE_SQUARE = 0.87   -- the picture's height against its width
+local TADS_PAGE = 20         -- the indication with the sight and sensor
+local SEAT_EVERY_S = 0.5
+
+local ARGS_CODE = 'local d = GetDevice(0) if not d or not d.get_argument_value then return "" end '
+    .. 'return tostring(d:get_argument_value(492)) .. " " .. tostring(d:get_argument_value(493))'
+-- cockpit param SEAT: 1 in front, 0 in back
+local SEAT_CODE = 'local p = list_cockpit_params() '
+    .. 'return tostring(p):match([[%f[%w_]SEAT"?%s*[:=]%s*"?([%d%.]+)]]) or ""'
+M.SEAT_CODE = SEAT_CODE
+
+local Apache = {}
+Apache.__index = Apache
+
+-- net: DCS's table; get: a M.reader. -> :frame(now), :fov(), :forget()
+function M.apache(net, get, log)
+    return setmetatable({ net = net, get = get, log = log }, Apache)
+end
+
+function Apache:run(code)
+    local ok, s, good = pcall(self.net.dostring_in, 'export', code)
+    if ok and good ~= false and type(s) == 'string' then return s end
+    if not self.failed then
+        self.failed = true
+        self.log('video: the Apache cockpit cannot be read (' .. tostring(s) .. '); its field of view is not sent')
+    end
+end
+
+function Apache:forget() self.view, self.front, self.seat_at = nil, false, nil end
+
+function Apache:frame(now)
+    local a, b = (self:run(ARGS_CODE) or ''):match('^(%S+) (%S+)$')
+    a, b = tonumber(a), tonumber(b)
+    if not a or not b then return self:forget() end
+    if not self.seat_at or now < self.seat_at or now - self.seat_at >= SEAT_EVERY_S then
+        self.seat_at = now
+        self.front = tonumber(self:run(SEAT_CODE) or '') == 1
+        if not self.front then self.view = nil end
+    end
+    if not self.front then return end
+    if b > 0.5 then self.view = 'W'
+    elseif a < -0.5 then self.view = 'M'
+    elseif b < -0.5 then self.view = 'N'
+    elseif a > 0.5 then self.view = 'Z' end
+end
+
+-- -> hfov, vfov in degrees, or nil
+function Apache:fov()
+    if not self.view or not self.front then return nil end
+    local text = self.get(TADS_PAGE)
+    if type(text) ~= 'string' then return nil end
+    local els = elements(text)
+    local angles = APACHE[named(els, 'SelectedSensor') or '']
+    if not angles or named(els, 'SightSelectStatus') ~= 'TADS' then return nil end
+    local h = angles[self.view]
+    return h, h * APACHE_SQUARE
 end
 
 return M

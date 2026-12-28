@@ -307,10 +307,12 @@ elseif TV and N.proc_start and type(cfg.tgp_video) == 'table' then
     cfg.tgp_video.log_path = cfg.tgp_video.log_path or (WD .. 'Logs\\ArmaTAK-TGP-ffmpeg.log')
     local inst = lfs.currentdir() or ''
     if inst ~= '' and not inst:match('[\\/]$') then inst = inst .. '\\' end
+    local page = okFOV and FOV.reader(Export, net, N.log) or nil   -- a cockpit display's text
     tgp = TV.new(cfg.tgp_video, N, N.log, { writedir = WD, installdir = inst ~= '' and inst or nil,
                                          outputs = N.display_outputs,
                                          -- the pod page's text, for its zoom
-                                         indication = okFOV and FOV.reader(Export, net, N.log) or nil,
+                                         indication = page,
+                                         apache = okFOV and FOV.apache(net, page, N.log) or nil,
                                          player = function() return net.get_player_info(net.get_my_player_id(), 'name') end,
                                          -- a video lease from the server's hub (the link is made further down)
                                          hub_send = function(t) return tgpHubSend ~= nil and tgpHubSend(t) end,
@@ -1740,6 +1742,10 @@ end
 
 function cb.onSimulationFrame()
     local now = DCS.getRealTime()
+    if tgp then   -- before the poll interval: a switch press is short
+        local okF, errF = pcall(tgp.frame, tgp, now)
+        if not okF then N.log('video frame error: ' .. tostring(errF)) end
+    end
     if now < nextPoll then return end
     nextPoll = now + cfg.poll_interval
     SLOW.on = (cfg.slow_tick_ms or 50) > 0
