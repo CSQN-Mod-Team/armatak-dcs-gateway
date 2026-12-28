@@ -100,5 +100,12 @@ N.stop()
 check('restart after stop', N.start('127.0.0.1', port))
 N.stop()
 
+-- KLV's clock and IDs
+local us = N.utc_us and N.utc_us() or 0
+check('utc_us is the PC clock in microseconds', math.abs(us / 1e6 - os.time()) < 2, us)
+local a, b = N.uuid and N.uuid(), N.uuid and N.uuid()
+check('uuid: 16 random bytes, version 4', type(a) == 'string' and #a == 16 and a ~= b
+    and math.floor(a:byte(7) / 16) == 4 and math.floor(a:byte(9) / 64) == 2)
+
 print(string.format('%d passed, %d failed', passed, failed))
 if failed > 0 then error('tests failed') end
