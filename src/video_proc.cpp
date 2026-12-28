@@ -8,6 +8,11 @@
 //   proc_quit(id [, grace_ms])                   -- presses 'q' (ffmpeg: finish and
 //            exit) and returns at once; a child still there after grace_ms (10000)
 //            is terminated with exit code PROC_KILLED. Poll proc_alive for the end.
+//   id, local_port, port = klv_start(host, port [, ttl [, iface]])  -- the KLV
+//            relay (klv_relay.h): ffmpeg sends to 127.0.0.1:local_port; port 0:
+//            a free port on this PC is chosen and returned
+//   klv_set(id, packet)                          -- the metadata to put in
+//   klv_stop(id)
 //
 // ffmpeg is asked to quit, not killed, because a kill takes its GPU work (the
 // NVENC session and the Desktop Duplication capture) away in the middle: the
@@ -25,6 +30,7 @@
 #include <string>
 #include <vector>
 #include "../recon/lua51.h"
+#include "klv_relay.h"
 
 extern "C" __declspec(dllimport) const char* luaL_optlstring(lua_State*, int, const char*, size_t*);
 extern "C" __declspec(dllimport) void lua_rawseti(lua_State*, int, int);
@@ -40,6 +46,9 @@ std::mutex g_mx;
 std::map<int, Child> g_children;
 int g_nextId = 1;
 HANDLE g_job = nullptr;
+// Raw pointers on purpose: at process exit without a lua_close the relay
+// threads are already gone, and destroying a joinable std::thread terminates.
+std::map<int, klv::Relay*> g_relays;
 
 std::wstring widen(const char* s) {
     if (!s || !*s) return std::wstring();
@@ -267,6 +276,46 @@ int l_display_outputs(lua_State* L) {
     return 1;
 }
 
+int l_klv_start(lua_State* L) {
+    const char* host = luaL_checklstring(L, 1, nullptr);
+    int port = static_cast<int>(luaL_checknumber(L, 2));
+    const int ttl = static_cast<int>(luaL_optnumber(L, 3, 1));
+    const char* iface = luaL_optlstring(L, 4, "", nullptr);
+    int local = 0;
+    std::string err;
+    klv::Relay* r = klv::open(host, port, ttl, iface, local, err);
+    if (!r) { lua_pushnil(L); lua_pushstring(L, err.c_str()); return 2; }
+    std::lock_guard<std::mutex> lk(g_mx);
+    int id = g_nextId++;
+    g_relays[id] = r;
+    lua_pushinteger(L, id);
+    lua_pushinteger(L, local);
+    lua_pushinteger(L, port);
+    return 3;
+}
+
+int l_klv_set(lua_State* L) {
+    int id = static_cast<int>(luaL_checknumber(L, 1));
+    size_t n = 0;
+    const char* s = luaL_checklstring(L, 2, &n);
+    std::lock_guard<std::mutex> lk(g_mx);
+    auto it = g_relays.find(id);
+    if (it != g_relays.end()) klv::set(it->second, std::string(s, n));
+    lua_pushboolean(L, it != g_relays.end());
+    return 1;
+}
+
+int l_klv_stop(lua_State* L) {
+    int id = static_cast<int>(luaL_checknumber(L, 1));
+    std::lock_guard<std::mutex> lk(g_mx);
+    auto it = g_relays.find(id);
+    if (it == g_relays.end()) { lua_pushboolean(L, 0); return 1; }
+    klv::close(it->second);
+    g_relays.erase(it);
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
 }  // namespace
 
 // Stops every child (gateway shutdown): those that take keys get
@@ -283,12 +332,15 @@ void proc_stop_all() {
         closeChild(kv.second);
     }
     g_children.clear();
+    for (auto& kv : g_relays) klv::close(kv.second);
+    g_relays.clear();
 }
 
 void proc_open(lua_State* L) {
     static const luaL_Reg fns[] = {
         {"proc_start", l_proc_start}, {"proc_alive", l_proc_alive}, {"proc_stop", l_proc_stop},
         {"proc_quit", l_proc_quit},
+        {"klv_start", l_klv_start}, {"klv_set", l_klv_set}, {"klv_stop", l_klv_stop},
         {"display_outputs", l_display_outputs},
         {nullptr, nullptr}};
     luaL_register(L, "armatak_sadl", fns);

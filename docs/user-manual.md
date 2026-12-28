@@ -4,7 +4,7 @@ Dec 26, 2026
 
 DCS Data Gateway puts a JTAC’s 9-line on the datalink pages of a DCS jet, and sends the jet’s position and targeting pod video back to the JTAC.
 
-This manual is for version 0.9.0. Before that version, the gateway was called the ArmaTAK or SADL gateway. Folders, files and the Open Mod Manager package still have those names.
+This manual is for version 0.9.1. Before version 0.9.0, the gateway was called the ArmaTAK or SADL gateway. Folders, files and the Open Mod Manager package still have those names.
 
 ## At a glance
 
@@ -61,7 +61,7 @@ OMM does not check the gateway’s release signature. It only checks that the do
 
 1. Start DCS and take a slot in a supported jet.
 2. Press **Ctrl+Shift+D**. The gateway window opens. Its title is DCS DATA GATEWAY.
-3. Open `Saved Games\DCS\Logs\ArmaTAK-SADL.log`. A working install shows `armatak_sadl 0.9.0 loaded`, then your unit’s name after `player unit:`.
+3. Open `Saved Games\DCS\Logs\ArmaTAK-SADL.log`. A working install shows `armatak_sadl 0.9.1 loaded`, then your unit’s name after `player unit:`.
 
 On your first flight, a small “DCS Data Gateway is ready” message also shows at the top of the screen for 15 seconds. It shows only once.
 
@@ -434,13 +434,27 @@ With the hub or a token, the TGP VIDEO tab shows GETTING LEASE while it waits, t
 
 &#91;image: The TGP VIDEO tab before streaming, with START STREAM and OFF, and while streaming, with STOP STREAM and a running time\]
 
-The TGP VIDEO tab before and after pressing START STREAM. This stream goes to a test address on the same PC.
+The TGP VIDEO tab before and after pressing START STREAM. This stream goes to a test address on the same PC. The pictures are from version 0.9.0, so they do not show the KLV MARKER button.
 
 The shortcut changes DCS’s display settings for that session and puts them back when DCS closes. After a crash, start the shortcut again, or open PowerShell and run the line below. Either one puts them back.
 
 ```
 & "$env:USERPROFILE\Saved Games\DCS\Mods\tech\ArmaTAK-SADL\Start-DCS-TGP.cmd" -Restore
 ```
+
+### Mark the pod’s look point in ATAK
+
+The **KLV MARKER** button on the TGP VIDEO tab, new in 0.9.1, adds position data to the video so that ATAK can mark the point the pod is looking at. It is off at first. Nobody has tried it in DCS or with ATAK yet.
+
+1. Open the TGP VIDEO tab and press **KLV MARKER: OFF**. It changes to **KLV MARKER: ON**. If a stream is running, it restarts.
+2. Press **START STREAM** if you are not streaming yet.
+3. In the A-10C II, make the TGP your SPI. The look point is only sent while it is.
+
+- **Aircraft:** only the A-10C II sends a look point. Other jets send just their own position.
+- **Stream address:** it works on the local network (`udp://`) and on a video lease. If you set your own `rtsp://` or `rtmp://` address in the settings file, the video goes out without the data. The tab tells you when that happens.
+- **Video lease:** ATAK’s manual describes the marker for live UDP video only, so ATAK may not show it on a lease.
+
+The gateway remembers your choice the next time you start DCS. The button counts before the `klv` setting; see Video settings.
 
 ### Watch the video
 
@@ -582,12 +596,12 @@ A 9-line for a jet without the mod becomes an F10 mark and a text message. A 9-l
 
 ### Which version each PC needs
 
-Use the 0.9.0 gateway on every PC, with an ArmaTAK build from the 0.8.0 release. Do not mix it with older versions. That ArmaTAK build can get line 3 wrong in a helicopter 9-line that starts from a BP, because it takes the distance as nautical miles. Until there is a newer ArmaTAK build, pass that distance by radio.
+Use the 0.9.1 gateway on every PC, with an ArmaTAK build from the 0.8.0 release. Do not mix it with older versions. That ArmaTAK build can get line 3 wrong in a helicopter 9-line that starts from a BP, because it takes the distance as nautical miles. Until there is a newer ArmaTAK build, pass that distance by radio.
 
 | PC | Needs |
 | --- | --- |
-| Pilot | DCS Data Gateway 0.9.0, from Open Mod Manager or the release zip |
-| DCS server and hub | DCS Data Gateway 0.9.0 release zip, which includes the hub |
+| Pilot | DCS Data Gateway 0.9.1, from Open Mod Manager or the release zip |
+| DCS server and hub | DCS Data Gateway 0.9.1 release zip, which includes the hub |
 | JTAC in Arma, standard edition | ArmaTAK from `armatak-1.1.1.0-gw0.8.0.zip` |
 | JTAC in Arma, cTab edition | ArmaTAK from `armatak-ctab-1.1.1.0-gw0.8.0.zip` |
 | Arma server that checks signatures | The new `.bikey` from that zip’s `keys` folder, copied to the server’s `keys` folder |
@@ -618,7 +632,7 @@ The server side logs to `Logs\ArmaTAK-SADL-hub.log`. Targeting pod video does no
 Test the pairing on its own first. Nothing else works without it, and it needs only one pilot.
 
 1. **Prepare the missions.** In DCS, add one A-10C II slot on the blue side and note its unit name. In Arma, place a proxy aircraft on the JTAC’s side and set its `armatak_dcsUnit` to that exact name, as shown under JTACs.
-2. **Check the pairing.** Have a pilot with 0.9.0 join and take the slot. Their `ArmaTAK-SADL.log` should show the hub state change to `linked`, normally within a minute. The hub logs `linked` with the unit name too.
+2. **Check the pairing.** Have a pilot with 0.9.1 join and take the slot. Their `ArmaTAK-SADL.log` should show the hub state change to `linked`, normally within a minute. The hub logs `linked` with the unit name too.
 3. **Repeat it with pure scripts on**, if your server uses them.
 4. **Send one 9-line.** Have a JTAC on a different home connection send it to the proxy aircraft’s contact.
 5. **Answer it.** The pilot presses WILCO on the TAD, and the JTAC should get a chat message such as `HOG11: WILCO after 4 s`.
@@ -664,6 +678,7 @@ These go inside `tgp_video = { }`.
 | `enabled` | `true` | Turns the video feature on or off |
 | `autostart` | `false` | Starts streaming without pressing START STREAM |
 | `mux_delay_s` | `0.1` | Keeps the video delay short. Set it to false if a player stutters |
+| `klv` | `false` | Adds the look point data for ATAK to the video. A choice made with the KLV MARKER button is used instead |
 | `fps`, `height`, `bitrate_k` | 25, 480, 1500 | Picture quality and network load |
 | `viewport` | Right-hand display | Streams another display, for example `{ ['AH-64D_BLK_II'] = { 'RIGHT_MFCD' } }` for the Apache pilot’s seat |
 
@@ -702,7 +717,7 @@ Start with the pilot’s log, `Saved Games\DCS\Logs\ArmaTAK-SADL.log`. It record
 | --- | --- |
 | Hub never logs `server hook authenticated` | The hub is running, `ArmaTAK-SADL-hub.lua` is in the Saved Games folder the server really uses, and both files have the same `admin_token` |
 | Hub logs `server hook ... bad hello` | The two `admin_token` values differ |
-| Pilot’s log never mentions the hub | The pilot has 0.9.0, and the server’s `ArmaTAK-SADL-hub.log` shows `pairing for` that jet. If it does, the pairing message is not reaching the pilot; try with pure scripts off |
+| Pilot’s log never mentions the hub | The pilot has 0.9.1, and the server’s `ArmaTAK-SADL-hub.log` shows `pairing for` that jet. If it does, the pairing message is not reaching the pilot; try with pure scripts off |
 | Pilot’s log shows `connecting`, then `retry in` | TCP 17300 is open and forwarded, and `public_url` has the address pilots can reach |
 | JTAC gets no message at all | The 9-line never reached the hub. Check Send 9-lines to DCS, the Gateway address, UDP 17200 and the allowed list. If `rejected_inputs` goes up on the hub’s status page, the JTAC’s address is probably not on the list |
 | JTAC gets NOT DELIVERED, NOT IN THE COCKPIT, CANCELLED or NO ANSWER | See the message table under JTACs |
@@ -742,11 +757,12 @@ Without GitHub, press **Save the zip only** or **Copy the report text**, and sen
 
 The basic 9-line has worked in all four jets. The A-10C II, AH-64D and F/A-18C were confirmed by a pilot, and the F-16C in an automated run. Those tests used versions before 0.8.0.
 
-No pilot has flown 0.9.0 yet. It passed an automated run in DCS 2.9.34 on 26 December 2026, in the A-10C II, F/A-18C, F-16C and AH-64D, with pod video from the A-10C II.
+No pilot has flown 0.9.0 or 0.9.1 yet. Version 0.9.0 passed an automated run in DCS 2.9.34 on 26 December 2026, in the A-10C II, F/A-18C, F-16C and AH-64D, with pod video from the A-10C II.
 
-Not tested yet, as of 26 December 2026:
+Not tested yet, as of 27 December 2026:
 
-- Versions 0.8.0, 0.8.1 and 0.9.0 with a pilot flying, or together with Arma.
+- Versions 0.8.0, 0.8.1, 0.9.0 and 0.9.1 with a pilot flying, or together with Arma.
+- The KLV MARKER button, in DCS or with ATAK. It passed tests outside DCS. ATAK may not show the marker on a video lease.
 - An update from the HELP tab with a real release, and sending a real bug report.
 - The desktop shortcut that `Start-DCS-TGP.cmd` makes, after an OMM install.
 - Installing the display driver and ffmpeg by pressing Yes when `Start-DCS-TGP.cmd` offers them.

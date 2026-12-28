@@ -277,6 +277,26 @@ local function toggleTgp()
     end
 end
 
+local function toggleKlv()
+    local gw = SHARED.gateway
+    local st = tgpStatus()
+    if not gw or not gw.tgp_klv or st.enabled == false then
+        if ui then ui.status('TGP video: ' .. tostring(st.why or 'KLV needs the DCS Data Gateway installed again')) end
+        return
+    end
+    local on = not (st.klv and st.klv.on)
+    local ok, done, why = pcall(gw.tgp_klv, on)
+    if not ok or not done then
+        if ui then ui.status('TGP video: KLV marker not changed') end
+        return
+    end
+    L(log.INFO, 'TGP video: KLV ' .. (on and 'on' or 'off') .. ' (pilot)')
+    if ui then
+        ui.status('TGP video: KLV marker ' .. (on and 'ON' or 'OFF') .. (why and ('; ' .. tostring(why)) or ''))
+        refreshTgp()
+    end
+end
+
 -- ---------------------------------------------------------------- manual tab
 local MANUAL_MD, MANUAL_PDF = MODDIR .. 'docs\\user-manual.md', MODDIR .. 'docs\\user-manual.pdf'
 
@@ -503,6 +523,7 @@ local function createUi()
         end,
         on_focus = function(focused) lockKeyboard(focused) end,
         on_tgp_toggle = toggleTgp,
+        on_tgp_klv = toggleKlv,
         on_tgp_address = tgpAddress,
         on_tgp_address_clear = tgpAddressClear,
         on_manual = readManual,

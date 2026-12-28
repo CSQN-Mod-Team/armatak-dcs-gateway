@@ -986,7 +986,7 @@ static int l_open_log(lua_State* L) {
     return 1;
 }
 static int l_log(lua_State* L) { logf("%s", luaL_checklstring(L, 1, nullptr)); return 0; }
-static int l_version(lua_State* L) { lua_pushstring(L, "armatak_sadl 0.9.0"); return 1; }
+static int l_version(lua_State* L) { lua_pushstring(L, "armatak_sadl 0.9.1"); return 1; }
 // A clock for timing the hooks' own work: microseconds, steady, far finer than
 // os.clock() (which moves in 1 ms steps inside DCS).
 static int l_now_us(lua_State* L) {

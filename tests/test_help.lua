@@ -101,6 +101,17 @@ files[TOOLS] = nil
 ui.helpBug.click()
 check('tools missing', #ran == 2 and has(ui.helpNote.text, 'install the gateway again'))
 ui.tabTgp.click()
+-- the KLV button: the choice goes to the gateway and the button says it
+local klvOn = false
+shared.gateway.tgp_status = function() return { enabled = true, on = false, klv = { on = klvOn } } end
+shared.gateway.tgp_klv = function(v) klvOn = v; return true end
+ui.tabTgp.click()
+check('KLV button off', ui.tgpKlv.text == 'KLV MARKER: OFF', ui.tgpKlv.text)
+ui.tgpKlv.click()
+check('KLV button on', klvOn == true and ui.tgpKlv.text == 'KLV MARKER: ON' and has(ui.tgpBox.text, 'KLV marker: on.'), ui.tgpKlv.text)
+ui.tgpKlv.click()
+check('KLV button off again', klvOn == false and ui.tgpKlv.text == 'KLV MARKER: OFF')
+shared.gateway.tgp_status, shared.gateway.tgp_klv = nil, nil
 check('other tab hides it', not ui.helpPanel.visible)
 ui.tabHelp.click(); ui.hide()
 check('hidden with the window', not ui.helpPanel.visible)

@@ -4,7 +4,8 @@
 -- the work through the handlers passed to create().
 --
 -- handlers: on_send(form), on_map_centre(), on_refresh(), on_hide(),
--- on_tgp_toggle() (TGP tab: start / stop the pod video), on_tab(name),
+-- on_tgp_toggle() (TGP tab: start / stop the pod video), on_tgp_klv() (TGP
+-- tab: KLV marker on / off), on_tab(name),
 -- on_tgp_address(text, viewer_login) -> ok, note and on_tgp_address_clear()
 -- -> ok, note (TGP tab: the pilot's own stream address),
 -- on_manual() -> pages, chapters | nil, why (armatak_manual), on_manual_pdf(),
@@ -82,6 +83,11 @@ function M.tgp_lines(st)
         else
             add('Stream address: your own, from Config\\ArmaTAK-SADL.lua. One saved here is used instead.')
         end
+    end
+    if type(st.klv) == 'table' and st.klv.on then
+        if st.klv.why then add('KLV marker: on, but not sent: ' .. tostring(st.klv.why) .. '.')
+        else add('KLV marker: on. The pod\'s look point goes with the video, for a marker in ATAK'
+            .. ' (a video lease may not show it).') end
     end
     if st.on and (st.dead or st.retrying) and st.why then add('Problem: ' .. tostring(st.why)) end
     if type(st.lease) == 'table' then
@@ -307,7 +313,10 @@ function M.create(handlers, opts)
     ui.tgpBtn = button('START STREAM', 8, 38, 260, 44, function()
         if handlers.on_tgp_toggle then handlers.on_tgp_toggle() end
     end, tgpPanel)
-    ui.tgpState = static('', 284, 48, W - 292, 24, tgpPanel)
+    ui.tgpState = static('', 284, 36, W - 292, 20, tgpPanel)
+    ui.tgpKlv = button('KLV MARKER: OFF', 284, 58, W - 292, 24, function()
+        if handlers.on_tgp_klv then handlers.on_tgp_klv() end
+    end, tgpPanel)
     -- the pilot's own stream address (a CloudTAK lease made for them)
     static('YOUR OWN STREAM ADDRESS (optional): paste the rtsp:// address of your video lease', 8, 92, W - 16, 20, tgpPanel)
     local function tgpEdit(x, y, w)
@@ -540,6 +549,8 @@ function M.create(handlers, opts)
         local live = not (type(st) ~= 'table' or st.enabled == false)
         ui.tgpBtn:setEnabled(live)
         ui.tgpSave:setEnabled(live)
+        ui.tgpKlv:setEnabled(live)
+        ui.tgpKlv:setText('KLV MARKER: ' .. (live and type(st.klv) == 'table' and st.klv.on and 'ON' or 'OFF'))
         ui.tgpClear:setEnabled(live and type(st.address) == 'table' and st.address.from == 'window')
         ui.tgpState:setText(state)
         ui.tgpBox:setText(body)
