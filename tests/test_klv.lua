@@ -1,0 +1,202 @@
+-- KLV metadata for the pod video: the MISB ST 0601 packet (written, read back
+-- and compared) and the streamer's use of the DLL's relay, mocked.
+-- usage: lua_host.exe tests\test_klv.lua <repo-dir>
+local root = arg[1] or '.'
+package.path = root .. '/lua/?.lua;' .. root .. '\\lua\\?.lua;' .. package.path
+local KLV = require('armatak_klv')
+local TV = require('armatak_tgp_video')
+
+local passed, failed = 0, 0
+local function check(name, cond, detail)
+    if cond then passed = passed + 1
+    else failed = failed + 1; print('FAIL ' .. name .. (detail ~= nil and (': ' .. tostring(detail)) or '')) end
+end
+local function near(a, b, tol) return type(a) == 'number' and math.abs(a - b) <= tol end
+
+-- ---------------------------------------------------------------- a reader
+local function uint(s) local v = 0; for i = 1, #s do v = v * 256 + s:byte(i) end return v end
+local function sint(s) local v = uint(s); if v >= 2 ^ (8 * #s - 1) then v = v - 2 ^ (8 * #s) end return v end
+local function read(p)
+    local i = 17
+    local n = p:byte(i); i = i + 1
+    if n >= 128 then local k = n - 128; n = uint(p:sub(i, i + k - 1)); i = i + k end
+    local tags, order = {}, {}
+    local stop = i + n
+    while i < stop do
+        local t, len = p:byte(i), p:byte(i + 1)
+        tags[t], order[#order + 1] = p:sub(i + 2, i + 1 + len), t
+        i = i + 2 + len
+    end
+    return tags, order, stop == #p + 1
+end
+local U = function(s, lo, hi) return lo + uint(s) / (2 ^ (8 * #s) - 1) * (hi - lo) end
+local I = function(s, max) return sint(s) / (2 ^ (8 * #s - 1) - 1) * max end
+
+-- ---------------------------------------------------------------- the packet
+local p = KLV.packet{ time_us = 1798405200000000, sensor_lat = 60.17682296961, sensor_lon = -128.42675904204,
+    sensor_alt = 14190.72, platform_heading = 159.97, hfov = 4, rel_azimuth = 312.5, rel_elevation = -27.25,
+    rel_roll = 0, slant_range = 8500, center_lat = -10.54238863314, center_lon = 29.15789012292,
+    center_elevation = 3216 }
+local tags, order, whole = read(p)
+check('universal key', p:sub(1, 16) == KLV.KEY and #KLV.KEY == 16)
+check('length matches', whole)
+check('time first, checksum last', order[1] == 2 and order[#order] == 1, table.concat(order, ','))
+check('checksum', uint(tags[1]) == KLV.checksum(p:sub(1, -3)))
+check('time', uint(tags[2]) == 1798405200000000, uint(tags[2]))
+-- the worked example of ST 0601 for tag 13: 60.17682296961 -> 55 95 B6 6D
+check('ST 0601 latitude example', tags[13] == '\85\149\182\109', uint(tags[13]))
+check('sensor position', near(I(tags[13], 90), 60.176823, 1e-6) and near(I(tags[14], 180), -128.426759, 1e-6))
+check('sensor altitude', near(U(tags[15], -900, 19000), 14190.72, 0.31))
+check('heading', near(U(tags[5], 0, 360), 159.97, 0.01))
+check('field of view', near(U(tags[16], 0, 180), 4, 0.01))
+check('sensor angles', near(U(tags[18], 0, 360), 312.5, 1e-5) and near(I(tags[19], 180), -27.25, 1e-5) and uint(tags[20]) == 0)
+check('slant range', near(U(tags[21], 0, 5000000), 8500, 0.01))
+check('frame centre', near(I(tags[23], 90), -10.542389, 1e-6) and near(I(tags[24], 180), 29.157890, 1e-6)
+    and near(U(tags[25], -900, 19000), 3216, 0.31))
+check('version', tags[65] == string.char(19))
+tags = read(KLV.packet{ time_us = 0, sensor_lat = 95, platform_heading = -90, platform_pitch = -30 })
+check('out of range is clamped', near(I(tags[13], 90), 90, 1e-6) and near(U(tags[5], 0, 360), 270, 0.01)
+    and near(I(tags[6], 20), -20, 0.001))
+check('missing fields are left out', tags[23] == nil and tags[15] == nil)
+
+-- ---------------------------------------------------------------- the streamer
+local procs, relays, sets, stops, said = {}, {}, {}, {}, {}
+local native = {
+    proc_start = function(cmd) procs[#procs + 1] = { cmd = cmd, alive = true }; return #procs, 100 end,
+    proc_alive = function(id) if procs[id].alive then return true end return false, 1 end,
+    proc_stop = function(id) procs[id].alive = false; return true end,
+    klv_start = function(host, port, ttl, iface)
+        relays[#relays + 1] = { host, port, ttl, iface }
+        return #relays, 50123, port == 0 and 50456 or port
+    end,
+    klv_set = function(id, bytes) sets[#sets + 1] = { id, bytes }; return true end,
+    klv_stop = function(id) stops[#stops + 1] = id; return true end,
+}
+local function log(s) said[#said + 1] = s end
+local function streamer(user, n)
+    user.autostart, user.enabled, user.log_path = true, true, 'L.log'
+    user.region, user.monitor, user.encoder = { x = 0, y = 0, w = 600, h = 600 }, 0, 'libx264'
+    return TV.new(user, n or native, log, {})
+end
+local pos = { unit = 'Hog11', callsign = 'Hog 1-1', lat = 42.0, lon = 41.0, alt_m = 4000, heading_deg = 90 }
+local spi = { lat = 42.05, lon = 41.0, alt_m = 100, source = 'TGP' }
+
+local s = streamer({})
+s:tick(1, 'A-10C_2')
+check('off by default', s:running() and #relays == 0 and not s:klv_due(2) and procs[1].cmd:find('239.255.17.40:17400', 1, true))
+s:stop('test')
+
+s = streamer({ klv = true })
+s:tick(1, 'A-10C_2')
+check('relay takes the multicast address', #relays == 1 and relays[1][1] == '239.255.17.40' and relays[1][2] == 17400 and relays[1][3] == 1)
+check('ffmpeg sends to the relay', procs[#procs].cmd:find('udp://127.0.0.1:50123?pkt_size=1316', 1, true)
+    and not procs[#procs].cmd:find('239.255', 1, true), procs[#procs].cmd)
+check('ATAK is still told the real address', s:detail(pos, spi):find('udp://239.255.17.40:17400', 1, true))
+check('metadata due', s:klv_due(1))
+s:klv_update(1, pos, spi, 1798405200)
+tags = read(sets[1][2])
+check('metadata sent', sets[1][1] == 1 and near(I(tags[13], 90), 42, 1e-6) and near(I(tags[23], 90), 42.05, 1e-6))
+-- the point is due north of a jet heading east: 270 degrees from the nose
+check('angle from the nose', near(U(tags[18], 0, 360), 270, 0.1), U(tags[18], 0, 360))
+check('looks down', I(tags[19], 180) < -20)
+check('not again at once', not s:klv_due(1.1) and s:klv_due(1.25))
+s:klv_update(2, pos, { lat = 42.05, lon = 41, source = 'steerpoint' }, 1798405201)
+tags = read(sets[2][2])
+check('no look point unless the pod owns the SPI', tags[23] == nil and tags[18] == nil and tags[13] ~= nil)
+s:stop('test')
+check('relay stops with the stream', #stops == 1 and not s:klv_due(9))
+
+s = streamer({ klv = true })
+s:tick(1, 'A-10C_2')
+procs[#procs].alive = false
+local n = #relays
+s:tick(100, 'A-10C_2')
+s:tick(106, 'A-10C_2')
+check('a restart has its own relay', #stops == 2 and #relays == n + 1 and s:running())
+s:stop('test')
+
+n = #relays
+s = streamer({ klv = true, url = 'rtsp://10.0.0.2:8554/jet', advertise_url = 'rtsp://10.0.0.2:8554/jet' })
+s:tick(1, 'A-10C_2')
+check('not over rtsp', s:running() and #relays == n and said[#said - 1]:find('only a udp', 1, true), said[#said - 1])
+s:stop('test')
+
+-- a video lease: published over SRT by a second ffmpeg behind the relay
+said = {}
+s = streamer({ klv = true, mediamtx = { host = 'video.example.com', path = 'lease1', publish_user = 'u', publish_pass = 'secret' } })
+local first = #procs + 1
+s:tick(1, 'A-10C_2')
+local fwd, enc = procs[first], procs[first + 1]
+check('lease: relay to this PC', relays[#relays][1] == '127.0.0.1' and relays[#relays][2] == 0)
+check('lease: the second ffmpeg takes the relay\'s stream to the server', fwd and fwd.cmd:find('udp://127.0.0.1:50456?', 1, true)
+    and fwd.cmd:find('-map 0 -c copy', 1, true) and fwd.cmd:find('srt://video.example.com:8890?streamid=publish:lease1:u:secret', 1, true), fwd and fwd.cmd)
+check('lease: the encoder sends to the relay', enc and enc.cmd:find('udp://127.0.0.1:50123?', 1, true)
+    and not enc.cmd:find('example.com', 1, true), enc and enc.cmd)
+check('lease: password not logged', not table.concat(said, '|'):find('secret', 1, true))
+check('lease: ATAK gets the RTSP address', s:detail(pos, spi):find('rtsp://video.example.com:8554/lease1', 1, true))
+s:klv_update(1, pos, spi, 1798405200)
+check('lease: metadata sent', sets[#sets][1] == #relays)
+s:stop('test')
+check('lease: STOP ends both', not fwd.alive and not enc.alive)
+
+s = streamer({ klv = true, mediamtx = { host = 'video.example.com', path = 'lease1' } })
+first = #procs + 1
+s:tick(1, 'A-10C_2')
+procs[first].alive = false      -- the server is away
+s:tick(3, 'A-10C_2')
+check('lease: the second one stopping ends the stream', not s:running() and not procs[first + 1].alive)
+s:tick(30, 'A-10C_2')
+check('lease: and both start again', s:running() and #procs == first + 3)
+procs[#procs].alive = false     -- the encoder
+s:tick(60, 'A-10C_2')
+check('lease: the encoder stopping ends the second too', not procs[#procs - 1].alive)
+s:stop('test')
+local old = { proc_start = native.proc_start, proc_alive = native.proc_alive, proc_stop = native.proc_stop }
+s = streamer({ klv = true }, old)
+s:tick(1, 'A-10C_2')
+check('older DLL: streams without it', s:running() and procs[#procs].cmd:find('239.255.17.40', 1, true) and not s:klv_due(2))
+
+-- ---------------------------------------------------------------- the TGP tab button
+do
+    local disk, n0 = {}, #stops
+    local dirs = { klv_file = 'K.txt', klv_read = function(p) return disk[p] end,
+                   klv_write = function(p, v) disk[p] = v; return true end }
+    local function make(user, nat)
+        user.autostart, user.enabled, user.log_path = true, true, 'L.log'
+        user.region, user.monitor, user.encoder = { x = 0, y = 0, w = 600, h = 600 }, 0, 'libx264'
+        return TV.new(user, nat or native, log, dirs)
+    end
+    local b = make({})
+    b:tick(200, 'A-10C_2', 'Hog')
+    local st = b:status(200, 'A-10C_2', 'Hog')
+    check('button: off by default', st.klv.on == false and st.klv.why == nil)
+    local relaysBefore = #relays
+    check('button: on', b:set_klv(true) == true and disk['K.txt'] == 'on\n')
+    check('button: a running stream is restarted', b.on and b.id == nil)
+    for t = 201, 215 do b:tick(t, 'A-10C_2', 'Hog') end
+    st = b:status(215, 'A-10C_2', 'Hog')
+    check('button: the restarted stream has the relay', b.id ~= nil and #relays == relaysBefore + 1 and st.klv.on and st.klv.why == nil,
+        tostring(b.id) .. ' ' .. #relays)
+    check('button: kept for the next DCS start', make({}).o.klv == true)
+    check('button: comes before the settings file', make({ klv = false }).o.klv == true)
+    b:set_klv(false)
+    check('button: off stops the relay', disk['K.txt'] == 'off\n' and #stops > n0 and make({ klv = true }).o.klv == false)
+    local r = make({ url = 'rtsp://video.example.com:8554/x' })
+    r:set_klv(true)
+    st = r:status(300, 'A-10C_2', 'Hog')
+    check('button: says why an rtsp stream has none', st.klv.why and st.klv.why:find('udp:// or srt://', 1, true))
+    local old = make({}, { proc_start = native.proc_start, proc_alive = native.proc_alive, proc_stop = native.proc_stop })
+    st = old:status(300, 'A-10C_2', 'Hog')
+    check('button: says why an old DLL has none', st.klv.why and st.klv.why:find('too old', 1, true))
+    local U2 = require('armatak_dl_ui')
+    local body = select(3, U2.tgp_lines(st))
+    check('tab text: not sent', body:find('KLV marker: on, but not sent: ', 1, true), body)
+    check('tab text: on', select(3, U2.tgp_lines({ klv = { on = true } })):find('look point goes with the video', 1, true))
+    check('tab text: off says nothing', not select(3, U2.tgp_lines({ klv = { on = false } })):find('KLV', 1, true))
+    local q = TV.new({}, native, log, { klv_file = 'K.txt', klv_read = dirs.klv_read, klv_write = function() return false end })
+    local ok, why = q:set_klv(true)
+    check('button: says when it cannot save', ok == true and why:find('could not be saved', 1, true))
+end
+
+print(string.format('klv: %d passed, %d failed', passed, failed))
+if failed > 0 then os.exit(1) end

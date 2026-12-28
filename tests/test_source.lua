@@ -16,7 +16,7 @@ end
 local FILES = {
     'ArmaTAK-SADL-hub.example', 'ArmaTAK-SADL.example', 'armatak_cot_out', 'armatak_dl_compose', 'armatak_dl_composer_hook',
     'armatak_dl_link', 'armatak_dl_ui', 'armatak_eplrs', 'armatak_eplrs_proxy', 'armatak_geoid', 'armatak_geoid_data',
-    'armatak_hub_link', 'armatak_hub_server', 'armatak_hub_server_hook', 'armatak_idm', 'armatak_jtac_marks', 'armatak_l16',
+    'armatak_hub_link', 'armatak_hub_server', 'armatak_hub_server_hook', 'armatak_idm', 'armatak_jtac_marks', 'armatak_klv', 'armatak_l16',
     'armatak_link_in', 'armatak_manual', 'armatak_placement', 'armatak_sadl_format', 'armatak_sadl_hook', 'armatak_spi',
     'armatak_tgp_lease', 'armatak_tgp_video', 'armatak_wmm', 'armatak_wmm_data',
 }
