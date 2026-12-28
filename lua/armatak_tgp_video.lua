@@ -99,7 +99,9 @@ M.DEFAULTS = {
     -- wins; then the hub's lease; then the cloudtak token.
     hub_lease = true,
     sensor = true,              -- <sensor> line of sight while the TGP owns the SPI
-    sensor_fov = 4,             -- degrees (the pod's zoom is not read)
+    -- degrees, when the pod's zoom cannot be read (armatak_pod_fov.lua; never
+    -- in the AH-64D or OH-58D). While it can, the live angle is sent instead.
+    sensor_fov = 4,
     sensor_types = { TGP = true },
     -- true: put KLV metadata (MISB ST 0601) into the stream, so ATAK can mark
     -- the point the pod looks at. udp:// and srt:// (a video lease) addresses
@@ -485,11 +487,12 @@ function M.look(pos, pt)
     return az, math.deg(math.atan2(dz, ground)), math.sqrt(ground * ground + dz * dz)
 end
 
-function M.sensor_detail(pos, pt, fov)
+function M.sensor_detail(pos, pt, fov, vfov)
     local az, el, rng = M.look(pos, pt)
     fov = tonumber(fov) or 4
+    vfov = tonumber(vfov) or fov
     return string.format('<sensor azimuth="%.1f" elevation="%.1f" roll="0.0" fov="%.2f" vfov="%.2f" range="%d"'
-        .. ' north="0.0" model="TGP" type="r-e" version="0.6"/>', az, el, fov, fov, math.floor(rng + 0.5))
+        .. ' north="0.0" model="TGP" type="r-e" version="0.6"/>', az, el, fov, vfov, math.floor(rng + 0.5))
 end
 
 -- Where ffmpeg.exe is, for ffmpeg = 'auto'. fs = { exists = fn(path) -> bool,
@@ -897,6 +900,7 @@ end
 -- lease) the relay hands it to a second ffmpeg on this PC, which publishes it.
 -- -> the options to give ffmpeg (ro unchanged without a relay)
 local KLV_EVERY_S = 0.2
+local FOV_EVERY_S = 0.5   -- how often the pod page is read for its zoom
 function S:klv_open(ro)
     self:klv_close()
     self.klv_fail = nil
@@ -946,6 +950,26 @@ function S:klv_close()
     self.klv = nil
 end
 
+-- The pod's live field of view -> hfov, vfov in degrees, or nil when the zoom
+-- cannot be read. dirs.indication(id) gives the cockpit page's text. Read at
+-- most every FOV_EVERY_S: the page is long.
+function S:live_fov()
+    local read, now, unit = self.dirs and self.dirs.indication, self.now or 0, self.unit_type
+    if not read then return nil end
+    local c = self.fov_read
+    if not c or c.unit ~= unit or now < c.at or now - c.at >= FOV_EVERY_S then
+        c = { unit = unit, at = now }
+        self.fov_read = c
+        local ok, F = pcall(require, 'armatak_pod_fov')
+        local id = ok and F.indication_id(unit)
+        if id then
+            local okR, text = pcall(read, id)
+            if okR then c.h, c.v = F.fov(unit, text) end
+        end
+    end
+    return c.h, c.v
+end
+
 -- Is it time for new metadata?
 function S:klv_due(now) return self.id ~= nil and self.klv ~= nil and now >= self.klv.next end
 
@@ -953,8 +977,8 @@ function S:klv_due(now) return self.id ~= nil and self.klv ~= nil and now >= sel
 -- point is sent only while a sensor_types source owns the SPI. utc: epoch
 -- seconds of the sample (default: the DLL's clock). What is not known is left
 -- out: pitch and roll (not read yet), and the field of view and target width
--- unless the SPI says what the zoom is (hfov, vfov in degrees). The pod's
--- angles are still given from a level jet.
+-- when the zoom cannot be read and the SPI does not say it (hfov, vfov in
+-- degrees). The pod's angles are still given from a level jet.
 function S:klv_update(now, pos, spi, utc)
     if not self.klv or not pos or not pos.lat then return end
     self.klv.next = now + KLV_EVERY_S
@@ -968,6 +992,8 @@ function S:klv_update(now, pos, spi, utc)
         platform_heading = pos.heading_deg,
         sensor_lat = pos.lat, sensor_lon = pos.lon, sensor_alt = pos.alt_m,
     }
+    -- the zoom is the picture's, wherever the pod looks
+    f.hfov, f.vfov = self:live_fov()
     if self.o.klv_misp_time then
         f.time_us, f.leap_seconds = f.time_us + K.MISP_OFFSET_US, K.LEAP_SECONDS
     end
@@ -975,7 +1001,7 @@ function S:klv_update(now, pos, spi, utc)
         local az, el, rng = M.look(pos, spi)
         if pos.heading_deg then f.rel_azimuth, f.rel_roll = (az - pos.heading_deg) % 360, 0 end
         if pos.alt_m and spi.alt_m then f.rel_elevation, f.slant_range = el, rng end
-        f.hfov, f.vfov = tonumber(spi.hfov), tonumber(spi.vfov)
+        f.hfov, f.vfov = f.hfov or tonumber(spi.hfov), f.vfov or tonumber(spi.vfov)
         if f.hfov and f.slant_range then f.target_width = 2 * f.slant_range * math.tan(math.rad(f.hfov / 2)) end
         f.center_lat, f.center_lon, f.center_elevation = spi.lat, spi.lon, spi.alt_m
     end
@@ -1133,6 +1159,7 @@ end
 
 -- unit_name: the player's DCS unit name, for {unit} in the stream address.
 function S:tick(now, unit_type, unit_name)
+    self.now = now
     for _, k in ipairs({ 'closing', 'closing_fwd' }) do
         if self[k] then
             local ok, alive, code = pcall(self.N.proc_alive, self[k])
@@ -1257,7 +1284,8 @@ function S:detail(pos, spi)
     local x = M.video_detail(url, uid, alias)
     if self.o.sensor and type(spi) == 'table' and spi.lat and spi.lon
         and (self.o.sensor_types or {})[spi.source or ''] then
-        x = x .. M.sensor_detail(pos, spi, self.o.sensor_fov)
+        local h, vf = self:live_fov()
+        x = x .. M.sensor_detail(pos, spi, h or self.o.sensor_fov, vf)
     end
     return x
 end

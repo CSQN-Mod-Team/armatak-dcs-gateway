@@ -244,6 +244,7 @@ local okE, EP = pcall(require, 'armatak_eplrs')
 local okX, EPX = pcall(require, 'armatak_eplrs_proxy')
 local okTV, TV = pcall(require, 'armatak_tgp_video')
 if not okTV then TV = nil end
+local okFOV, FOV = pcall(require, 'armatak_pod_fov')
 local okIDM, IDM = pcall(require, 'armatak_idm')
 if not okIDM then IDM = nil end
 local idmSlots = nil   -- rotating TG point slots (armatak_idm.slots)
@@ -308,6 +309,8 @@ elseif TV and N.proc_start and type(cfg.tgp_video) == 'table' then
     if inst ~= '' and not inst:match('[\\/]$') then inst = inst .. '\\' end
     tgp = TV.new(cfg.tgp_video, N, N.log, { writedir = WD, installdir = inst ~= '' and inst or nil,
                                          outputs = N.display_outputs,
+                                         -- the pod page's text, for its zoom
+                                         indication = okFOV and FOV.reader(Export, net, N.log) or nil,
                                          player = function() return net.get_player_info(net.get_my_player_id(), 'name') end,
                                          -- a video lease from the server's hub (the link is made further down)
                                          hub_send = function(t) return tgpHubSend ~= nil and tgpHubSend(t) end,
