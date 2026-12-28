@@ -223,6 +223,8 @@ check('lease: the second ffmpeg takes the relay\'s stream to the server', fwd an
     and fwd.cmd:find('-map 0 -c copy', 1, true) and fwd.cmd:find('srt://video.example.com:8890?streamid=publish:lease1:u:secret', 1, true), fwd and fwd.cmd)
 check('lease: the encoder sends to the relay', enc and enc.cmd:find('udp://127.0.0.1:50123?', 1, true)
     and not enc.cmd:find('example.com', 1, true), enc and enc.cmd)
+-- without this, -c copy holds the video back for as long as the metadata pauses
+check('lease: a pause in the metadata does not hold the video', fwd and fwd.cmd:find('-max_interleave_delta 100000 ', 1, true), fwd and fwd.cmd)
 check('lease: password not logged', not table.concat(said, '|'):find('secret', 1, true))
 check('lease: ATAK gets the RTSP address', s:detail(pos, spi):find('rtsp://video.example.com:8554/lease1', 1, true))
 s:klv_update(1, pos, spi, 1798405200)

@@ -357,7 +357,10 @@ function M.forward_command(o, port)
     local args = { q(ff), '-hide_banner -loglevel warning' .. (o.keys and '' or ' -nostdin'),
         '-fflags nobuffer -probesize 500000 -analyzeduration 1000000 -f mpegts',
         '-i ' .. q(string.format('udp://127.0.0.1:%d?timeout=5000000&fifo_size=100000&overrun_nonfatal=1', port)),
-        '-map 0 -c copy' }
+        -- ffmpeg waits for the next KLV packet before it writes the pictures
+        -- after it; no longer than 0.1 s, or a pause in the metadata (no
+        -- position, a busy game) freezes the video
+        '-map 0 -c copy -max_interleave_delta 100000' }
     if o.mux_delay_s ~= false then args[#args + 1] = string.format('-muxdelay %g', d) end
     args[#args + 1] = '-f mpegts -flush_packets 1 ' .. q(M.srt_url(o.url))
     return table.concat(args, ' ')
