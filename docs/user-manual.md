@@ -490,7 +490,7 @@ Set up the hub and the DCS server from the gateway release zip. The Open Mod Man
 
 The server PC must let you run extra programs. It needs Python 3.11 or later, and openssl to make a certificate. Git for Windows includes openssl.
 
-**Setup tool:** unzip the gateway release on the server PC and double-click `hub\Setup-Hub.cmd`. It asks for the server’s address and where the DCS server is, then does steps 1 to 5 and 7 for you, adds a shortcut to start the hub and can open the firewall. If Python or openssl is missing, it offers to install it. It ends with a list of what is left, such as forwarding ports on your router. To update the hub, run it again from the newer release; your settings are kept. It has not yet been used with a real dedicated server.
+**Setup tool** (in releases after 0.9.1, not in 0.9.1 or earlier): unzip the gateway release on the server PC and double-click `hub\Setup-Hub.cmd`. It asks for the server’s address and where the DCS server is, then does steps 1, 2 and 4 to 7 for you (6 and 7 only when the DCS server is on the same PC), adds a shortcut to start the hub and can open the firewall. If Python or openssl is missing, it offers to install it. It leaves step 3, who may send, to you. It ends with a list of what is left, such as forwarding ports on your router. To update the hub, run it again from the newer release; your settings are kept. It has not yet been used with a real dedicated server.
 
 To set up by hand instead:
 
@@ -587,7 +587,7 @@ If ATAK users see the Arma map, also set `frame = "arma"` in the `[cot_tcp]` par
 Both are off by default. `docs/hub.md` in the release has the steps.
 
 - **TAK Server:** the hub can connect to your TAK Server, so its users can send 9-lines to the jets without a second connection. Anyone in the groups you give the hub’s certificate can task the jets.
-- **Client certificates:** port 8087 can use TLS, with a certificate for each JTAC. TABTAK needs this to connect. It then shows the jets, but a 9-line from TABTAK names no jet, so it waits in the queue.
+- **Client certificates:** port 8087 can use TLS, with a certificate for each JTAC. TABTAK needs this to connect. It then shows the jets. To task one, choose it under **Send to** on TABTAK’s 9-line page (TABTAK 0.9.46 or later). A 9-line left on Everyone names no jet, so it waits in the queue. This has not been tried between a real TABTAK and the hub.
 
 ### What each person does
 
@@ -699,7 +699,7 @@ Start with the pilot’s log, `Saved Games\DCS\Logs\ArmaTAK-SADL.log`. It record
 | `bind failed (10013)` | WinTAK holds port 6969 | Close WinTAK, or use port 4349 (see Settings) |
 | `ignored 9-line for X (player unit is Y)` | The 9-line names another aircraft | Send it to the right contact, or correct `armatak_dcsUnit` |
 | `ignored broadcast 9-line` | The 9-line names no aircraft | Send it to the jet’s contact |
-| `ignored stale 9-line` | It took over two minutes to arrive, or the sender’s clock is more than an hour behind | Send it again and check the clocks |
+| `ignored 9-line <id>, stale:` | It took over two minutes to arrive, or the sender’s clock is more than an hour behind | Send it again and check the clocks |
 | `no Link 16 traffic from the jet yet` | A Hornet or Viper has just powered up its datalink | Check that Link 16 is on, wait 15 seconds and send again |
 | `refused (not in input_allow)` | The sender’s address is not allowed | Add it to `input_allow` |
 | REJECTED for a TEXT message | Hornets and Vipers cannot show text | Send the 9-line, and pass the text by radio |
