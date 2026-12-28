@@ -57,7 +57,7 @@ By hand:
    Windows has one); or bring your own certificate and key.
 3. Forward or open TCP **17300** (pilots) and **8087** (ATAK/WinTAK) to the
    hub, and UDP **17200** if Arma/ArmaTAK JTACs connect from outside.
-   After 0.9.1, by default **anyone who can reach those two ports can task the jets**; see
+   By default **anyone who can reach those two ports can task the jets**; see
    *Who can task the jets* below to limit that.
 4. `python sadl_hub.py -c sadl-hub.toml`. It logs `gateway hub ... up` with the pin.
 5. The DCS server, when the hub runs on the same machine (for another machine
@@ -153,14 +153,6 @@ URLs end up in browser history and proxy logs.
 
 ## Who can task the jets
 
-This section describes `main` after 0.9.1, which is not released yet. **0.9.1
-and earlier are different:** with `allow` not set, they accept only loopback
-and private network addresses. Updating a hub keeps its `sadl-hub.toml`, so a
-host who never set `allow` becomes open to any address on the update.
-`main` still calls itself 0.9.1, so the version number does not tell them
-apart. The log does: at start, a hub with an input open to any address warns
-`allow = any on ...`.
-
 Anyone who can send to UDP 17200 or connect to TCP 8087 can task every jet of
 that input's coalition, and on 8087 can read every jet's and EUD's position
 (`relay_between_euds`). Neither port asks for a password, and **by default
@@ -175,13 +167,6 @@ under `[jtac_udp]` and `[cot_tcp]`:
 | `["203.0.113.7/32", "198.51.100.0/24"]` | only these addresses (add `"127.0.0.1/32"` to keep local tests working) |
 | `["any"]` | anyone, the same as not set; the hub logs a warning at start |
 | `[]` | no one |
-
-To get what 0.9.1 and earlier did by default, set this under both
-`[jtac_udp]` and `[cot_tcp]`:
-
-```toml
-allow = ["127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"]
-```
 
 The EUD port also takes at most `cot_tcp.max_conns_per_addr` (4) connections
 from one address and `cot_tcp.max_conns` (64) in all, and closes one that

@@ -163,14 +163,6 @@ automatically; ATAK/WinTAK, ArmaTAK and other JTAC tools connect to the hub
 instead of to each pilot's PC. Set-up, routing rules and the wire protocol:
 [docs/hub.md](docs/hub.md). Without a hub everything works as before.
 
-**Who can task the jets through a hub.** On `main`, after 0.9.1 and not yet
-released, the hub accepts **any address** on UDP 17200 and TCP 8087 unless
-`allow` is set. Neither port asks for a password, so on a server open to the
-internet anyone who finds them can task the jets. 0.9.0 (the newest version
-on the Releases page on 28 December 2026) and 0.9.1 accept only loopback and
-private networks when `allow` is not set. To limit it, set `allow`; see
-[Who can task the jets](docs/hub.md#who-can-task-the-jets).
-
 ## TGP video to ATAK
 
 The jet's targeting pod picture can be streamed so a JTAC watches it in ATAK

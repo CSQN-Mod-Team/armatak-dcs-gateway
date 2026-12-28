@@ -503,7 +503,7 @@ public_url = "wss://<server address>:17300/sadl"
 admin_token = "<long random token>"
 ```
 
-3. Decide who may send 9-lines. After version 0.9.1, by default anyone who can reach ports 8087 and 17200 can. See Who can send 9-lines below.
+3. Decide who may send 9-lines. By default anyone who can reach ports 8087 and 17200 can. See Who can send 9-lines below.
 4. Make the certificate. You do this once. On Windows, run it from Git Bash if the normal command prompt cannot find openssl.
 
 ```
@@ -555,9 +555,7 @@ This replaces steps 6, 7 and 9 above. If the server has more than one Saved Game
 
 ### Who can send 9-lines
 
-**This depends on the hub’s version.** Version 0.9.1 and earlier, unless you set `allow`, accept only addresses on the same PC or a private network. Versions after 0.9.1 (not released yet) accept **any address** unless you set `allow`. An update keeps your `sadl-hub.toml`, so a hub that never had `allow` set becomes open. A development build after 0.9.1 still calls itself 0.9.1: if the hub’s log warns `allow = any on` when it starts, it accepts any address.
-
-Anyone the hub accepts on TCP 8087 or UDP 17200 can send tasking to your jets. On 8087 they can also see where every jet and JTAC is. Neither port asks for a password, and by default the traffic is not encrypted. On a server open to the internet with no `allow` list on a version after 0.9.1, that includes strangers who find the ports.
+Anyone who can reach TCP 8087 or UDP 17200 can send tasking to your jets. On 8087 they can also see where every jet and JTAC is. Neither port asks for a password, and by default the traffic is not encrypted. On a server open to the internet, that includes strangers who find the ports.
 
 To limit who can send, add a list of addresses to the `[jtac_udp]` part that is already in `sadl-hub.toml`. Do not add a second `[jtac_udp]`:
 
