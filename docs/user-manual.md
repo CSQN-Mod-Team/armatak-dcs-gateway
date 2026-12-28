@@ -503,7 +503,7 @@ public_url = "wss://<server address>:17300/sadl"
 admin_token = "<long random token>"
 ```
 
-3. Decide who may send 9-lines. By default anyone who can reach ports 8087 and 17200 can. See Who can send 9-lines below.
+3. In the same file, list who may send 9-lines. See The allowed list below.
 4. Make the certificate. You do this once. On Windows, run it from Git Bash if the normal command prompt cannot find openssl.
 
 ```
@@ -553,21 +553,22 @@ powershell -ExecutionPolicy Bypass -File install.ps1 -ServerOnly -HubUrl "wss://
 
 This replaces steps 6, 7 and 9 above. If the server has more than one Saved Games folder, name the right one with `-SavedGames "<path>"`. Anyone with the token can act as your DCS server, so send it privately.
 
-### Who can send 9-lines
+### The allowed list
 
-Anyone who can reach TCP 8087 or UDP 17200 can send tasking to your jets. On 8087 they can also see where every jet and JTAC is. Neither port asks for a password, and by default the traffic is not encrypted. On a server open to the internet, that includes strangers who find the ports.
-
-To limit who can send, add a list of addresses to the `[jtac_udp]` part that is already in `sadl-hub.toml`. Do not add a second `[jtac_udp]`:
+The hub ignores 9-lines from any address that is not on its list. Until you set one, only the server PC and its local network can send. A JTAC at home needs their home’s public IP address on the list.
 
 ```
 [jtac_udp]
 allow = ["127.0.0.1/32", "203.0.113.7/32"]
 ```
 
-- Replace `203.0.113.7` with a JTAC’s public address, and add one entry per JTAC. Each ends in `/32`.
-- Only the listed addresses can send, so add your local network too if JTACs send from it.
+- Put this `allow` line in the `[jtac_udp]` part that is already in the file. Do not add a second `[jtac_udp]`.
+- Replace `203.0.113.7` with the JTAC’s public address, and add one entry per JTAC. Each ends in `/32`.
+- Your list replaces the default, so add your local network too if JTACs send from it, for example `"192.168.1.0/24"`.
 - For JTACs who connect ATAK or WinTAK straight to the hub, set `allow` the same way under `[cot_tcp]`.
-- Restart the hub after a change. Home addresses can change.
+- Restart the hub after a change. Home addresses can change, so check this first if a JTAC who used to get through no longer does.
+
+Do not use `["any"]` on a public server, because it lets anyone who finds the port send tasking. By default the traffic on 8087 and 17200 is not encrypted, so the list is its only protection.
 
 JTACs can task blue jets only. To change that, set `coalition` to `"red"` or `"any"` in the `jtac_udp` and `cot_tcp` parts of `sadl-hub.toml`.
 
@@ -722,7 +723,7 @@ Start with the pilot’s log, `Saved Games\DCS\Logs\ArmaTAK-SADL.log`. It record
 | Hub logs `server hook ... bad hello` | The two `admin_token` values differ |
 | Pilot’s log never mentions the hub | The pilot has 0.9.1, and the server’s `ArmaTAK-SADL-hub.log` shows `pairing for` that jet. If it does, the pairing message is not reaching the pilot; try with pure scripts off |
 | Pilot’s log shows `connecting`, then `retry in` | TCP 17300 is open and forwarded, and `public_url` has the address pilots can reach |
-| JTAC gets no message at all | The 9-line never reached the hub. Check Send 9-lines to DCS, the Gateway address, UDP 17200 and, if you set one, the `allow` list. If `rejected_inputs` goes up on the hub’s status page, the JTAC’s address is probably not on your list |
+| JTAC gets no message at all | The 9-line never reached the hub. Check Send 9-lines to DCS, the Gateway address, UDP 17200 and the allowed list. If the hub’s log says `refused` with the JTAC’s address, or `rejected_inputs` goes up on its status page, add that address to the list |
 | JTAC gets NOT DELIVERED, NOT IN THE COCKPIT, CANCELLED or NO ANSWER | See the message table under JTACs |
 | Arma server refuses the JTAC’s ArmaTAK | Copy the new `.bikey` to the server’s `keys` folder |
 

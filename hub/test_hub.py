@@ -687,6 +687,21 @@ class HubTest(HubBase):
         await asyncio.sleep(0.2)
         self.assertEqual(self.hub.stats["rejected_inputs"], before + 2)
 
+    async def test_refused_address_is_logged_once(self):
+        allow = self.hub.cfg["jtac_udp"]["allow"]
+        self.hub.cfg["jtac_udp"]["allow"] = H.LAN_ALLOW
+        before = self.hub.stats["rejected_inputs"]
+        try:
+            with self.assertLogs("sadl-hub", "WARNING") as logs:
+                for i in range(20):
+                    self.hub.on_udp(b"{}", ("203.0.113.%d" % i, 5000))
+        finally:
+            self.hub.cfg["jtac_udp"]["allow"] = allow
+        self.assertEqual(self.hub.stats["rejected_inputs"], before + 20)     # all counted
+        self.assertEqual(len(logs.output), 1)                                # one line, not twenty
+        self.assertIn("203.0.113.0", logs.output[0])
+        self.assertIn("[jtac_udp]", logs.output[0])
+
     async def test_idle_eud_is_closed(self):
         self.hub.cfg["cot_tcp"]["idle_timeout_s"] = 0.3
         r, w = await asyncio.open_connection("127.0.0.1", self.ports["cot_tcp"])
@@ -1242,16 +1257,14 @@ class PureTest(unittest.TestCase):
         # N2: empty = no one, "any" = everyone, default = loopback + private LAN
         self.assertFalse(H.addr_allowed("127.0.0.1", []))
         self.assertTrue(H.addr_allowed("203.0.113.7", ["any"]))
-        # by default any JTAC address may send; a host can still list them
-        for name in ("jtac_udp", "cot_tcp"):
-            self.assertTrue(H.addr_allowed("203.0.113.7", H.DEFAULTS[name]["allow"]))
-        lan = H.LAN_ALLOW
+        lan = H.DEFAULTS["jtac_udp"]["allow"]
         self.assertTrue(H.addr_allowed("127.0.0.1", lan))
         self.assertTrue(H.addr_allowed("192.168.1.20", lan))
         self.assertTrue(H.addr_allowed("::ffff:10.1.2.3", lan))
         self.assertFalse(H.addr_allowed("203.0.113.7", lan))
         self.assertFalse(H.addr_allowed("100.64.0.1", lan))       # CGNAT is not a LAN
         self.assertTrue(H.addr_allowed("203.0.113.7", ["203.0.113.0/24", "bad entry"]))
+        self.assertEqual(H.DEFAULTS["cot_tcp"]["allow"], lan)
 
     def test_load_json_and_rate_table(self):
         self.assertEqual(H.load_json(b'{"a":[1,{"b":2}]}'), {"a": [1, {"b": 2}]})
