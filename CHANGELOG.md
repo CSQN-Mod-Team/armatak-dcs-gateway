@@ -6,6 +6,19 @@ checksums are on the [Releases page](https://github.com/CSQN-Mod-Team/armatak-dc
 Add a line under "Unreleased" in the same pull request as the change. At
 release time, rename "Unreleased" to the new version and date.
 
+## Unreleased
+
+- **A setup tool for hub hosts on Windows**, `hub\Setup-Hub.cmd` in the
+  release zip: double-click it, answer where the DCS server is and what address
+  people connect to, and it installs the hub, writes its settings with a new
+  token, makes the certificate and a start shortcut, and can open Windows
+  Firewall (docs/hub.md). Not yet used with a real dedicated server.
+- **Hub: any address can now send 9-lines** on UDP 17200 and TCP 8087, so
+  hosts no longer list their JTACs. On a server open to the internet that
+  includes strangers who find the ports. A host who set `allow` keeps that
+  list; one who never set it is now open. To limit it again, set `allow`
+  (docs/hub.md, "Who can task the jets").
+
 ## 0.9.1 - 2026-12-27 (prerelease)
 
 - Pod video: a KLV MARKER button on the TGP VIDEO tab (or `tgp_video = { klv =
