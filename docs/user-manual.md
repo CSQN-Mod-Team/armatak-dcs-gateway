@@ -770,11 +770,10 @@ Not tested yet, as of 27 December 2026:
 - An update from the HELP tab with a real release, and sending a real bug report.
 - The desktop shortcut that `Start-DCS-TGP.cmd` makes, after an OMM install.
 - Installing the display driver and ffmpeg by pressing Yes when `Start-DCS-TGP.cmd` offers them.
-- Pod video with the open-source display driver and a pilot flying. It passed automated tests on one PC.
+- Pod video with the open-source display driver and a pilot flying. It passed automated tests on one PC. Pod video from the A-10C II with a pilot flying has worked, watched by someone else in TABTAK, and has played in ATAK on Android; which display driver and version is not recorded.
 - Answers to a JTAC behind a real home router. They worked through a simulated one.
 - The composer between two players on a multiplayer server.
 - The hub with a real DCS server, on the same machine or another one, including whether pilots pair with it when pure scripts are on.
-- Video playback in ATAK on a phone. Playback in TABTAK works.
 - Video from any aircraft other than the A-10C II. For the OH-58D, the display names and the picture’s shape come from forum posts, not from the module.
 - Pasting your stream address with Ctrl+V in the TGP VIDEO tab. The box, SAVE ADDRESS and CLEAR work in DCS. If pasting fails, set the address in the settings file.
 - Two A-10C II 9-lines answered out of order, and a 9-line sent just after a respawn.
