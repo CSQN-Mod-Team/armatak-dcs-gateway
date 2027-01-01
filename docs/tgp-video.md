@@ -143,7 +143,8 @@ page is on the right MFCD goes out, so keep the TGP there.
    With the open-source driver the same commands work (`--driver vdd` forces
    it); see the next section for how it differs.
 4. Fly. `Logs\ArmaTAK-SADL.log` shows `video: streaming ...` with the ffmpeg
-   command; ffmpeg's own messages go to `Logs\ArmaTAK-TGP-ffmpeg.log`.
+   command; ffmpeg's own messages go to `Logs\ArmaTAK-TGP-ffmpeg.log`. Stream
+   passwords are taken out of both.
 
 ## The hidden screen's driver
 

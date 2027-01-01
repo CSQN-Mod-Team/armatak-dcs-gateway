@@ -15,6 +15,18 @@ It streams the pod video, and does nothing else:
 
 Aircraft: A-10C II, A-10C, F/A-18C, F-16C, AH-64D and OH-58D.
 
+## Check your download
+
+Releases are signed. Download the zip, its `.sig.json` and `Check-Download.ps1`
+from the [release page](https://github.com/CSQN-Mod-Team/armatak-dcs-gateway/releases)
+into one folder, and run there:
+
+    powershell -ExecutionPolicy Bypass -File .\Check-Download.ps1 DCS-Video-Downlink-v<version>.zip
+
+It says `GENUINE` or `NOT VERIFIED`. Use the script from the release page, not
+the copy inside a zip you have not checked yet. The release key's fingerprint is
+`C7AB-773F-E7A8-0F9B` (spare `35D7-B0B3-2C3A-C61C`).
+
 ## Install
 
 1. Close DCS and unzip this release.
@@ -45,6 +57,9 @@ this edition. Leases handed out by a server's hub are not available here.
 ## Updates and removal
 
 This edition has no updater: get a newer zip from the releases page and run
-`install.ps1` again. To remove it: `.\install.ps1 -Uninstall`.
+`install.ps1` again, which keeps your saved stream address. To remove it:
+`.\install.ps1 -Uninstall`, which also removes the saved address, the lease and
+ffmpeg's logs. It keeps your settings file `Config\ArmaTAK-SADL.lua`; delete that
+yourself if you wrote a password or token in it.
 
 Licence: GPL-3.0, see `LICENSE`.

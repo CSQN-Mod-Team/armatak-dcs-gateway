@@ -38,12 +38,20 @@ function Test-VideoOnly {
     Check 'no updater' (-not (Test-Path (Join-Path $mod 'Gateway-Tools.ps1')) -and -not (Test-Path (Join-Path $mod 'Install-Release.ps1')))
 }
 
+# What the gateway saves by itself, and the pilot's own settings.
+$saved = 'Config\ArmaTAK-TGP-address.txt', 'Config\ArmaTAK-TGP-lease.json', 'Logs\ArmaTAK-TGP-ffmpeg.log',
+         'Logs\ArmaTAK-TGP-ffmpeg-klv.log' | ForEach-Object { Join-Path $dcs $_ }
+$own = Join-Path $dcs 'Config\ArmaTAK-SADL.lua'
+function Test-Kept { @($saved | Where-Object { -not (Test-Path -LiteralPath $_) }).Count -eq 0 }
+
 Write-Host '== fresh install'
 $r = Run (Join-Path $src 'install.ps1') $args0
 Check 'exits 0' ($r.code -eq 0)
 Test-VideoOnly
+foreach ($p in $saved) { New-Item -ItemType Directory -Force (Split-Path $p) | Out-Null; Set-Content -LiteralPath $p 'x' }
 $r = Run (Join-Path $src 'install.ps1') $args0
 Check 'installs again over itself' ($r.code -eq 0)
+Check 'an upgrade keeps the saved address and lease' (Test-Kept)
 
 Write-Host '== full gateway over it'
 $r = Run (Join-Path $repo 'install.ps1') $args0
@@ -56,12 +64,15 @@ Check 'refused without -ReplaceGateway' ($r.code -ne 0 -and (Test-Path $composer
 $r = Run (Join-Path $src 'install.ps1') "$args0 -ReplaceGateway"
 Check 'replaces when asked' ($r.code -eq 0)
 Test-VideoOnly
+Check 'a swap between editions keeps them' (Test-Kept)
 
 Write-Host '== uninstall'
 # install.ps1 -Uninstall looks at the real Desktop only for a shortcut that starts this copy.
 $r = Run (Join-Path $src 'install.ps1') "-SavedGames `"$dcs`" -Uninstall"
 Check 'uninstall exits 0' ($r.code -eq 0)
 Check 'nothing left' (-not (Test-Path $mod) -and -not (Test-Path $hook))
+Check 'no saved address, lease or ffmpeg log left' (@($saved | Where-Object { Test-Path -LiteralPath $_ }).Count -eq 0)
+Check 'settings kept, and said so' ((Test-Path -LiteralPath $own) -and $r.text -match 'Kept your settings')
 
 Remove-Item -LiteralPath $tmp -Recurse -Force
 Write-Host "== $script:bad failed"
