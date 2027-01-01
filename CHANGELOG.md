@@ -6,8 +6,12 @@ checksums are on the [Releases page](https://github.com/CSQN-Mod-Team/armatak-dc
 Add a line under "Unreleased" in the same pull request as the change. At
 release time, rename "Unreleased" to the new version and date.
 
-## 0.9.1 - 2026-12-27 (prerelease)
+## 0.9.1 - 2027-01-01 (prerelease)
 
+- Security: ffmpeg's log could hold the stream password when the video server
+  did not answer. It is now taken out before the log is written, and out of the
+  logs already on your PC when DCS next loads the gateway. Delete any copy of
+  that log you have shared, and change the password.
 - Pod video: a KLV MARKER button on the TGP VIDEO tab (or `tgp_video = { klv =
   true }`) puts KLV metadata (MISB 0601) into a `udp://` stream or a video lease
   (`srt://`), so that ATAK can mark the point the pod looks at. Off at first.
