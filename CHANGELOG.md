@@ -8,10 +8,6 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
-- Security: ffmpeg's log could hold the stream password when the video server
-  did not answer. It is now taken out before the log is written, and out of the
-  logs already on your PC when DCS next loads the gateway. Delete any copy of
-  that log you have shared, or change the password.
 - `install.ps1 -Uninstall` now removes the saved stream address, the lease and
   ffmpeg's logs. Installing over an old version keeps them.
 - TGP VIDEO tab: pressing Enter in the stream address box saves it, and
@@ -29,8 +25,8 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Video Downlink 1.0.1 - 2027-01-01 (prerelease)
 
-- The stream password, uninstall and Enter / START STREAM changes listed under
-  Unreleased.
+- The stream password fix listed under 0.9.1, and the uninstall and Enter /
+  START STREAM changes listed under Unreleased.
 - Releases can be checked with `Check-Download.ps1` (video/README.md).
 
 ## Video Downlink 1.0.0 - 2027-01-01 (prerelease)
@@ -39,8 +35,12 @@ release time, rename "Unreleased" to the new version and date.
   video to ATAK and nothing else. Nothing is written into the jet, and it takes
   no messages (video/README.md).
 
-## 0.9.1 - 2026-12-27 (prerelease)
+## 0.9.1 - 2027-01-01 (prerelease)
 
+- Security: ffmpeg's log could hold the stream password when the video server
+  did not answer. It is now taken out before the log is written, and out of the
+  logs already on your PC when DCS next loads the gateway. Delete any copy of
+  that log you have shared, and change the password.
 - Pod video: a KLV MARKER button on the TGP VIDEO tab (or `tgp_video = { klv =
   true }`) puts KLV metadata (MISB 0601) into a `udp://` stream or a video lease
   (`srt://`), so that ATAK can mark the point the pod looks at. Off at first.
