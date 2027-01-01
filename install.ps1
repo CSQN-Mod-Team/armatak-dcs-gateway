@@ -11,6 +11,10 @@ into DCS Saved Games.
   .\install.ps1 -InstallOpenDriver   # no virtual display driver yet: install the open-source one without asking
 Lua changes take effect the next time DCS starts.
 
+The release zip of DCS Video Downlink (the video-only edition, marked by
+VIDEO-ONLY.txt) uses this script too. It installs the pod video and nothing else,
+and does not replace a full gateway unless you add -ReplaceGateway.
+
 On a DCS server, with the hub on another machine (docs\hub.md):
   .\install.ps1 -ServerOnly -HubUrl "wss://hub.example.org:17300/sadl" -HubPin "<pin>" -HubToken "<admin_token>"
 installs only the server's hook, and writes its config unless there is one.
@@ -24,6 +28,7 @@ param(
     [switch]$InstallOpenDriver,
     [string]$OpenDriverStage = '',   # internal: the elevated half of -InstallOpenDriver
     [switch]$Uninstall,
+    [switch]$ReplaceGateway,         # video-only edition: remove a full gateway install first
     [switch]$ServerOnly,
     [string]$HubUrl = '',
     [string]$HubPin = '',
@@ -108,6 +113,9 @@ if ($ServerOnly -and -not $PSBoundParameters.ContainsKey('SavedGames')) {
     $SavedGames = $found[0].FullName
 }
 $here = $PSScriptRoot
+$video = Test-Path (Join-Path $here 'VIDEO-ONLY.txt')
+$product = if ($video) { 'DCS Video Downlink' } else { 'DCS Data Gateway' }
+if ($video -and $ServerOnly) { throw 'DCS Video Downlink has nothing to install on a server' }
 $mod = Join-Path $SavedGames 'Mods\tech\ArmaTAK-SADL'
 $hook = Join-Path $SavedGames 'Scripts\Hooks\armatak_sadl_hook.lua'
 $composerHook = Join-Path $SavedGames 'Scripts\Hooks\armatak_dl_composer_hook.lua'
@@ -139,12 +147,24 @@ if ($Uninstall) {
     $oldHelpShortcut = Get-OwnShortcut $oldHelpShortcut (Join-Path $mod 'Gateway-Tools.ps1')
     foreach ($f in $hook, $composerHook, $hubHook, $shortcut, $shortcutNote, $welcomeNote, $helpShortcut, $oldHelpShortcut) { if ($f -and (Test-Path $f)) { Remove-Item $f } }
     if (Test-Path $mod) { Remove-Item $mod -Recurse }
-    Write-Host "Removed DCS Data Gateway from $SavedGames"
+    Write-Host "Removed $product from $SavedGames"
     return
 }
 
 $newDll = Join-Path $here 'out\armatak_sadl.dll'
 if (-not (Test-Path $newDll)) { throw 'out\armatak_sadl.dll missing: run build.cmd first' }
+# The video-only edition takes the place of the full gateway, so that nothing of
+# it (above all its updater) is left to act. Only when asked to.
+$fullParts = @($composerHook, $hubHook, (Join-Path $mod 'Gateway-Tools.ps1'), (Join-Path $mod 'Gateway-Lib.ps1'),
+               (Join-Path $mod 'Install-Release.ps1'), (Join-Path $mod 'installed-by-omm.txt'))
+if ($video) {
+    if (Test-Path (Join-Path $mod 'installed-by-omm.txt')) {
+        throw 'The full gateway here was installed with Open Mod Manager: uninstall it there first.'
+    }
+    if (-not $ReplaceGateway -and @($fullParts | Where-Object { Test-Path $_ }).Count) {
+        throw 'The full DCS Data Gateway is installed here, and DCS Video Downlink would replace it. Run again with -ReplaceGateway to do that.'
+    }
+}
 if ($ServerOnly) {
     foreach ($v in $HubUrl, $HubPin, $HubToken) { if ($v -match "['\\\r\n]") { throw 'hub settings may not hold quotes or backslashes' } }
     if ($HubUrl -and $HubUrl -notmatch '^wss://[^/\s]+') { throw '-HubUrl must start with wss:// (it carries the admin token)' }
@@ -185,6 +205,26 @@ if (Test-Path $vdd) {
 Copy-Item (Join-Path $here 'launcher\Start-DCS-TGP.cmd'), (Join-Path $here 'launcher\Start-DCS-TGP.ps1') $mod -Force
 New-Item -ItemType Directory -Force (Join-Path $mod 'monitor') | Out-Null
 Copy-Item (Join-Path $here 'monitor\ArmaTAK-TGP.lua') (Join-Path $mod 'monitor') -Force
+if ($video) {
+    foreach ($f in $fullParts) { if (Test-Path $f) { Remove-Item $f } }
+    foreach ($d in 'lua', 'docs') {
+        Get-ChildItem (Join-Path $mod $d) -Filter $(if ($d -eq 'lua') { 'armatak_*.lua' } else { 'user-manual.*' }) -ErrorAction SilentlyContinue | Remove-Item
+    }
+    if ($helpShortcut) {
+        foreach ($l in $helpShortcut, $oldHelpShortcut) {
+            if (Test-Path $l) {
+                $starts = try { (New-Object -ComObject WScript.Shell).CreateShortcut($l).Arguments } catch { '' }
+                if ("$starts".IndexOf($mod, [StringComparison]::OrdinalIgnoreCase) -ge 0) { Remove-Item $l }
+            }
+        }
+    }
+    foreach ($m in 'armatak_sadl_format.lua', 'armatak_dl_ui.lua', 'armatak_cot_out.lua', 'armatak_spi.lua', 'armatak_tgp_video.lua', 'armatak_tgp_lease.lua', 'armatak_klv.lua', 'armatak_geoid.lua', 'armatak_geoid_data.lua') {
+        Copy-Item (Join-Path $here "lua\$m") (Join-Path $mod 'lua') -Force
+    }
+    Copy-Item (Join-Path $here 'README.md') $mod -Force
+    # Under the full gateway's hook name: installing that later replaces it.
+    Copy-Item (Join-Path $here 'lua\armatak_video_hook.lua') $hook -Force
+} else {
 foreach ($m in 'armatak_sadl_format.lua', 'armatak_dl_link.lua', 'armatak_dl_compose.lua', 'armatak_dl_ui.lua', 'armatak_link_in.lua', 'armatak_cot_out.lua', 'armatak_spi.lua', 'armatak_jtac_marks.lua', 'armatak_eplrs.lua', 'armatak_eplrs_proxy.lua', 'armatak_l16.lua', 'armatak_idm.lua', 'armatak_hub_link.lua', 'armatak_hub_server.lua', 'armatak_tgp_video.lua', 'armatak_tgp_lease.lua', 'armatak_klv.lua', 'armatak_manual.lua', 'armatak_wmm.lua', 'armatak_wmm_data.lua', 'armatak_placement.lua', 'armatak_geoid.lua', 'armatak_geoid_data.lua') {
     Copy-Item (Join-Path $here "lua\$m") (Join-Path $mod 'lua') -Force
 }
@@ -198,6 +238,7 @@ Copy-Item (Join-Path $here 'docs\user-manual.md'), (Join-Path $here 'docs\user-m
 Copy-Item (Join-Path $here 'lua\armatak_sadl_hook.lua') $hook -Force
 Copy-Item (Join-Path $here 'lua\armatak_dl_composer_hook.lua') $composerHook -Force
 Copy-Item (Join-Path $here 'lua\armatak_hub_server_hook.lua') $hubHook -Force
+}
 $cfg = Join-Path $SavedGames 'Config\ArmaTAK-SADL.lua'
 New-Item -ItemType Directory -Force (Split-Path $cfg) | Out-Null
 if (-not (Test-Path $cfg)) { Copy-Item (Join-Path $here 'lua\ArmaTAK-SADL.example.lua') $cfg }
@@ -205,7 +246,7 @@ if (-not (Test-Path $cfg)) { Copy-Item (Join-Path $here 'lua\ArmaTAK-SADL.exampl
 $mon = Join-Path $SavedGames 'Config\MonitorSetup\ArmaTAK-TGP.lua'
 New-Item -ItemType Directory -Force (Split-Path $mon) | Out-Null
 if (-not (Test-Path $mon)) { Copy-Item (Join-Path $here 'monitor\ArmaTAK-TGP.lua') $mon }
-Write-Host "Installed DCS Data Gateway + composer to $mod (config: $cfg)"
+Write-Host "Installed $product$(if (-not $video) { ' + composer' }) to $mod (config: $cfg)"
 
 # ---------------------------------------------------------------- TGP video one-click set-up
 # DCS for the launcher
@@ -237,7 +278,7 @@ if ($NoShortcut) {   # and the launcher is not to add it later
     if ($dcsFound) { $launcherArgs += '-DcsExe', $dcsFound }
     & powershell.exe @launcherArgs
 }
-if ($helpShortcut -and -not $NoShortcut) {
+if ($helpShortcut -and -not $NoShortcut -and -not $video) {
     $ws = New-Object -ComObject WScript.Shell
     $lnk = $ws.CreateShortcut($helpShortcut)
     $lnk.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'

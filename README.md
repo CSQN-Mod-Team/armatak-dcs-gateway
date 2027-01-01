@@ -132,6 +132,7 @@ out\lua_host.exe tests\test_tgp_lease.lua .   # TGP video: CloudTAK lease by own
 out\lua_host.exe tests\test_manual.lua .      # user manual: Markdown to text pages, MANUAL tab
 out\lua_host.exe tests\test_help.lua .        # HELP tab: texts, daily check, the two buttons
 powershell -ExecutionPolicy Bypass -File tests\test_gateway_tools.ps1 -Window   # bug reports (privacy), update, undo, go back
+out\lua_host.exe tests\test_video_hook.lua .  # the video-only edition (DCS Video Downlink): streams, and nothing else
 out\lua_host.exe tests\test_source.lua .      # the Lua source: no top-level local declared twice in a file
 powershell -ExecutionPolicy Bypass -File tests\test_launcher.ps1   # TGP launcher: options.lua edit and restore
 python -m unittest hub\test_hub.py           # gateway hub (needs openssl on PATH for the test cert)
