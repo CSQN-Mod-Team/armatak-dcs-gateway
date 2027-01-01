@@ -37,7 +37,7 @@ Keep the TGP page on the right MFCD / DDI / MFD (AH-64D: the CPG's TEDAC).
 
 Out of the box the video and the position go out as multicast, for ATAK on your
 own network. To reach people elsewhere, paste the address of your CloudTAK video
-lease in the window and press SAVE ADDRESS, or set `tgp_video` (and, for the
+lease in the window and press SAVE ADDRESS (Enter or START STREAM saves it too), or set `tgp_video` (and, for the
 position, `cot_output`) in `Saved Games\DCS\Config\ArmaTAK-SADL.lua`. The file's
 comments explain the keys; the sections about 9-lines and the hub do nothing in
 this edition. Leases handed out by a server's hub are not available here.

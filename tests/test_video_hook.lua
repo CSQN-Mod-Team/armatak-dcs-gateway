@@ -21,6 +21,7 @@ local function widget(kind, text)
         if k == 'setVisible' then return function(s, v) s.visible = v end end
         if k == 'addHotKeyCallback' then return function(_, key, fn) hotkeys[key] = fn end end
         if k == 'addChangeCallback' then return function(s, fn) s.click = fn end end
+        if k == 'addKeyDownCallback' then return function(s, fn) s.key = fn end end
         return function() end
     end })
 end
@@ -44,9 +45,9 @@ package.preload['armatak_sadl'] = function()
         send_to = function(h, p, d) native.out[#native.out + 1] = { host = h, port = p, data = d }; return 1 end,
         spi = function() return { x = 1000, y = 10, z = 2000, source_device = 11 } end,
         proc_start = function(cmd) native.procs[#native.procs + 1] = cmd; return #native.procs, 4000 end,
-        proc_alive = function() return true end,
+        proc_alive = function(id) return not (native.ended or {})[id] end,
         proc_stop = function() return true end,
-        proc_quit = function() return true, true end,
+        proc_quit = function(id) native.ended = native.ended or {}; native.ended[id] = true; return true, true end,
         klv_start = function() return true end, klv_set = function() return true end, klv_stop = function() return true end,
         display_outputs = function() return { { idx = 0, x = 0, y = 0, w = 1920, h = 1080 } } end,
     }
@@ -118,6 +119,32 @@ run(1)
 local sent = #native.out
 run(5)
 check('nothing sent after STOP', #native.out == sent)
+-- a pasted address: Enter saves it, START STREAM saves it first
+local boxes = {}
+for _, w in ipairs(widgets) do if w.kind == 'EditBox' and rawget(w, 'key') then boxes[#boxes + 1] = w end end
+check('Enter on both boxes', #boxes == 2, #boxes)
+local addr = boxes[1]
+local function saved()
+    for _, s in ipairs(native.logs) do if s:find('stream address set (pilot)', 1, true) then return true end end
+    return false
+end
+addr:setText('rtsp://map.example.com/a b')
+local started = #native.procs
+find('START STREAM').click()
+run(3)
+check('bad address: no start', find('START STREAM') and #native.procs == started and not saved())
+addr.key(addr, 'x')
+check('other keys do nothing', addr:getText() ~= '' and not saved())
+addr:setText('rtsp://map.example.com/abc')
+addr.key(addr, 'return')
+check('Enter saves', saved() and addr:getText() == '')
+addr:setText('rtsp://map.example.com/def')
+find('START STREAM').click()
+run(3)
+check('START saves first', addr:getText() == '' and (native.procs[#native.procs] or ''):find('publish:def', 1, true),
+      native.procs[#native.procs])
+find('STOP STREAM').click()
+run(1)
 callbacks.onSimulationStop()
 for _, s in ipairs(native.logs) do if s:find('error', 1, true) then check('no errors logged', false, s) end end
 
