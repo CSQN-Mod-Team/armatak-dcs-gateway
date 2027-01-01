@@ -8,6 +8,9 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
+- **DCS Video Downlink**, a video-only edition with its own releases: the pod
+  video to ATAK and nothing else. Nothing is written into the jet, and it takes
+  no messages (video/README.md).
 - **A setup tool for hub hosts on Windows**, `hub\Setup-Hub.cmd` in the
   release zip: double-click it, answer where the DCS server is and what address
   people connect to, and it installs the hub, writes its settings with a new

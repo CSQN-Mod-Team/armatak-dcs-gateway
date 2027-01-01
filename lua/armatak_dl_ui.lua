@@ -179,12 +179,12 @@ local function req(name) return require(name) end
 
 -- A small note at the top centre. It takes no mouse (no cursor) and no
 -- keyboard (no hotkeys, no edit boxes). -> { window, lines, shown, hide() }
-function M.welcome(hotkey)
+function M.welcome(hotkey, title, ready)
     local Window, Panel, Static, Skin = req('Window'), req('Panel'), req('Static'), req('Skin')
     local WW, WH = 360, 52
     local ok, screen = pcall(function() return (req('dxgui').GetWindowSize()) end)
     if not ok or type(screen) ~= 'number' or screen < WW then screen = 1920 end
-    local win = Window.new(math.floor((screen - WW) / 2), 40, WW, WH + TAB_H, 'DCS DATA GATEWAY')
+    local win = Window.new(math.floor((screen - WW) / 2), 40, WW, WH + TAB_H, title or 'DCS DATA GATEWAY')
     win:setSkin(Skin.windowSkin())
     win:setDraggable(false)
     win:setResizable(false)
@@ -194,6 +194,7 @@ function M.welcome(hotkey)
     panel:setBounds(0, 0, WW, WH)
     win:insertWidget(panel)
     local note = { window = win, lines = { M.welcome_lines(hotkey) }, shown = true }
+    if ready then note.lines[1] = ready end
     for i, text in ipairs(note.lines) do
         local s = Static.new(text)
         s:setSkin(Skin.staticSkin())
@@ -227,7 +228,9 @@ function M.create(handlers, opts)
 
     local ui = { kind = 'nine_line', mark = 2, format = 'J3.5', recipients = {}, rcpt = 1, hidden = true, tab = 'datalink' }
     local x0, y0 = opts.x or 120, opts.y or 120
-    local win = Window.new(x0, y0, W, H + TAB_H, 'DCS DATA GATEWAY')
+    -- video_only: DCS Video Downlink, the edition with the TGP VIDEO tab alone
+    local video = opts.video_only == true
+    local win = Window.new(x0, y0, W, H + TAB_H, video and 'DCS VIDEO DOWNLINK' or 'DCS DATA GATEWAY')
     win:setSkin(skins.window)
     win:setDraggable(true)
     win:setResizable(false)
@@ -307,6 +310,9 @@ function M.create(handlers, opts)
     ui.tabManual = button('MANUAL', 276, 3, 130, 24, function() ui.set_tab('manual') end, tabs)
     ui.tabHelp = button('HELP', 410, 3, 130, 24, function() ui.set_tab('help') end, tabs)
     ui.helpLabel = 'HELP'
+    if video then
+        for _, b in ipairs({ ui.tabDatalink, ui.tabManual, ui.tabHelp }) do b:setVisible(false) end
+    end
 
     -- TGP VIDEO tab: the pilot starts / stops the pod video to ATAK
     static('TARGETING POD VIDEO TO ATAK (ROVER-STYLE)', 8, 8, W - 16, 22, tgpPanel)
@@ -559,6 +565,7 @@ function M.create(handlers, opts)
 
     function ui.set_tab(name)
         ui.tab = (name == 'tgp' or name == 'manual' or name == 'help') and name or 'datalink'
+        if video then ui.tab = 'tgp' end
         ui.tabDatalink:setText((ui.tab == 'datalink' and '> ' or '') .. 'DATALINK')
         ui.tabTgp:setText((ui.tab == 'tgp' and '> ' or '') .. 'TGP VIDEO')
         ui.tabManual:setText((ui.tab == 'manual' and '> ' or '') .. 'MANUAL')
