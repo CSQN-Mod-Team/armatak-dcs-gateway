@@ -316,7 +316,12 @@ function M.create(handlers, opts)
 
     -- TGP VIDEO tab: the pilot starts / stops the pod video to ATAK
     static('TARGETING POD VIDEO TO ATAK (ROVER-STYLE)', 8, 8, W - 16, 22, tgpPanel)
+    -- (saveTyped is defined with the address boxes below)
+    local saveTyped
     ui.tgpBtn = button('START STREAM', 8, 38, 260, 44, function()
+        -- an address still in the box is saved first; one that cannot be used
+        -- stops the start, so the video does not quietly go somewhere else
+        if ui.tgpShown and ui.tgpShown.button == 'START STREAM' and not saveTyped() then return end
         if handlers.on_tgp_toggle then handlers.on_tgp_toggle() end
     end, tgpPanel)
     ui.tgpState = static('', 284, 36, W - 292, 20, tgpPanel)
@@ -350,13 +355,28 @@ function M.create(handlers, opts)
         self.lines[2]:setText(rest)
     end
     function ui.tgpAddrNote:getText() return self.note end
-    ui.tgpSave = button('SAVE ADDRESS', 8, 170, 130, 26, function()
-        if not handlers.on_tgp_address then return end
+    local function saveAddress()
+        if not handlers.on_tgp_address then return true end
         local ok, note = handlers.on_tgp_address(ui.tgpAddr:getText() or '', ui.tgpViewer:getText() or '')
         ui.tgpAddrNote:setText(note or '')
         -- a saved address may hold a password: do not leave it on screen
         if ok then ui.tgpAddr:setText(''); ui.tgpViewer:setText('') end
-    end, tgpPanel)
+        return ok
+    end
+    -- Saves what is in the address box; an empty box keeps the saved address.
+    saveTyped = function()
+        if not (ui.tgpAddr:getText() or ''):find('%S') then return true end
+        return saveAddress()
+    end
+    -- Enter in the address or viewer login box saves too.
+    for _, e in ipairs({ ui.tgpAddr, ui.tgpViewer }) do
+        e:addKeyDownCallback(function(_, key)
+            if key ~= 'return' and key ~= 'num enter' then return end
+            local ok, err = pcall(saveTyped)
+            if not ok then ui.status('UI error: ' .. tostring(err)) end
+        end)
+    end
+    ui.tgpSave = button('SAVE ADDRESS', 8, 170, 130, 26, saveAddress, tgpPanel)
     ui.tgpClear = button('CLEAR', 8 + 138, 170, 130, 26, function()
         if not handlers.on_tgp_address_clear then return end
         local _, note = handlers.on_tgp_address_clear()

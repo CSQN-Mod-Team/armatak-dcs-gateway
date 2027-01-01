@@ -8,6 +8,9 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
+- TGP VIDEO tab: pressing Enter in the stream address box saves it, and
+  START STREAM saves a pasted address first. If that address cannot be used,
+  the tab says why and the stream does not start.
 - **DCS Video Downlink**, a video-only edition with its own releases: the pod
   video to ATAK and nothing else. Nothing is written into the jet, and it takes
   no messages (video/README.md).
