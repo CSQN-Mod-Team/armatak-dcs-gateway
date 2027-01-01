@@ -490,6 +490,10 @@ Set up the hub and the DCS server from the gateway release zip. The Open Mod Man
 
 The server PC must let you run extra programs. It needs Python 3.11 or later, and openssl to make a certificate. Git for Windows includes openssl.
 
+**Setup tool** (in releases after 0.9.1, not in 0.9.1 or earlier): unzip the gateway release on the server PC and double-click `hub\Setup-Hub.cmd`. It asks for the server’s address and where the DCS server is, then does steps 1, 2 and 4 to 7 for you (6 and 7 only when the DCS server is on the same PC), adds a shortcut to start the hub and can open the firewall. If Python or openssl is missing, it offers to install it. It leaves step 3, who may send, to you. It ends with a list of what is left, such as forwarding ports on your router. To update the hub, run it again from the newer release; your settings are kept. It has not yet been used with a real dedicated server.
+
+To set up by hand instead:
+
 1. Unzip the gateway release on the server PC and copy its `hub` folder to where you want to run it.
 2. In that folder, copy `sadl-hub.example.toml` to `sadl-hub.toml` and set these two lines. Make up your own long random token.
 
@@ -584,7 +588,7 @@ If ATAK users see the Arma map, also set `frame = "arma"` in the `[cot_tcp]` par
 Both are off by default. `docs/hub.md` in the release has the steps.
 
 - **TAK Server:** the hub can connect to your TAK Server, so its users can send 9-lines to the jets without a second connection. Anyone in the groups you give the hub’s certificate can task the jets.
-- **Client certificates:** port 8087 can use TLS, with a certificate for each JTAC. TABTAK needs this to connect. It then shows the jets, but a 9-line from TABTAK names no jet, so it waits in the queue.
+- **Client certificates:** port 8087 can use TLS, with a certificate for each JTAC. TABTAK needs this to connect. It then shows the jets. To task one, choose it under **Send to** on TABTAK’s 9-line page (TABTAK 0.9.46 or later). A 9-line left on Everyone names no jet, so it waits in the queue. This has not been tried between a real TABTAK and the hub.
 
 ### What each person does
 
@@ -696,7 +700,7 @@ Start with the pilot’s log, `Saved Games\DCS\Logs\ArmaTAK-SADL.log`. It record
 | `bind failed (10013)` | WinTAK holds port 6969 | Close WinTAK, or use port 4349 (see Settings) |
 | `ignored 9-line for X (player unit is Y)` | The 9-line names another aircraft | Send it to the right contact, or correct `armatak_dcsUnit` |
 | `ignored broadcast 9-line` | The 9-line names no aircraft | Send it to the jet’s contact |
-| `ignored stale 9-line` | It took over two minutes to arrive, or the sender’s clock is more than an hour behind | Send it again and check the clocks |
+| `ignored 9-line <id>, stale:` | It took over two minutes to arrive, or the sender’s clock is more than an hour behind | Send it again and check the clocks |
 | `no Link 16 traffic from the jet yet` | A Hornet or Viper has just powered up its datalink | Check that Link 16 is on, wait 15 seconds and send again |
 | `refused (not in input_allow)` | The sender’s address is not allowed | Add it to `input_allow` |
 | REJECTED for a TEXT message | Hornets and Vipers cannot show text | Send the 9-line, and pass the text by radio |
@@ -719,7 +723,7 @@ Start with the pilot’s log, `Saved Games\DCS\Logs\ArmaTAK-SADL.log`. It record
 | Hub logs `server hook ... bad hello` | The two `admin_token` values differ |
 | Pilot’s log never mentions the hub | The pilot has 0.9.1, and the server’s `ArmaTAK-SADL-hub.log` shows `pairing for` that jet. If it does, the pairing message is not reaching the pilot; try with pure scripts off |
 | Pilot’s log shows `connecting`, then `retry in` | TCP 17300 is open and forwarded, and `public_url` has the address pilots can reach |
-| JTAC gets no message at all | The 9-line never reached the hub. Check Send 9-lines to DCS, the Gateway address, UDP 17200 and the allowed list. If `rejected_inputs` goes up on the hub’s status page, the JTAC’s address is probably not on the list |
+| JTAC gets no message at all | The 9-line never reached the hub. Check Send 9-lines to DCS, the Gateway address, UDP 17200 and the allowed list. If the hub’s log says `refused` with the JTAC’s address, or `rejected_inputs` goes up on its status page, add that address to the list |
 | JTAC gets NOT DELIVERED, NOT IN THE COCKPIT, CANCELLED or NO ANSWER | See the message table under JTACs |
 | Arma server refuses the JTAC’s ArmaTAK | Copy the new `.bikey` to the server’s `keys` folder |
 
@@ -766,11 +770,10 @@ Not tested yet, as of 27 December 2026:
 - An update from the HELP tab with a real release, and sending a real bug report.
 - The desktop shortcut that `Start-DCS-TGP.cmd` makes, after an OMM install.
 - Installing the display driver and ffmpeg by pressing Yes when `Start-DCS-TGP.cmd` offers them.
-- Pod video with the open-source display driver and a pilot flying. It passed automated tests on one PC.
+- Pod video with the open-source display driver and a pilot flying. It passed automated tests on one PC. Pod video from the A-10C II with a pilot flying has worked, watched by someone else in TABTAK, and has played in ATAK on Android; which display driver and version is not recorded.
 - Answers to a JTAC behind a real home router. They worked through a simulated one.
 - The composer between two players on a multiplayer server.
 - The hub with a real DCS server, on the same machine or another one, including whether pilots pair with it when pure scripts are on.
-- Video playback in ATAK on a phone. Playback in TABTAK works.
 - Video from any aircraft other than the A-10C II. For the OH-58D, the display names and the picture’s shape come from forum posts, not from the module.
 - Pasting your stream address with Ctrl+V in the TGP VIDEO tab. The box, SAVE ADDRESS and CLEAR work in DCS. If pasting fails, set the address in the settings file.
 - Two A-10C II 9-lines answered out of order, and a 9-line sent just after a respawn.

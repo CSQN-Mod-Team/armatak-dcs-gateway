@@ -32,6 +32,23 @@ out to the TAK Server.
 
 ## Set up a server
 
+**On Windows, double-click `hub\Setup-Hub.cmd`** in the unzipped release (in
+releases after 0.9.1; until then it is only in the repository). It
+asks for the hub's public address and where the DCS server is, then does steps
+1, 2 and 5 below (and 4, if you leave "Start the hub now" ticked). It installs
+to `DCS-Data-Gateway-Hub` in your user folder, makes a long random token, makes
+the certificate, adds a shortcut and can open Windows Firewall. If Python or
+openssl is missing it offers to install it with winget. Router port forwarding
+is still yours to do. For a DCS server on another PC it writes the command to
+run there, in `For-the-DCS-server.txt` (keep that private).
+
+To update, run the setup from the newer release: settings, token and
+certificate are kept. Stop the hub first, then start it again. To remove it,
+delete the folder, the shortcuts and the three `DCS Data Gateway hub` rules in
+Windows Firewall. Not yet tried with a real DCS dedicated server.
+
+By hand:
+
 1. Copy `hub/` to the machine that will run the hub. Copy `sadl-hub.example.toml` to
    `sadl-hub.toml`, set `public_url` (that machine's public name or IP) and a
    long random `admin_token`.
@@ -145,8 +162,13 @@ that input's coalition, and on 8087 can read every jet's and EUD's position
 | --- | --- |
 | not set (default) | loopback and private LAN: 127.0.0.0/8, 10/8, 172.16/12, 192.168/16, ::1, fc00::/7 |
 | `["203.0.113.7/32", "198.51.100.0/24"]` | only these addresses (add `"127.0.0.1/32"` to keep local tests working) |
-| `["any"]` | anyone; the hub logs a warning at start. Only on a private network or behind a VPN |
+| `["any"]` | anyone; the hub logs a warning at start. Only on a private network, behind a VPN or, on 8087, with `client_ca` set |
 | `[]` | no one |
+
+A list you set replaces the default, so include your local network too if
+JTACs send from it. When the hub refuses an address it logs `refused <address>,
+not in allow`. It names one address a minute for each port and counts the rest,
+and `rejected_inputs` on the status page goes up.
 
 The EUD port also takes at most `cot_tcp.max_conns_per_addr` (4) connections
 from one address and `cot_tcp.max_conns` (64) in all, and closes one that
@@ -346,10 +368,10 @@ a Data Sync error, because the hub has no missions; that is expected.
 protocol SSL. Import `truststore.p12` as the trust store and `<name>.p12` as the
 client certificate; both passwords are `atakatak`. Do not use enrollment.
 
-**What TABTAK cannot do yet.** TABTAK sends a 9-line with no addressee, so the
-hub puts it in the unassigned queue and tells the sender. A TABTAK user gets the
-jets' positions, but tasking a jet from TABTAK still goes through ArmaTAK.
-ATAK and WinTAK send to the jet's contact.
+**Sending a 9-line from TABTAK** (0.9.46 or later): on the 9-line page choose
+the jet under **Send to**. The default, Everyone, names no jet, so the hub puts
+that 9-line in the unassigned queue and tells the sender. This has not been
+tried between a real TABTAK and the hub.
 
 To take one JTAC's access away, delete `eud-ca.pem` and `eud-ca.key`, run the
 command again for everyone who stays, hand out the new folders and restart the
@@ -443,8 +465,8 @@ JSON text messages on the WebSocket.
 
 | Direction | Message |
 |---|---|
-| client -> hub | `{"type":"hello","version":1,"code":"...","unit":"Hog 1-1","mod":"armatak-sadl","dll":"armatak_sadl 0.5.0"}` |
-| hub -> client | `{"type":"welcome","version":1,"hub":"0.1.0","unit":"Hog 1-1","side":2,"cot_uid":"DCS-Hog_1-1","time_ms":1796700000000}` or `{"type":"error","reason":"..."}` |
+| client -> hub | `{"type":"hello","version":1,"code":"...","unit":"Hog 1-1","mod":"armatak-sadl","dll":"armatak_sadl 0.9.1"}` |
+| hub -> client | `{"type":"welcome","version":1,"hub":"0.9.1","unit":"Hog 1-1","side":2,"cot_uid":"DCS-Hog_1-1","time_ms":1796700000000}` or `{"type":"error","reason":"..."}` |
 | hub -> client | `{"type":"deliver","ref":"H1a2b...","msg":{cas_request or dl_message},"hub_ms":1796700000000}` |
 | hub -> client | `{"type":"cot","ref":"H...","xml":"<event ...nineline...>","context":["<event IP point>", ...],"hub_ms":...}` |
 | client -> hub | `cas_status` / `cas_response` / `dl_status` as on UDP 17201, plus `"ref"` |

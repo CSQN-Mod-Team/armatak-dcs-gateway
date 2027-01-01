@@ -336,7 +336,7 @@ MediaMTX server that accepts any path can use `path = 'tgp-{unit}'` instead.
 
 The TGP VIDEO tab has a box for the pilot's own stream address, so a lease
 made for them needs no edit of the settings file. Paste the lease's address
-and press SAVE ADDRESS:
+and press SAVE ADDRESS (Enter in the box, or START STREAM, saves it too):
 
 - `rtsp://[user:pass@]host[:8554]/<lease path>`, as CloudTAK shows it, or
 - `srt://host[:8890]?streamid=publish:<lease path>[:user:pass]`.

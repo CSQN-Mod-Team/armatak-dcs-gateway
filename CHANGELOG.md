@@ -6,6 +6,35 @@ checksums are on the [Releases page](https://github.com/CSQN-Mod-Team/armatak-dc
 Add a line under "Unreleased" in the same pull request as the change. At
 release time, rename "Unreleased" to the new version and date.
 
+## Unreleased
+
+- `install.ps1 -Uninstall` now removes the saved stream address, the lease and
+  ffmpeg's logs. Installing over an old version keeps them.
+- TGP VIDEO tab: pressing Enter in the stream address box saves it, and
+  START STREAM saves a pasted address first. If that address cannot be used,
+  the tab says why and the stream does not start.
+- **A setup tool for hub hosts on Windows**, `hub\Setup-Hub.cmd` in the
+  release zip: double-click it, answer where the DCS server is and what address
+  people connect to, and it installs the hub, writes its settings with a new
+  token, makes the certificate and a start shortcut, and can open Windows
+  Firewall (docs/hub.md). Not yet used with a real dedicated server.
+- Hub: when it refuses a 9-line sender or an ATAK/WinTAK connection because of
+  the address, the log now says so and names the setting to change. It names
+  one address a minute for each port and counts the rest. By default it still takes only this PC and
+  private networks; the setup tool now says that too.
+
+## Video Downlink 1.0.1 - 2027-01-01 (prerelease)
+
+- The stream password fix listed under 0.9.1, and the uninstall and Enter /
+  START STREAM changes listed under Unreleased.
+- Releases can be checked with `Check-Download.ps1` (video/README.md).
+
+## Video Downlink 1.0.0 - 2027-01-01 (prerelease)
+
+- **DCS Video Downlink**, a video-only edition with its own releases: the pod
+  video to ATAK and nothing else. Nothing is written into the jet, and it takes
+  no messages (video/README.md).
+
 ## 0.9.1 - 2027-01-01 (prerelease)
 
 - Security: ffmpeg's log could hold the stream password when the video server

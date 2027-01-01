@@ -1009,6 +1009,7 @@ class Hub:
         self.video = VideoLeases(cfg.get("video") or {}, cfg["hub"]["log_dir"])
         self.tasks: set = set()
         self.stats = {"tasked": 0, "delivered": 0, "unassigned": 0, "fallback": 0, "rejected_inputs": 0}
+        self.refused_at: dict[str, tuple[float, int]] = {}   # input -> (when a refusal was last logged, refused since)
 
     # ---------------------------------------------------------- map placement
     def pos_out(self, lat: float, lon: float, frame: str) -> tuple[float, float, str]:
@@ -1686,11 +1687,31 @@ class Hub:
         p = Pending(ref=ref, unit="-", source=source, msg_id=msg_id, kind="", t=time.time())
         self.reply_to_source(p, {"type": "cas_status", "id": msg_id, "status": "unassigned", "reason": why})
 
+    def refuse_address(self, name: str, host: str):
+        """Counts a sender that `allow` keeps out. Logs one a minute for each
+        input, so a host can see why a JTAC gets no answer but a flood of
+        (forged) addresses cannot fill the log."""
+        self.stats["rejected_inputs"] += 1
+        now = time.monotonic()
+        last, more = self.refused_at.get(name, (-60.0, 0))
+        if now - last < 60:
+            self.refused_at[name] = (last, more + 1)
+            return
+        self.refused_at[name] = (now, 0)
+        ip = ipaddress.ip_address(host.split("%")[0])
+        host = str(getattr(ip, "ipv4_mapped", None) or ip)      # as `allow` must name it
+        log.warning("%s: refused %s, not in allow%s. To let a JTAC in, list the address in allow under [%s] and restart "
+                    "the hub. A list you set replaces the default, so keep 127.0.0.1/32 and your local network in it",
+                    name, host, f" ({more} more refused since the last line like this)" if more else "", name)
+
     # ---------------------------------------------------------- JTAC UDP (cas_request JSON)
     def on_udp(self, data: bytes, addr):
         host, port = addr[0], addr[1]
         c = self.cfg["jtac_udp"]
-        if not addr_allowed(host, c["allow"]) or len(data) > MAX_JSON:
+        if not addr_allowed(host, c["allow"]):
+            self.refuse_address("jtac_udp", host)
+            return
+        if len(data) > MAX_JSON:
             self.stats["rejected_inputs"] += 1
             return
         msg = load_json(data)
@@ -1757,7 +1778,7 @@ class Hub:
         peer = writer.get_extra_info("peername")
         c = self.cfg["cot_tcp"]
         if not addr_allowed(peer[0], c["allow"]):
-            self.stats["rejected_inputs"] += 1
+            self.refuse_address("cot_tcp", peer[0])
             writer.close()
             return
         same = sum(1 for x in self.cot_conns if x.peer.rsplit(":", 1)[0] == peer[0])
