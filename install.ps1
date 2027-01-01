@@ -2,7 +2,7 @@
 Installs (or removes) the DCS Data Gateway mod and the datalink composer
 into DCS Saved Games.
   .\install.ps1                 # install from .\out and .\lua
-  .\install.ps1 -Uninstall      # remove it
+  .\install.ps1 -Uninstall      # remove it, with the saved stream address and lease
   .\install.ps1 -SavedGames "D:\Saved Games\DCS.openbeta"
   .\install.ps1 -DcsExe "E:\DCS World\bin-mt\DCS.exe"   # DCS not found by itself
   .\install.ps1 -NoShortcut    # no "DCS - TGP stream" desktop shortcut, no Start menu entry
@@ -147,7 +147,18 @@ if ($Uninstall) {
     $oldHelpShortcut = Get-OwnShortcut $oldHelpShortcut (Join-Path $mod 'Gateway-Tools.ps1')
     foreach ($f in $hook, $composerHook, $hubHook, $shortcut, $shortcutNote, $welcomeNote, $helpShortcut, $oldHelpShortcut) { if ($f -and (Test-Path $f)) { Remove-Item $f } }
     if (Test-Path $mod) { Remove-Item $mod -Recurse }
+    # What the gateway saved on its own that can hold a stream password. An
+    # install over an old one, or a swap between editions, keeps these.
+    foreach ($f in 'Config\ArmaTAK-TGP-address.txt', 'Config\ArmaTAK-TGP-lease.json',
+                   'Logs\ArmaTAK-TGP-ffmpeg.log', 'Logs\ArmaTAK-TGP-ffmpeg-klv.log') {
+        $p = Join-Path $SavedGames $f
+        if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force; Write-Host "Removed $p" }
+    }
     Write-Host "Removed $product from $SavedGames"
+    foreach ($f in 'Config\ArmaTAK-SADL.lua', 'Config\ArmaTAK-SADL-hub.lua') {
+        $p = Join-Path $SavedGames $f
+        if (Test-Path -LiteralPath $p) { Write-Host "Kept your settings: $p (delete it too if you wrote a password or token in it)" }
+    }
     return
 }
 

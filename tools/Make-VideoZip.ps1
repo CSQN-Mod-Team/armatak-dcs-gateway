@@ -50,7 +50,7 @@ $zip = Join-Path $OutDir "$name.zip"
 foreach ($p in $stage, $zip) { if (Test-Path -LiteralPath $p) { throw "already there, use a new -OutDir: $p" } }
 
 $files = @('LICENSE', 'install.ps1', 'launcher/Start-DCS-TGP.cmd', 'launcher/Start-DCS-TGP.ps1', 'monitor/ArmaTAK-TGP.lua',
-           'lua/armatak_video_hook.lua', 'lua/ArmaTAK-SADL.example.lua', 'video/README.md') +
+           'lua/armatak_video_hook.lua', 'lua/ArmaTAK-SADL.example.lua', 'video/README.md', 'video/Check-Download.ps1') +
          @('sadl_format', 'dl_ui', 'cot_out', 'spi', 'tgp_video', 'tgp_lease', 'klv', 'geoid', 'geoid_data' |
            ForEach-Object { "lua/armatak_$_.lua" })
 $tmp = Join-Path $OutDir ("archive-" + [guid]::NewGuid().ToString('N') + '.zip')
@@ -60,6 +60,7 @@ try {
 } finally { if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp } }
 
 Move-Item -LiteralPath (Join-Path $stage 'video\README.md') (Join-Path $stage 'README.md')
+Move-Item -LiteralPath (Join-Path $stage 'video\Check-Download.ps1') (Join-Path $stage 'Check-Download.ps1')
 Remove-Item -LiteralPath (Join-Path $stage 'video')
 New-Item -ItemType Directory (Join-Path $stage 'out') | Out-Null
 Copy-Item -LiteralPath $dll, $vdd (Join-Path $stage 'out')
