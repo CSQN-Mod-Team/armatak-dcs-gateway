@@ -59,6 +59,12 @@ position, `cot_output`) in `Saved Games\DCS\Config\ArmaTAK-SADL.lua`. The file's
 comments explain the keys; the sections about 9-lines and the hub do nothing in
 this edition. Leases handed out by a server's hub are not available here.
 
+A CloudTAK login can also sit in its own file, so that the window gets the
+video lease by itself: `Saved Games\DCS\Config\ArmaTAK-TGP-cloudtak.lua` with
+`cloudtak = { url = 'https://map.example.com', token = '...' }`. Whoever has the
+token can act as its CloudTAK account, so use an account without admin rights.
+Every pilot gets a lease of their own, with one account or many.
+
 ## Send your jet to a TAK Server
 
 Everyone connected to your TAK Server can then tap your jet and watch, wherever
@@ -99,6 +105,7 @@ certificate folder. It keeps your settings file `Config\ArmaTAK-SADL.lua`; delet
 yourself if you wrote a password or token in it.
 
 If you installed with Open Mod Manager, uninstalling there leaves
-`ArmaTAK-TAK-server.lua` and the `ArmaTAK-TAK` folder: delete them yourself.
+`ArmaTAK-TAK-server.lua`, the `ArmaTAK-TAK` folder and any
+`ArmaTAK-TGP-cloudtak.lua`: delete them yourself.
 
 Licence: GPL-3.0, see `LICENSE`.

@@ -81,6 +81,21 @@ end
 
 -- ---------------------------------------------------------------- settings problems
 local function bad(o) return LS.new(o, deps):get(0, {}) end
+do  -- two pilots with no name of their own get two labels
+    local names = {}
+    for i, who in ipairs({ '', 'New callsign' }) do
+        local asked
+        local l = LS.new({ url = 'https://map.example.com', token = 'etl.x' }, {
+            native = { proc_start = function() return 1 end, proc_alive = function() return true end },
+            decode = function() return {} end, encode = function(t) asked = t.name; return '{}' end,
+            write = function() return true end, read = function() return nil end, remove = function() end,
+            time = function() return 1000 + i end })
+        l:get(0, { player = who })
+        names[i] = asked
+    end
+    check('unnamed pilots', names[1]:match('^DCS TGP pilot%-%x%x%x%x$') and names[2]:match('^DCS TGP pilot%-%x%x%x%x$')
+        and names[1] ~= names[2], tostring(names[1]) .. ' / ' .. tostring(names[2]))
+end
 check('needs url', has(select(2, bad({ token = 'etl.x' })), 'cloudtak.url'))
 check('needs token', has(select(2, bad({ url = 'https://map.example.com' })), 'cloudtak.token'))
 check('token with a quote', has(select(2, bad({ url = 'https://map.example.com', token = 'a"b' })), 'space or quote'))

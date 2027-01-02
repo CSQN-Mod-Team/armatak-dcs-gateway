@@ -76,6 +76,10 @@ Export = {
 -- a fixed capture region, so that no monitor setup file is needed
 local realOpen = io.open
 io.open = function(path, mode)
+    if type(path) == 'string' and path:find('ArmaTAK-TGP-cloudtak.lua', 1, true) then
+        if not native.cloudtak then return nil end
+        return { read = function() return native.cloudtak end, close = function() end }
+    end
     -- a TAK Server is set up, with its certificate files
     if type(path) == 'string' and path:find('ArmaTAK-TAK', 1, true) then
         if path:find('password.txt', 1, true) then return nil end
@@ -160,6 +164,26 @@ find('STOP STREAM').click()
 run(1)
 callbacks.onSimulationStop()
 for _, s in ipairs(native.logs) do if s:find('error', 1, true) then check('no errors logged', false, s) end end
+
+-- a CloudTAK login handed out as its own file: START asks CloudTAK for a lease
+native.cloudtak = "cloudtak = { url = 'https://map.example.com', token = 'etl.not-a-token' }"
+local before = #native.logs
+widgets, hotkeys = {}, {}
+dofile(root .. '/lua/armatak_video_hook.lua')
+callbacks.onSimulationStart()
+run(3)
+hotkeys['Ctrl+Shift+D']()
+run(1)
+find('START STREAM').click()
+run(3)
+local leased, leaked = false, false
+for i = before + 1, #native.logs do
+    if native.logs[i]:find('video: lease', 1, true) then leased = true end
+    if native.logs[i]:find('etl.not-a-token', 1, true) then leaked = true end
+end
+check('the cloudtak file is used', leased)
+check('the token is not logged', not leaked)
+callbacks.onSimulationStop()
 
 print(string.format('%d passed, %d failed', passed, failed))
 os.exit(failed == 0 and 0 or 1)

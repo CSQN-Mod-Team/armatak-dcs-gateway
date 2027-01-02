@@ -154,8 +154,8 @@ if ($Uninstall) {
         $p = Join-Path $SavedGames $f
         if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force; Write-Host "Removed $p" }
     }
-    # The TAK Server set-up: its files and password let whoever has them connect as this pilot.
-    foreach ($f in 'Config\ArmaTAK-TAK-server.lua', 'Config\ArmaTAK-TAK') {
+    # The TAK Server set-up and a CloudTAK login file: whoever has them can connect as this pilot.
+    foreach ($f in 'Config\ArmaTAK-TAK-server.lua', 'Config\ArmaTAK-TAK', 'Config\ArmaTAK-TGP-cloudtak.lua') {
         $p = Join-Path $SavedGames $f
         if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force; Write-Host "Removed $p" }
     }

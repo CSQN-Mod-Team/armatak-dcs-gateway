@@ -50,6 +50,26 @@ local function loadConfig()
     end
 end
 loadConfig()
+-- A CloudTAK login handed to a pilot as a file of its own (a unit's package):
+-- cloudtak = { url = '...', token = '...' }. Settings in ArmaTAK-SADL.lua win.
+local function loadCloudTak()
+    local path = WD .. 'Config\\ArmaTAK-TGP-cloudtak.lua'
+    local fh = io.open(path, 'rb')
+    if not fh then return end
+    local src = fh:read('*a')
+    fh:close()
+    if src:sub(1, 3) == '\239\187\191' then src = src:sub(4) end
+    local chunk = loadstring(src, '=ArmaTAK-TGP-cloudtak.lua')
+    local env = {}
+    if chunk then setfenv(chunk, env) end
+    -- no error text: it could quote the token
+    if not chunk or not pcall(chunk) or type(env.cloudtak) ~= 'table' then
+        L(log.ERROR, 'Config\\ArmaTAK-TGP-cloudtak.lua not loaded: it must set cloudtak = { url = ..., token = ... }')
+        return
+    end
+    if cfg.tgp_video.cloudtak == nil then cfg.tgp_video.cloudtak = env.cloudtak end
+end
+loadCloudTak()
 if not cfg.enabled then L(log.INFO, 'disabled in config'); return end
 
 -- ---------------------------------------------------------------- modules

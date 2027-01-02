@@ -242,6 +242,11 @@ end
 
 function L:create(now, vars)
     local player = trim((vars or {}).player):gsub('[%c"\\]', '')
+    -- a pilot with no name of their own: no two leases under one label
+    if player == '' or player == 'New callsign' then
+        player = string.format('pilot-%04x', (self.time() + math.floor(os.clock() * 1000)
+                                              + (tonumber((tostring({}):match('(%x+)$')), 16) or 0)) % 65536)
+    end
     local name = trim(tostring(self.o.name or 'DCS TGP {player}'):gsub('{player}', function() return player end))
     if name == '' then name = 'DCS TGP' end
     local hours = tonumber(self.o.hours) or 24

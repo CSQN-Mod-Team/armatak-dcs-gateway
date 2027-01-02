@@ -8,6 +8,9 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
+- DCS Video Downlink also reads a CloudTAK login from its own file,
+  `Config\ArmaTAK-TGP-cloudtak.lua`, so a unit can hand it to pilots without
+  changing their settings.
 - DCS Video Downlink can send your jet, with its video link, to a TAK Server
   (TLS with your own certificate), so that everyone on it can tap the jet and
   watch. Off until you set it up: `Config\ArmaTAK-TAK-server.lua`, see the
