@@ -366,6 +366,7 @@ end
 
 -- ---------------------------------------------------------------- callbacks
 local cb = {}
+local inMission = true   -- false from the end of a mission to the next one
 local nextTick, nextRefresh, lastErr = 0, 0, nil
 
 -- Each part on its own: one that fails must not stop the others.
@@ -378,6 +379,7 @@ local function step(name, fn, now)
 end
 
 function cb.onSimulationStart()
+    inMission = true
     spi, nextSpi, nextOut, theatre = nil, 0, 0, nil
 end
 
@@ -395,7 +397,11 @@ function cb.onSimulationFrame()
     nextTick = now + 0.1
     if tgp then
         if tgp.on then step('SPI', readSpi, now) end
-        step('video', function() tgp:tick(now, playerUnitType(), playerUnitName()) end, now)
+        step('video', function()
+            -- out of the jet, tick is given no aircraft, so the stream stops
+            if TV.flying(DCS, net, inMission) then tgp:tick(now, playerUnitType(), playerUnitName())
+            else tgp:tick(now) end
+        end, now)
         step('position', sendPosition, now)
         step('KLV', sendKlv, now)
     end
@@ -404,6 +410,7 @@ function cb.onSimulationFrame()
 end
 
 function cb.onSimulationStop()
+    inMission = false
     lockKeyboard(false)
     endWelcome()
     if tgp then pcall(tgp.reset, tgp, 'mission stop') end

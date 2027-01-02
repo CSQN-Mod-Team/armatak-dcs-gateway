@@ -65,6 +65,11 @@ release time, rename "Unreleased" to the new version and date.
   the address, the log now says so and names the setting to change. It names
   one address a minute for each port and counts the rest. By default it still takes only this PC and
   private networks; the setup tool now says that too.
+- **Security: the pod stream now stops when you leave a mission.** It started
+  again a few seconds after the mission ended and kept sending from the menus,
+  whatever was on that part of the screen, until DCS closed. It also stops on
+  the slot screen and for spectators. With an earlier version, press STOP
+  STREAM before you leave a mission.
 
 ## Video Downlink 1.0.1 - 2027-01-01 (prerelease)
 

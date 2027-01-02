@@ -1706,9 +1706,11 @@ end
 
 -- ---------------------------------------------------------------- callbacks
 local cb = {}
+local inMission = true   -- false from the end of a mission to the next one
 local pollChat, skipChatHistory   -- defined with the chat link below
 
 function cb.onSimulationStart()
+    inMission = true
     missionKept = nil
     sadlReady, hooked, pending, nextPoll, nextFind = false, false, {}, 0, 0
     dlUnit, recent = false, {}
@@ -1739,6 +1741,7 @@ function cb.onSimulationStart()
 end
 
 function cb.onSimulationStop()
+    inMission = false
     missionKept = nil
     if hub then hub:reset('mission stop') end
     if tgp then pcall(tgp.reset, tgp, 'mission stop') end
@@ -1876,7 +1879,10 @@ function cb.onSimulationFrame()
     if not okS2 then N.log('spi error: ' .. tostring(errS)) end
     if tMain then tSpi = N.now_us() end
     if tgp then
-        local okV, errV = pcall(tgp.tick, tgp, now, playerUnitType(), playerUnitName())
+        -- out of the jet, tick is given no aircraft, so the stream stops
+        local typ, unit
+        if TV.flying(DCS, net, inMission) then typ, unit = playerUnitType(), playerUnitName() end
+        local okV, errV = pcall(tgp.tick, tgp, now, typ, unit)
         if not okV then N.log('video error: ' .. tostring(errV)) end
         local okK, errK = pcall(function()
             if not tgp:klv_due(now) then return end
