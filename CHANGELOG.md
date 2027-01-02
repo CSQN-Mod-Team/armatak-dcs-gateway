@@ -8,6 +8,12 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
+- TGP VIDEO tab: a DISPLAY button picks which of the jet's displays is
+  streamed, for cockpits set up differently. Remembered per aircraft and seat.
+- Multicrew: the second crew member of a two-seat aircraft can stream from
+  their own PC. Their feed is a contact of its own in ATAK
+  (`<callsign> CPG`, `RIO`, `WSO`), so both can stream at once. Not yet tried
+  with two PCs.
 - **Experimental, off by default:** the TGP stream can copy the A-10C II's MFCD
   picture inside DCS instead of filming a hidden screen (`capture = 'ingame'`,
   docs/tgp-video.md). Tried in single player only.

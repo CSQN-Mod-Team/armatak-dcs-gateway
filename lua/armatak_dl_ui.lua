@@ -5,7 +5,8 @@
 --
 -- handlers: on_send(form), on_map_centre(), on_refresh(), on_hide(),
 -- on_tgp_toggle() (TGP tab: start / stop the pod video), on_tgp_klv() (TGP
--- tab: KLV marker on / off), on_tab(name),
+-- tab: KLV marker on / off), on_tgp_display() (TGP tab: the next display to
+-- stream), on_tab(name),
 -- on_tgp_address(text, viewer_login) -> ok, note and on_tgp_address_clear()
 -- -> ok, note (TGP tab: the pilot's own stream address),
 -- on_manual() -> pages, chapters | nil, why (armatak_manual), on_manual_pdf(),
@@ -131,7 +132,13 @@ function M.tgp_lines(st)
         add(f)
     end
     add('')
-    add('Keep the TGP page on the right MFCD / DDI / MFD (AH-64D: the CPG TEDAC; OH-58D: the MMS on the right MFD): that display is what ATAK sees.')
+    if type(st.display) == 'table' then
+        add('Keep the ' .. (st.aircraft == 'OH58D' and 'MMS' or 'TGP') .. ' page on the ' .. st.display.label
+            .. ': that display is what ATAK sees.'
+            .. ((st.display.count or 1) > 1 and ' The DISPLAY button picks another; the choice is kept for this aircraft and seat.' or ''))
+    else
+        add('Keep the TGP page on the right MFCD / DDI / MFD (AH-64D: the CPG TEDAC; OH-58D: the MMS on the right MFD): that display is what ATAK sees.')
+    end
     return st.on and 'STOP STREAM' or 'START STREAM', state, table.concat(L, '\n')
 end
 
@@ -388,9 +395,13 @@ function M.create(handlers, opts)
         ui.tgpAddr:setText(''); ui.tgpViewer:setText('')
         ui.tgpAddrNote:setText(note or '')
     end, tgpPanel)
+    -- which display of the jet is streamed (a nonstandard cockpit setup)
+    ui.tgpDisplay = button('DISPLAY', 8, 242, W - 16, 26, function()
+        if handlers.on_tgp_display then handlers.on_tgp_display() end
+    end, tgpPanel)
     local tgpBox = EditBox.new('')
     tgpBox:setSkin(skins.edit)
-    tgpBox:setBounds(8, 242, W - 16, 360)
+    tgpBox:setBounds(8, 276, W - 16, 360)
     tgpBox:setMultiline(true)
     tgpBox:setReadOnly(true)
     tgpPanel:insertWidget(tgpBox)
@@ -581,6 +592,10 @@ function M.create(handlers, opts)
         ui.tgpBtn:setEnabled(live)
         ui.tgpSave:setEnabled(live)
         ui.tgpKlv:setEnabled(live)
+        local d = live and type(st.display) == 'table' and st.display or nil
+        ui.tgpDisplay:setEnabled(d ~= nil and (d.count or 1) > 1)
+        ui.tgpDisplay:setText('DISPLAY: ' .. (d and d.label or '-') .. (live and st.seat and ('   (your seat: ' .. st.seat .. ')') or '')
+            .. (d and (d.count or 1) > 1 and '   - press to change' or ''))
         ui.tgpKlv:setText('KLV MARKER: ' .. (live and type(st.klv) == 'table' and st.klv.on and 'ON' or 'OFF'))
         ui.tgpClear:setEnabled(live and type(st.address) == 'table' and st.address.from == 'window')
         ui.tgpState:setText(state)

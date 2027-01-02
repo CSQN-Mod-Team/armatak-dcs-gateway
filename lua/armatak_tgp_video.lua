@@ -137,6 +137,65 @@ M.DEFAULTS = {
     log_path = nil,             -- ffmpeg's own output (default Logs\ArmaTAK-TGP-ffmpeg.log)
 }
 
+-- ---------------------------------------------------------------- displays and seats
+-- The displays a pilot can pick in the TGP tab, per aircraft type. targets /
+-- crop: the picture in DCS's renderer (capture inside DCS); viewport: its name
+-- in a monitor setup (screen capture). seat: whose display it is (1 front /
+-- pilot, 2 the other crew member). def: what an aircraft streams when nothing
+-- is picked (ingame_displays and viewport above say the same).
+local function hog(id, x0, x1, vp, def)
+    return { id = id, label = id:upper() .. ' MFCD', targets = 'ccMFCD_Bake_SRC', crop = { x0, 0, x1, 1 },
+             viewport = { vp }, def = def }
+end
+local function baked(id, label, name, vp, def, seat)
+    return { id = id, label = label, targets = name .. '_SRC,' .. name, viewport = { vp }, def = def, seat = seat }
+end
+local A10 = { hog('left', 0, 0.5, 'LEFT_MFCD'), hog('right', 0.5, 1, 'RIGHT_MFCD', true) }
+M.CHOICES = {
+    ['A-10C'] = A10,
+    ['A-10C_2'] = A10,
+    ['FA-18C_hornet'] = { baked('left', 'LEFT DDI', 'LMDI_Bake', 'LEFT_MFCD'),
+                          baked('right', 'RIGHT DDI', 'RMDI_Bake', 'RIGHT_MFCD', true),
+                          baked('centre', 'AMPCD', 'AMPCD_Bake', 'CENTER_MFCD') },
+    ['F-16C_50'] = { baked('left', 'LEFT MFD', 'MFD_LCD_F16_LEFT', 'LEFT_MFCD'),
+                     baked('right', 'RIGHT MFD', 'MFD_LCD_F16_RIGHT', 'RIGHT_MFCD', true) },
+    ['AH-64D_BLK_II'] = {
+        baked('tedac', 'CPG TEDAC', 'TEDAC_LCD_AH64', 'TEDAC', true, 2),
+        baked('cpg_left', 'CPG LEFT MPD', 'MFD_LCD_AH64_LEFT_CPG', 'LEFT_MFCD', nil, 2),
+        baked('cpg_right', 'CPG RIGHT MPD', 'MFD_LCD_AH64_RIGHT_CPG', 'RIGHT_MFCD', nil, 2),
+        baked('plt_left', 'PILOT LEFT MPD', 'MFD_LCD_AH64_LEFT_PLT', 'LEFT_MFCD', nil, 1),
+        baked('plt_right', 'PILOT RIGHT MPD', 'MFD_LCD_AH64_RIGHT_PLT', 'RIGHT_MFCD', nil, 1),
+    },
+    -- screen capture only
+    OH58D = { { id = 'right', label = 'RIGHT MFD', viewport = { 'RIGHT_MFCD' }, def = true },
+              { id = 'left', label = 'LEFT MFD', viewport = { 'LEFT_MFCD' } } },
+}
+M.SEAT_NAMES = {
+    ['AH-64D_BLK_II'] = { 'PILOT', 'CPG' }, OH58D = { 'PILOT', 'CPG' },
+    ['F-14B'] = { 'PILOT', 'RIO' }, ['F-14A-135-GR'] = { 'PILOT', 'RIO' }, ['F-14A-135-GR-Early'] = { 'PILOT', 'RIO' },
+    ['F-15ESE'] = { 'PILOT', 'WSO' }, ['F-4E-45MC'] = { 'PILOT', 'WSO' },
+}
+
+function M.seat_name(unit_type, seat)
+    local n = M.SEAT_NAMES[unit_type or '']
+    seat = tonumber(seat) or 1
+    return n and n[seat] or ('SEAT ' .. seat)
+end
+
+-- Which unit and seat the player is in. id: DCS.getPlayerUnit(); slot:
+-- net.get_player_info(me, 'slot'). The second seat of a multiplayer crew is
+-- '<unit id>_2', which DCS's unit functions do not know.
+-- -> unit id (nil: none), seat (1, 2, ...)
+function M.crew(id, slot)
+    id, slot = tostring(id or ''), tostring(slot or '')
+    local base, seat = id:match('^(%d+)_(%d+)$')
+    if base then return base, tonumber(seat) end
+    base, seat = slot:match('^(%d+)_(%d+)$')
+    if base and (id == '' or id == base) then return base, tonumber(seat) end
+    if id == '' then return nil, 1 end
+    return id, 1
+end
+
 local function copy(t)
     local o = {}
     for k, v in pairs(t) do o[k] = type(v) == 'table' and copy(v) or v end
@@ -293,11 +352,11 @@ function M.monitor_viewport(names, writedir, installdir, read)
 end
 
 -- The capture rectangle for an aircraft type. -> { x, y, w, h } | nil, why
-function M.region_for(o, unit_type, dirs)
+function M.region_for(o, unit_type, dirs, viewports)
     local r = (o.aircraft or {})[unit_type] or o.region
     if r == 'auto' or r == nil then
         local vp = o.viewport or {}
-        local names = type(vp) == 'string' and { vp } or vp[unit_type] or vp.default or { 'RIGHT_MFCD' }
+        local names = viewports or (type(vp) == 'string' and { vp }) or vp[unit_type] or vp.default or { 'RIGHT_MFCD' }
         if not dirs or not dirs.writedir then return nil, 'region auto: no Saved Games path' end
         local why
         r, why = M.monitor_viewport(names, dirs.writedir, dirs.installdir, dirs.read)
@@ -376,7 +435,7 @@ function M.command(o, unit_type, encoder, dirs)
         if not o.frame_w or not o.frame_h then return nil, 'no picture size from the in-game capture' end
         r = { x = 0, y = 0, w = o.frame_w, h = o.frame_h }
     else
-        r, rwhy = M.region_for(o, unit_type, dirs)
+        r, rwhy = M.region_for(o, unit_type, dirs, o.picked_viewport)
     end
     if not r then return nil, rwhy end
     if r.w < 16 or r.h < 16 then return nil, 'capture region too small' end
@@ -663,6 +722,7 @@ function M.new(user, native, log, dirs)
     end
     self:address_load()
     self:klv_load()
+    self:display_load()
     -- The pilot's own address (a lease path pasted into mediamtx, or a url)
     -- comes first: no lease is asked for, from the hub or with a token.
     local u = type(user) == 'table' and user or {}
@@ -833,11 +893,103 @@ end
 
 function S:running() return self.id ~= nil end
 
+-- ---------------------------------------------------------------- the display picked in the TGP tab
+-- One file, a line per aircraft and seat ('F-16C_50/1=left').
+function S:display_file()
+    local d = self.dirs or {}
+    return d.display_file or (d.writedir and (d.writedir .. 'Config\\ArmaTAK-TGP-display.txt')) or nil
+end
+
+function S:display_load()
+    self.picks = {}
+    local d, path = self.dirs or {}, self:display_file()
+    if not path then return end
+    local ok, src = pcall(d.display_read or readFile, path)
+    if not ok or type(src) ~= 'string' then return end
+    for k, v in src:gmatch('([%w_%-]+/%d+)=([%w_]+)') do self.picks[k] = v end
+end
+
+local function choice(unit_type, id)
+    for _, c in ipairs(M.CHOICES[unit_type or ''] or {}) do if c.id == id then return c end end
+end
+
+-- The displays offered in this seat: its own first, then the other seat's (one
+-- person can change seats in the same PC without DCS saying so).
+function S:choices(unit_type, seat)
+    local mine, other = {}, {}
+    for _, c in ipairs(M.CHOICES[unit_type or ''] or {}) do
+        local t = (c.seat == nil or c.seat == (seat or 1)) and mine or other
+        t[#t + 1] = c
+    end
+    for _, c in ipairs(other) do mine[#mine + 1] = c end
+    return mine
+end
+
+-- -> the display in use, and whether the pilot picked it (nil: none listed)
+function S:chosen(unit_type, seat)
+    seat = seat or self.seat or 1
+    local c = choice(unit_type, self.picks[tostring(unit_type) .. '/' .. seat])
+    if c then return c, true end
+    local first
+    for _, x in ipairs(self:choices(unit_type, seat)) do
+        -- another seat than the first: its own display comes before the default
+        if seat > 1 and x.seat == seat then
+            if x.def then return x, false end
+            first = first or x
+        elseif x.def and not first then
+            return x, false
+        end
+    end
+    return first, false
+end
+
+-- The button of the TGP tab: the next display in the list, remembered for this
+-- aircraft and seat. A running stream restarts on it. -> true | false, why
+function S:next_display(unit_type, seat)
+    seat = seat or self.seat or 1
+    local list = self:choices(unit_type, seat)
+    if #list < 2 then return false, 'this aircraft has one display to pick' end
+    local cur = self:chosen(unit_type, seat)
+    local i = 1
+    for k, c in ipairs(list) do if c == cur then i = k % #list + 1 end end
+    local key = tostring(unit_type) .. '/' .. seat
+    self.picks[key] = list[i].id
+    local d, path = self.dirs or {}, self:display_file()
+    local saved = false
+    if path then
+        local L = {}
+        for k, v in pairs(self.picks) do L[#L + 1] = k .. '=' .. v end
+        table.sort(L)
+        local write = d.display_write or function(p, s)
+            local f = io.open(p, 'wb')
+            if not f then return false end
+            f:write(s); f:close()
+            return true
+        end
+        local ok, done = pcall(write, path, table.concat(L, '\n') .. '\n')
+        saved = ok and done ~= false
+    end
+    self:stop('display ' .. list[i].label)
+    self:fresh()
+    self.log('video: display ' .. list[i].label .. ' for ' .. key .. ' (pilot)' .. (saved and '' or ', not saved to disk'))
+    return true
+end
+
+-- What the capture inside DCS copies: the picked display, else the aircraft's
+-- usual one (ingame_displays), else this seat's own.
+function S:ingame_display(unit_type)
+    local c, picked = self:chosen(unit_type)
+    local usual = (self.o.ingame_displays or {})[unit_type or '']
+    if c and c.targets and (picked or (self.seat or 1) > 1 or type(usual) ~= 'table') then return c end
+    if picked then return nil end          -- a screen-capture-only choice
+    return type(usual) == 'table' and usual or nil
+end
+
 -- ---------------------------------------------------------------- in-game capture
 -- capture = 'ingame' and this aircraft is one it is set up for.
 function S:ingame_type(unit_type)
     if self.o.capture ~= 'ingame' then return false end
-    return type((self.o.ingame_displays or {})[unit_type or '']) == 'table'
+    return self:ingame_display(unit_type) ~= nil
 end
 
 function S:ingame_close()
@@ -865,7 +1017,7 @@ function S:ingame(now, unit_type, ro)
         return screen()
     end
     if not self.rt_since then
-        local d = self.o.ingame_displays[unit_type]
+        local d = self:ingame_display(unit_type)
         local c = d.crop or {}
         local ok, done, why = pcall(self.N.rt_open, tostring(d.targets), tonumber(c[1]) or 0,
             tonumber(c[2]) or 0, tonumber(c[3]) or 1, tonumber(c[4]) or 1, tonumber(self.o.fps) or 25)
@@ -1045,6 +1197,19 @@ function S:klv_update(now, pos, spi, utc)
     pcall(self.N.klv_set, self.klv.id, self.klv.K.packet(f))
 end
 
+-- The stream's address for this player. Two crew in one aircraft must not share
+-- one: the second seat's {unit} is '<unit>-2', and on the built-in LAN address
+-- it takes the next port. -> options | nil, why
+function S:resolve(unit_name, seat)
+    seat = seat or self.seat or 1
+    if seat > 1 and unit_name and unit_name ~= '' then unit_name = unit_name .. '-' .. seat end
+    local ro, why = M.resolve(self.o, { unit = unit_name })
+    if ro and seat > 1 and ro.url == M.DEFAULTS.url then
+        ro.url = ro.url:gsub(':(%d+)$', function(p) return ':' .. (tonumber(p) + seat - 1) end)
+    end
+    return ro, why
+end
+
 -- Can this aircraft stream at all (enabled, and a listed type)?
 function S:supports(unit_type)
     if not self.o.enabled or not unit_type then return false end
@@ -1083,7 +1248,8 @@ end
 -- For the TGP tab: where things stand and what to do about it.
 -- -> { enabled, on, streaming, supported, aircraft, encoder, url, why,
 --      seconds, region, output, hidden, ffmpeg }
-function S:status(now, unit_type, unit_name)
+function S:status(now, unit_type, unit_name, seat)
+    seat = seat or self.seat or 1
     local st = { enabled = self.o.enabled and true or false, on = self.on, streaming = self.id ~= nil,
                  aircraft = unit_type, supported = self:supports(unit_type), dead = self.dead,
                  encoder = self.id and self.encs[self.ei] or nil, why = self.last_why }
@@ -1100,7 +1266,7 @@ function S:status(now, unit_type, unit_name)
     local src = self:lease_source()
     if src then st.lease = src:status() end
     -- with a lease on the way there is no address yet
-    local ro = (not src or self.o.mediamtx) and M.resolve(self.o, { unit = unit_name or self.unit_name }) or nil
+    local ro = (not src or self.o.mediamtx) and self:resolve(unit_name or self.unit_name, seat) or nil
     if ro then st.url = M.view_url(ro) end
     if st.url then st.url_shown = M.redact(st.url) end
     -- where the address comes from, for the TGP tab's address box
@@ -1110,6 +1276,9 @@ function S:status(now, unit_type, unit_name)
     elseif self.own_address then
         st.address = { from = 'settings', shown = st.url_shown }
     end
+    local c = st.supported and self:chosen(unit_type, seat) or nil
+    if c then st.display = { id = c.id, label = c.label, count = #self:choices(unit_type, seat) } end
+    if seat > 1 or (M.SEAT_NAMES[unit_type or ''] and st.supported) then st.seat = M.seat_name(unit_type, seat) end
     st.klv = { on = self.o.klv and true or false }
     if st.klv.on then
         if self.id then st.klv.why = self.klv == nil and self.klv_fail or nil
@@ -1135,7 +1304,8 @@ function S:display(now, unit_type)
     local d = self.kept_display
     if d and now and d.type == unit_type and now >= d.at and now - d.at < DISPLAY_KEEP_S then return d end
     d = { type = unit_type, at = now }
-    local r, rwhy = M.region_for(self.o, unit_type or 'default', self.dirs)
+    local c, picked = self:chosen(unit_type)
+    local r, rwhy = M.region_for(self.o, unit_type or 'default', self.dirs, picked and c.viewport or nil)
     if r then
         d.region = r
         local capture = self.o.capture == 'ingame' and (self.o.ingame_fallback or 'ddagrab') or self.o.capture
@@ -1184,7 +1354,7 @@ end
 -- Mission end: stop, and try again (every encoder) in the next mission.
 function S:reset(reason)
     self:stop(reason)
-    self.unit_type, self.unit_name = nil, nil
+    self.unit_type, self.unit_name, self.seat = nil, nil, nil
     self:fresh(true)
     self:leases_retry()
 end
@@ -1203,7 +1373,9 @@ function S:fresh(encoders)
 end
 
 -- unit_name: the player's DCS unit name, for {unit} in the stream address.
-function S:tick(now, unit_type, unit_name)
+-- seat: 1 (or nil) the pilot's, 2 the other crew member's (M.crew).
+function S:tick(now, unit_type, unit_name, seat)
+    seat = seat or 1
     for _, k in ipairs({ 'closing', 'closing_fwd' }) do
         if self[k] then
             local ok, alive, code = pcall(self.N.proc_alive, self[k])
@@ -1213,9 +1385,9 @@ function S:tick(now, unit_type, unit_name)
             end
         end
     end
-    if unit_type ~= self.unit_type or unit_name ~= self.unit_name then
+    if unit_type ~= self.unit_type or unit_name ~= self.unit_name or seat ~= (self.seat or 1) then
         if self.id or self.rt_since then self:stop('aircraft ' .. tostring(unit_type) .. ' ' .. tostring(unit_name)) end
-        self.unit_type, self.unit_name = unit_type, unit_name
+        self.unit_type, self.unit_name, self.seat = unit_type, unit_name, seat
         self:fresh()
     end
     self:ingame_probe(now, unit_type)
@@ -1274,10 +1446,12 @@ function S:tick(now, unit_type, unit_name)
     if self.dead or self.closing or self.closing_fwd or now < self.next_try then return end
     local okL, lwhy = self:lease_ready(now)
     if not okL then self:note('lease: ' .. tostring(lwhy)); return end
-    local ro, rwhy = M.resolve(self.o, { unit = unit_name })
+    local ro, rwhy = self:resolve(unit_name)
     if not ro then self.dead = true; self:note('off: ' .. tostring(rwhy)); return end
     ro.ffmpeg = self:ffmpeg()
     ro.keys = self.N.proc_quit ~= nil
+    local c, picked = self:chosen(unit_type)
+    ro.picked_viewport = picked and c.viewport or nil
     ro = self:ingame(now, unit_type, ro)
     if not ro then return end
     ro = self:klv_open(ro)
@@ -1353,14 +1527,16 @@ end
 -- source; the sensor is drawn only while a sensor_types source owns it).
 function S:detail(pos, spi)
     if not self.id or not pos then return '' end
-    local ro, rwhy = M.resolve(self.o, { unit = self.unit_name })
+    local ro, rwhy = self:resolve(self.unit_name)
     if not ro then self:note('not advertised: ' .. tostring(rwhy)); return '' end
     local url, why = M.view_url(ro)
     if not url then self:note('not advertised: ' .. tostring(why)); return '' end
-    local uid = 'DCS-' .. tostring(pos.unit or 'UNKNOWN'):gsub('[^%w%-_%.]', '_') .. '.TGP'
+    local uid = 'DCS-' .. tostring(pos.unit or 'UNKNOWN'):gsub('[^%w%-_%.]', '_')
+        .. ((pos.seat or 1) > 1 and ('.s' .. pos.seat) or '') .. '.TGP'
     local sn = self.o.sensor_name
     sn = type(sn) == 'table' and (sn[self.unit_type or ''] or sn.default) or sn or 'TGP'
-    local alias = self.o.alias or (tostring(pos.callsign or pos.unit or 'DCS') .. ' ' .. tostring(sn))
+    local alias = self.o.alias or (tostring(pos.callsign or pos.unit or 'DCS') .. ((pos.seat or 1) > 1 and (' ' .. tostring(pos.seat_name or pos.seat)) or '')
+        .. ' ' .. tostring(sn))
     local x = M.video_detail(url, uid, alias)
     if self.o.sensor and type(spi) == 'table' and spi.lat and spi.lon
         and (self.o.sensor_types or {})[spi.source or ''] then

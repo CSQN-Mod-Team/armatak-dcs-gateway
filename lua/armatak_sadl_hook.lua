@@ -453,6 +453,31 @@ local function playerUnitName()
     return ok and name or nil
 end
 
+-- The pod video's view of who the player is: the other crew member of a
+-- two-seater sits in slot '<unit>_2', which DCS's unit functions do not know.
+-- (One table: this file is near Lua's limit of upvalues per function.)
+local CREW = {}
+function CREW.get()
+    local okI, id = pcall(DCS.getPlayerUnit)
+    local okS, slot = pcall(function() return net.get_player_info(net.get_my_player_id(), 'slot') end)
+    if not TV then return okI and id or nil, 1 end
+    return TV.crew(okI and id or nil, okS and slot or nil)
+end
+-- -> unit type, unit name, seat
+function CREW.video()
+    local id, seat = CREW.get()
+    if not id then return nil, nil, seat end
+    local function prop(fn, ...) local ok, v = pcall(fn, ...); if ok and v ~= '' then return v end end
+    local t = DCS.UNIT_TYPE and prop(DCS.getUnitProperty, id, DCS.UNIT_TYPE) or prop(DCS.getUnitType, id)
+    if not t and seat > 1 then
+        t = prop(function()
+            if type(Export) == 'table' and Export.LoGetSelfData then return (Export.LoGetSelfData() or {}).Name end
+            return net.dostring_in('export', "local s = LoGetSelfData() return s and s.Name or ''")
+        end)
+    end
+    return t, prop(DCS.getUnitProperty, id, DCS.UNIT_NAME), seat
+end
+
 -- The mission's callsign for the player's aircraft ("Hog11" -> "Hog 1-1").
 function ARMATAK_FORMAT_CALLSIGN(cs)
     if type(cs) ~= 'string' then return nil end
@@ -1040,12 +1065,19 @@ SHARED.gateway = ARMATAK_SADL_GATEWAY
 ARMATAK_SADL_GATEWAY.tgp_status = function()
     if not tgp then return { enabled = false, why = tgpWhy } end
     local okT, now = pcall(DCS.getRealTime)
-    return tgp:status(okT and now or nil, playerUnitType(), playerUnitName())
+    local t, name, seat = CREW.video()
+    return tgp:status(okT and now or nil, t, name, seat)
 end
 ARMATAK_SADL_GATEWAY.tgp_set = function(on)
     if not tgp then return false, tgpWhy end
     tgp:set_on(on)
     return true
+end
+-- The TGP tab's DISPLAY button. -> ok, why
+ARMATAK_SADL_GATEWAY.tgp_display = function()
+    if not tgp then return false, tgpWhy end
+    local t, _, seat = CREW.video()
+    return tgp:next_display(t, seat)
 end
 -- The TGP tab's own stream address (a pasted CloudTAK lease). -> ok, why
 ARMATAK_SADL_GATEWAY.tgp_klv = function(on)
@@ -1345,9 +1377,12 @@ function ARMATAK_OWNSHIP()  -- global so the other link threads/tests can sample
     local unit = playerUnitName() or selfName or 'UNKNOWN'
     local co = cfg.cot_output or {}
     local cs = co.callsign or missionCallsign() or selfName or playerUnitName() or playerName() or unit
+    local vType, vName, seat = CREW.video()
+    if seat > 1 and vName then unit = vName end
     local who = tostring(cs) .. ' (unit ' .. tostring(unit) .. ')'
     if who ~= lastCallsign then lastCallsign = who; N.log('own-ship callsign: ' .. who) end
     return {
+        seat = seat, seat_name = TV and TV.seat_name(vType, seat) or nil,
         unit = unit,
         callsign = cs,
         lat = lat, lon = lon, alt_m = alt or 0,
@@ -1458,7 +1493,7 @@ local function outputs(now)
                 local okD, d = pcall(tgp.detail, tgp, pos, okSpi and snap or nil)
                 extra = okD and d or ''
             end
-            local typ, aircraft = CO.airframe(playerUnitType(), co.type)
+            local typ, aircraft = CO.airframe(playerUnitType() or (CREW.video()), co.type)
             local opts = { type = typ, aircraft = aircraft, stale_s = co.stale_s, extra = extra }
             local xml = CO.ppli(pos, t, opts)
             local sx = spi and CO.spi(pos, spi, t, opts)
@@ -1836,7 +1871,7 @@ function cb.onSimulationFrame()
     if not okS2 then N.log('spi error: ' .. tostring(errS)) end
     if tMain then tSpi = N.now_us() end
     if tgp then
-        local okV, errV = pcall(tgp.tick, tgp, now, playerUnitType(), playerUnitName())
+        local okV, errV = pcall(function() tgp:tick(now, CREW.video()) end)
         if not okV then N.log('video error: ' .. tostring(errV)) end
         local okK, errK = pcall(function()
             if not tgp:klv_due(now) then return end

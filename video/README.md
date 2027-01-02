@@ -45,7 +45,14 @@ Mod Manager, uninstall it there first.
 2. In the cockpit press **Ctrl+Shift+D**, then **START STREAM**.
 3. In ATAK, tap your jet and pick its video, or open the Video tool.
 
-Keep the TGP page on the right MFCD / DDI / MFD (AH-64D: the CPG's TEDAC).
+Keep the TGP page on the right MFCD / DDI / MFD (AH-64D: the CPG's TEDAC). If
+your cockpit is set up differently, press **DISPLAY** in the window until it
+names the display you use. The choice is kept for that aircraft and seat.
+
+**Two-seat aircraft:** each crew member who wants to stream installs this on
+their own PC and presses START STREAM there. The second seat shows in ATAK as a
+contact of its own (`<callsign> CPG`, for example), so the two feeds do not
+overwrite each other. This has not yet been tried with two PCs.
 
 Out of the box the video and the position go out as multicast, for ATAK on your
 own network. To reach people elsewhere, paste the address of your CloudTAK video

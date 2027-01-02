@@ -47,6 +47,28 @@ Every time:
 2. Take an A-10C II, A-10C, F/A-18C, F-16C, AH-64D or OH-58D slot and put the
    TGP on the right MFCD / DDI / MFD (AH-64D: the CPG's TEDAC; OH-58D: the
    mast mounted sight on the right MFD).
+
+### Another display, or a second seat
+
+The **DISPLAY** button of the TGP VIDEO tab picks which display is streamed:
+A-10C and A-10C II left or right MFCD; F/A-18C left or right DDI or AMPCD;
+F-16C left or right MFD; AH-64D the CPG's TEDAC or MPDs, or the pilot's MPDs;
+OH-58D left or right MFD. The choice is kept per aircraft and seat in
+`Config\ArmaTAK-TGP-display.txt`. With screen capture (not inside DCS) the
+display must be exported by your monitor setup; the TGP tab says if it is not.
+
+In a two-seat aircraft each crew member streams from their own PC. The second
+seat (DCS slot `..._2`) is handled like this:
+
+| | First seat | Second seat |
+|---|---|---|
+| Contact in ATAK | `DCS-<unit>`, the callsign | `DCS-<unit>.s2`, callsign plus `CPG` / `RIO` / `WSO` |
+| `{unit}` in a stream address | the unit name | the unit name plus `-2` |
+| Built-in LAN address | UDP port 17400 | UDP port 17401 |
+
+Changing slot stops the stream and starts it again for the new seat. Changing
+seat in the same PC (which DCS does not report) keeps the stream on the display
+picked; press DISPLAY for the other seat's.
 3. Press **Ctrl+Shift+D**. In a jet that can stream, the window opens on the
    **TGP VIDEO** tab. Press **START STREAM**. The tab shows the state
    (STREAMING and how long), the address ATAK opens, where the MFCD is drawn

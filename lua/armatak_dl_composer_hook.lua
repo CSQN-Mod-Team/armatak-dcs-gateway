@@ -297,6 +297,19 @@ local function toggleKlv()
     end
 end
 
+local function tgpDisplay()
+    local gw = SHARED.gateway
+    if not gw or not gw.tgp_display then
+        if ui then ui.status('TGP video: the DISPLAY button needs the DCS Data Gateway installed again') end
+        return
+    end
+    local ok, done, why = pcall(gw.tgp_display)
+    if ui then
+        if not ok or not done then ui.status('TGP video: display not changed' .. (why and (' (' .. tostring(why) .. ')') or '')) end
+        refreshTgp()
+    end
+end
+
 -- ---------------------------------------------------------------- manual tab
 local MANUAL_MD, MANUAL_PDF = MODDIR .. 'docs\\user-manual.md', MODDIR .. 'docs\\user-manual.pdf'
 
@@ -524,6 +537,7 @@ local function createUi()
         on_focus = function(focused) lockKeyboard(focused) end,
         on_tgp_toggle = toggleTgp,
         on_tgp_klv = toggleKlv,
+        on_tgp_display = tgpDisplay,
         on_tgp_address = tgpAddress,
         on_tgp_address_clear = tgpAddressClear,
         on_manual = readManual,

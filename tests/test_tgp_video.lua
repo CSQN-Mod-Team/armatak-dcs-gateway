@@ -960,5 +960,101 @@ do
     check('ingame off by default', opened == 0 and has(started[1].cmd, 'ddagrab'))
 end
 
+-- ---------------------------------------------------------------- the display picked, and the crew
+do
+    local function crew(id, slot) local u, s = TV.crew(id, slot); return tostring(u) .. '/' .. s end
+    check('crew: one seat', crew('12', '12') == '12/1')
+    check('crew: second seat by unit id', crew('12_2', '') == '12/2')
+    check('crew: second seat by slot', crew('12', '12_2') == '12/2' and crew(nil, '12_2') == '12/2')
+    check('crew: a stale slot of another unit', crew('12', '13_2') == '12/1')
+    check('crew: none', crew('', '') == 'nil/1')
+    check('seat names', TV.seat_name('AH-64D_BLK_II', 2) == 'CPG' and TV.seat_name('F-14B', 2) == 'RIO'
+        and TV.seat_name('UH-1H', 2) == 'SEAT 2')
+
+    local state, opened, procs_, files = 'ok', {}, {}, {}
+    local N = {
+        rt_open = function(...) opened[#opened + 1] = { ... }; return true end,
+        rt_status = function() return state, 'x', 1024, 1024, 1 end, rt_close = function() end,
+        proc_start = function(cmd) procs_[#procs_ + 1] = cmd; return #procs_, 100 end,
+        proc_alive = function() return false end, proc_stop = function() end, proc_quit = function() return false end,
+    }
+    local function new(user)
+        user = user or {}
+        user.capture, user.encoder, user.ffmpeg, user.autostart = user.capture or 'ingame', 'libx264', 'ffmpeg', true
+        local d = {}
+        for k, v in pairs(dirs) do d[k] = v end
+        d.display_file = 'display.txt'
+        d.display_read = function() return files.display end
+        d.display_write = function(_, s) files.display = s; return true end
+        return TV.new(user, N, function() end, d)
+    end
+    local function last() return opened[#opened] end
+
+    local s = new()
+    s:tick(0, 'FA-18C_hornet', 'Bug1')
+    check('display: default unchanged', last()[1] == 'RMDI_Bake_SRC,RMDI_Bake')
+    local st = s:status(0, 'FA-18C_hornet', 'Bug1')
+    check('display: status', st.display.label == 'RIGHT DDI' and st.display.count == 3 and st.seat == nil)
+    check('display: next', s:next_display('FA-18C_hornet') == true and not s:running())
+    s:tick(1, 'FA-18C_hornet', 'Bug1')
+    check('display: streams the pick', last()[1] == 'AMPCD_Bake_SRC,AMPCD_Bake' and s:running(), last()[1])
+    check('display: saved', files.display == 'FA-18C_hornet/1=centre\n', files.display)
+    local again = new()
+    again:tick(0, 'FA-18C_hornet', 'Bug1')
+    check('display: remembered', last()[1] == 'AMPCD_Bake_SRC,AMPCD_Bake')
+    again:tick(1, 'F-16C_50', 'Viper1')
+    check('display: per aircraft', last()[1] == 'MFD_LCD_F16_RIGHT_SRC,MFD_LCD_F16_RIGHT')
+    again:next_display('A-10C_2')
+    again:tick(2, 'A-10C_2', 'Hog11')
+    check('display: A-10 left half', last()[1] == 'ccMFCD_Bake_SRC' and last()[2] == 0 and last()[4] == 0.5)
+    check('display: both aircraft kept', has(files.display, 'A-10C_2/1=left') and has(files.display, 'FA-18C_hornet/1=centre'))
+    check('display: none to pick', new():next_display('UH-1H') == false)
+
+    -- the pilot's own ingame_displays entry stands until they pick
+    files.display = nil
+    s = new({ ingame_displays = { ['F-16C_50'] = { targets = 'MY_TARGET' } } })
+    s:tick(0, 'F-16C_50', 'Viper1')
+    check('display: settings entry', last()[1] == 'MY_TARGET')
+
+    -- seats
+    files.display = nil
+    s = new()
+    s:tick(0, 'AH-64D_BLK_II', 'Ap1', 2)
+    check('crew: CPG gets the TEDAC', has(last()[1], 'TEDAC'))
+    local list = s:choices('AH-64D_BLK_II', 2)
+    check('crew: own displays first', list[1].seat == 2 and list[#list].seat == 1 and s:choices('AH-64D_BLK_II', 1)[1].seat == 1)
+    check('crew: pilot seat default as before', s:chosen('AH-64D_BLK_II', 1).id == 'tedac')
+    s:next_display('AH-64D_BLK_II', 2)
+    s:tick(1, 'AH-64D_BLK_II', 'Ap1', 2)
+    check('crew: pick kept per seat', has(files.display, 'AH-64D_BLK_II/2=cpg_left') and has(last()[1], 'LEFT_CPG'))
+    st = s:status(1, 'AH-64D_BLK_II', 'Ap1', 2)
+    check('crew: status says the seat', st.seat == 'CPG')
+    check('crew: second port', has(procs_[#procs_], ':17401') and has(st.url, ':17401'), st.url)
+    local n = #procs_
+    s:tick(2, 'AH-64D_BLK_II', 'Ap1', 1)
+    check('crew: changing seat restarts', #procs_ == n + 1 and has(procs_[#procs_], ':17400'), procs_[#procs_])
+    local x = s:detail({ unit = 'Ap1', callsign = 'Hammer', lat = 1, lon = 2, seat = 2, seat_name = 'CPG' })
+    check('crew: own video entry', has(x, 'uid="DCS-Ap1.s2.TGP"') and has(x, 'alias="Hammer CPG TGP"'), x)
+
+    s = new({ capture = 'ddagrab', mediamtx = { host = 'map.example.com', path = '{unit}' } })
+    s:tick(0, 'A-10C_2', 'Hog11', 2)
+    check('crew: {unit} differs by seat', has(procs_[#procs_], 'publish:Hog11-2'), procs_[#procs_])
+
+    -- screen capture: the picked display's viewport
+    files.display = 'A-10C_2/1=left\n'
+    s = new({ capture = 'ddagrab' })
+    st = s:status(0, 'A-10C_2', 'Hog11')
+    check('display: screen capture looks for its viewport', (st.region and st.region.name == 'LEFT_MFCD')
+        or has(st.region_why, 'LEFT_MFCD'), st.region_why or st.region.name)
+
+    local CO = require('armatak_cot_out')
+    local pos = { unit = 'Ap1', callsign = 'Hammer', lat = 1, lon = 2, seat = 2, seat_name = 'CPG' }
+    local xml = CO.ppli(pos, 0, {})
+    check('crew: own contact', has(xml, 'uid="DCS-Ap1.s2"') and has(xml, 'callsign="Hammer CPG"'), xml)
+    pos.seat = 1
+    xml = CO.ppli(pos, 0, {})
+    check('crew: first seat unchanged', has(xml, 'uid="DCS-Ap1"') and has(xml, 'callsign="Hammer"'), xml)
+end
+
 print(string.format('tgp_video: %d passed, %d failed', passed, failed))
 if failed > 0 then os.exit(1) end

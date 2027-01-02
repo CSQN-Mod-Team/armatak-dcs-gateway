@@ -47,7 +47,7 @@ package.preload['armatak_sadl'] = function()
         proc_start = function(cmd) native.procs[#native.procs + 1] = cmd; return #native.procs, 4000 end,
         proc_alive = function(id) return not (native.ended or {})[id] end,
         proc_stop = function() return true end,
-        rt_open = function() native.rt = true; return true end, rt_close = function() return true end,
+        rt_open = function(names, x0) native.rt = names; native.rt_x0 = x0; return true end, rt_close = function() return true end,
         rt_status = function() return 'ok', 'ccMFCD_Bake_SRC', 640, 640, 1 end,
         proc_quit = function(id) native.ended = native.ended or {}; native.ended[id] = true; return true, true end,
         klv_start = function() return true end, klv_set = function() return true end, klv_stop = function() return true end,
@@ -78,7 +78,7 @@ io.open = function(path, mode)
         local src = "tgp_video = { region = { x = 0, y = 0, w = 600, h = 600 }, monitor = 0, ffmpeg = 'ffmpeg.exe', encoder = 'libx264' }"
         return { read = function() return src end, close = function() end }
     end
-    if type(path) == 'string' and path:find('no_writedir', 1, true) then return nil end
+    if type(path) == 'string' and path:find('no_writedir', 1, true) then return nil end   -- nothing saved
     return realOpen(path, mode)
 end
 loadstring = loadstring or load
@@ -145,6 +145,29 @@ find('START STREAM').click()
 run(3)
 check('START saves first', addr:getText() == '' and (native.procs[#native.procs] or ''):find('publish:def', 1, true),
       native.procs[#native.procs])
+find('STOP STREAM').click()
+run(1)
+callbacks.onSimulationStop()
+
+-- the other crew member of a two-seater, in slot '<unit>_2'
+DCS.getPlayerUnit = function() return '16777472_2' end
+DCS.getUnitType = function(id) assert(id == '16777472', id); return 'AH-64D_BLK_II' end
+callbacks.onSimulationStart()
+native.out = {}
+hotkeys['Ctrl+Shift+D']()
+run(1)
+find('START STREAM').click()
+run(3)
+check('second seat streams', find('STOP STREAM') and #native.out >= 1)
+local crewMsg = (native.out[#native.out] or {}).data or ''
+check('as its own contact', crewMsg:find('uid="DCS-Hog11.s2"', 1, true) and crewMsg:find('CPG', 1, true), crewMsg)
+check('with the TEDAC', (native.rt or ''):find('TEDAC', 1, true), native.rt)
+local disp
+for _, w in ipairs(widgets) do if type(w.text) == 'string' and w.text:find('^DISPLAY: ') then disp = w end end
+check('DISPLAY button', disp and disp.text:find('CPG TEDAC', 1, true) and disp.text:find('your seat: CPG', 1, true), disp and disp.text)
+disp.click()
+run(3)
+check('DISPLAY changes the display', disp.text:find('CPG LEFT MPD', 1, true) and (native.rt or ''):find('LEFT_CPG', 1, true), disp.text)
 find('STOP STREAM').click()
 run(1)
 callbacks.onSimulationStop()
