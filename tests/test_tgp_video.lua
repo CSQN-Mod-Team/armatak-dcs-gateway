@@ -874,5 +874,273 @@ local sn2 = TV.new({ autostart = true }, native, log, adirs({ address_write = fu
 local okN, whyN = sn2:set_address('rtsp://map.example.com/abc')
 check('address: not saved to disk is said', okN == true and has(whyN, 'could not be saved'), whyN)
 
+-- ---------------------------------------------------------------- in-game capture
+do
+    local o = TV.options({ capture = 'ingame' })
+    o.frame_w, o.frame_h, o.keys = 1024, 1024, true
+    local c = TV.command(o, 'A-10C_2', 'libx264', {})
+    check('ingame cmd input', has(c, '-f rawvideo -pix_fmt bgr0 -video_size 1024x1024 -framerate 25') and has(c, '-i pipe:0'), c)
+    check('ingame cmd never reads keys', has(c, '-nostdin'), c)
+    check('ingame cmd no screen capture', not has(c, 'ddagrab') and not has(c, 'gdigrab'), c)
+    o.frame_w = nil
+    c = TV.command(o, 'A-10C_2', 'libx264', {})
+    check('ingame cmd needs a size', c == nil)
+
+    local state, opened, closed, started, logs = 'waiting', 0, 0, {}, {}
+    local N = {
+        rt_open = function(...) opened = opened + 1; N_args = { ... }; return true end,
+        rt_status = function() if state == 'ok' then return 'ok', 'x', 1024, 1024, 1 end return state, 'because', 0, 0, 0 end,
+        rt_close = function() closed = closed + 1 end,
+        proc_start = function(cmd, _, _, keys, fps) started[#started + 1] = { cmd = cmd, keys = keys, fps = fps }; return #started, 100 end,
+        proc_alive = function() return true end, proc_stop = function() end, proc_quit = function() return false end,
+    }
+    local function new(user)
+        user.capture, user.encoder, user.ffmpeg, user.autostart = 'ingame', 'libx264', 'ffmpeg', true
+        return TV.new(user, N, function(m) logs[#logs + 1] = m end, dirs)
+    end
+    local s = new({})
+    s:tick(0, 'A-10C_2')
+    check('ingame waits for a picture', opened == 1 and #started == 0)
+    check('ingame asks for the right half', N_args[1] == 'ccMFCD_Bake_SRC' and N_args[2] == 0.5 and N_args[4] == 1 and N_args[6] == 25)
+    check('ingame status', s:status(0, 'A-10C_2').ingame == true and s:status(0, 'A-10C_2').region == nil)
+    state = 'ok'
+    s:tick(1, 'A-10C_2')
+    check('ingame starts fed with pictures', #started == 1 and started[1].keys == 'frames' and started[1].fps == 25
+        and has(started[1].cmd, 'pipe:0'), started[1] and started[1].cmd)
+    s:stop('test')
+    check('ingame closes with the stream', closed == 1)
+
+    -- DCS changed: the screen, at once
+    state, started, opened = 'failed', {}, 0
+    s = new({})
+    s:tick(0, 'A-10C_2')
+    check('ingame failure falls back', #started == 1 and has(started[1].cmd, 'ddagrab') and started[1].keys == true,
+        started[1] and started[1].cmd)
+    local st = s:status(0, 'A-10C_2')
+    check('ingame failure is shown', st.ingame == nil and st.ingame_why == 'because')
+    s:stop('test')
+    s:tick(1, 'A-10C_2')
+    check('ingame not retried by itself', opened == 1)
+    s:set_on(false); s:set_on(true)
+    s:tick(20, 'A-10C_2')
+    check('ingame retried on START', opened == 2)
+
+    -- no picture for too long
+    state, started = 'waiting', {}
+    s = new({})
+    s:tick(0, 'A-10C_2'); s:tick(10, 'A-10C_2')
+    check('ingame still waiting', #started == 0)
+    s:tick(16, 'A-10C_2')
+    check('ingame timeout falls back', #started == 1 and has(started[1].cmd, 'ddagrab'))
+
+    -- no picture and no screen set up: the wait goes on, and is shown
+    state, started, opened, closed = 'waiting', {}, 0, 0
+    local bare = { writedir = 'W\\', installdir = 'I\\', read = function() return nil end }
+    local said = {}
+    s = TV.new({ capture = 'ingame', encoder = 'libx264', ffmpeg = 'ffmpeg', autostart = true }, N,
+        function(m) said[#said + 1] = m end, bare)
+    s:tick(0, 'A-10C_2'); s:tick(16, 'A-10C_2'); s:tick(30, 'A-10C_2')
+    check('ingame keeps waiting with no screen', #started == 0 and opened == 1 and closed == 0, #started)
+    st = s:status(30, 'A-10C_2')
+    check('ingame waiting is shown', st.ingame == true and st.ingame_wait == 'because', st.ingame_wait)
+    local waits = 0
+    for _, m in ipairs(said) do if has(m, 'still waiting') then waits = waits + 1 end end
+    check('ingame waiting is logged once', waits == 1, waits)
+    state = 'ok'
+    s:tick(31, 'A-10C_2')
+    check('ingame late picture is fed', #started == 1 and has(started[1].cmd, 'pipe:0')
+        and s:status(31, 'A-10C_2').ingame_wait == nil)
+    s:stop('test')
+
+    -- the picture stops (it ends ffmpeg's input): the encoder is not blamed
+    state, started, opened = 'ok', {}, 0
+    local alive, was = true, N.proc_alive
+    N.proc_alive = function() return alive end
+    s = TV.new({ capture = 'ingame', ffmpeg = 'ffmpeg', autostart = true }, N, function() end, bare)
+    s:tick(0, 'A-10C_2')
+    state, alive = 'waiting', false
+    s:tick(2, 'A-10C_2')
+    check('a lost picture keeps the encoder', s.ei == 1 and s.fails == 0 and #started == 1, s.ei)
+    state, alive = 'ok', true
+    s:tick(8, 'A-10C_2')
+    check('and the stream starts again', #started == 2 and has(started[2].cmd, 'h264_nvenc'), started[2] and started[2].cmd)
+    s:stop('test')
+    -- an encoder that stops at once with a good picture still gives way
+    started = {}
+    s = TV.new({ capture = 'ingame', ffmpeg = 'ffmpeg', autostart = true }, N, function() end, bare)
+    s:tick(0, 'A-10C_2')
+    alive = false
+    s:tick(2, 'A-10C_2')
+    check('a failed encoder still gives way', s.ei == 2, s.ei)
+    N.proc_alive = was
+
+    -- each aircraft has its own picture
+    state, started, opened = 'ok', {}, 0
+    s = new({})
+    s:tick(0, 'FA-18C_hornet')
+    check('ingame Hornet asks for its right DDI', N_args[1] == 'RMDI_Bake_SRC,RMDI_Bake' and N_args[2] == 0 and N_args[4] == 1,
+        tostring(N_args[1]))
+
+    -- the Ka-50: its Shkval, with the capture inside DCS only
+    state, started, opened = 'ok', {}, 0
+    s = new({})
+    check('ka50 streams with the capture inside DCS', s:supports('Ka-50') and s:supports('Ka-50_3'))
+    s:tick(0, 'Ka-50')
+    check('ka50 asks for the Shkval', N_args[1] == 'mfd0' and N_args[7] == '' and #started == 1, tostring(N_args[1]))
+    local _, _, ka = require('armatak_dl_ui').tgp_lines(s:status(0, 'Ka-50'))
+    check('ka50 window names the Shkval', has(ka, 'Aircraft: Ka-50') and has(ka, 'ATAK sees the Shkval')
+        and not has(ka, 'right MFCD'), ka)
+    s:stop('test')
+    check('ka50 not offered when the screen is captured',
+        not TV.new({ enabled = true }, N, function() end, dirs):supports('Ka-50'))
+    -- no picture, and the right MFCD is on a screen: that is the Ka-50's map, so it waits
+    state, started, opened = 'waiting', {}, 0
+    s = new({})
+    s:tick(0, 'Ka-50_3'); s:tick(16, 'Ka-50_3')
+    check('ka50 never films the right MFCD instead', #started == 0 and opened == 1, #started)
+    s:stop('test')
+
+    -- the F-15E and AV-8B: the targeting pod's own picture, inside DCS only
+    local U = require('armatak_dl_ui')
+    for _, j in ipairs({ { 'F-15ESE', 'mfd2', 'F-15E' }, { 'AV8BNA', 'mfd1', 'AV-8B' } }) do
+        state, started, opened = 'ok', {}, 0
+        s = new({})
+        s:tick(0, j[1])
+        check(j[3] .. ' asks for the pod picture', N_args[1] == j[2] and N_args[7] == '' and #started == 1
+            and has(started[1].cmd, 'pipe:0'), tostring(N_args[1]))
+        local _, _, t = U.tgp_lines(s:status(0, j[1]))
+        check(j[3] .. ' window', has(t, 'Aircraft: ' .. j[3]) and has(t, 'without the display') and not has(t, 'Keep the TGP page'), t)
+        s:stop('test')
+        local sc = TV.new({ autostart = true }, N, function() end, dirs)
+        local _, _, st = U.tgp_lines(sc:status(0, j[1]))
+        check(j[3] .. ' is not offered when the screen is captured', not sc:supports(j[1])
+            and has(st, 'only with the capture inside DCS') and not has(st, 'has no TGP stream'), st)
+        -- a capture that fails has no screen to go to: nothing else is ever filmed
+        state, started = 'failed', {}
+        s = new({})
+        s:tick(0, j[1])
+        local now = s:status(0, j[1])
+        check(j[3] .. ' never films another display', #started == 0 and s.dead and has(now.why, 'no screen area is known')
+            and now.region_why == nil and now.ingame_why ~= nil, now.why)
+        s:stop('test')
+    end
+
+    -- an aircraft it is not set up for
+    state, started, opened = 'ok', {}, 0
+    s = new({})
+    s:tick(0, 'OH58D')
+    check('ingame other aircraft use the screen', opened == 0 and #started == 1 and has(started[1].cmd, 'ddagrab'))
+
+    -- an older DLL
+    started = {}
+    local old = { proc_start = N.proc_start, proc_alive = N.proc_alive, proc_stop = N.proc_stop }
+    s = TV.new({ capture = 'ingame', encoder = 'libx264', ffmpeg = 'ffmpeg', autostart = true }, old, function() end, dirs)
+    s:tick(0, 'A-10C_2')
+    check('ingame old dll uses the screen', #started == 1 and has(started[1].cmd, 'ddagrab'))
+
+    -- before a slot, or in a jet with no stream, there is no screen to set up
+    s = TV.new({ capture = 'ingame' }, N, function() end, bare)
+    local none, f14 = s:status(0, nil), s:status(0, 'F-14B')
+    check('ingame: no screen report before a slot', none.region == nil and none.region_why == nil, none.region_why)
+    check('no screen report for a jet with no stream', not f14.supported and f14.region_why == nil, f14.region_why)
+    s = TV.new({}, N, function() end, bare)
+    check('screen capture still reports the screen before a slot', s:status(0, nil).region_why ~= nil)
+    check('screen capture: nothing about the screen for a jet with no stream', s:status(1, 'F-14B').region_why == nil)
+
+    -- off by default
+    opened, started = 0, {}
+    s = TV.new({ encoder = 'libx264', ffmpeg = 'ffmpeg', autostart = true }, N, function() end, dirs)
+    s:tick(0, 'A-10C_2')
+    check('ingame off by default', opened == 0 and has(started[1].cmd, 'ddagrab'))
+end
+
+-- ---------------------------------------------------------------- ffmpeg that does not start
+do
+    local installed, started, logs, reason = false, {}, {}, 'CreateProcess failed (2)'
+    local N = {
+        rt_open = function() return true end,
+        rt_status = function() return 'ok', 'x', 1024, 1024, 1 end,
+        rt_close = function() end,
+        proc_start = function(cmd)
+            if installed then started[#started + 1] = cmd; return #started, 100 end
+            return nil, reason
+        end,
+        proc_alive = function() return true end, proc_stop = function() end, proc_quit = function() return false end,
+    }
+    local function new(user, fs)
+        user.capture, user.encoder, user.autostart = 'ingame', 'libx264', true
+        local d = { writedir = 'W\\', installdir = 'I\\', read = function() return nil end, fs = fs }
+        return TV.new(user, N, function(m) logs[#logs + 1] = m end, d)
+    end
+    local s = new({}, { exists = function(p) return installed and p == 'C:\\ffmpeg\\bin\\ffmpeg.exe' end })
+    s:tick(0, 'A-10C_2')
+    local st = s:status(0, 'A-10C_2')
+    check('no ffmpeg: said as that', s.dead and has(st.why, 'ffmpeg did not start') and has(st.why, 'not installed')
+        and has(st.why, 'winget install'), st.why)
+    check('no ffmpeg: the capture is not blamed', st.ingame_why == nil and s.rt_why == nil, st.ingame_why)
+    installed = true
+    s:set_on(false); s:set_on(true)
+    s:tick(1, 'A-10C_2')
+    check('installed since: STOP and START find it', #started == 1 and has(started[1], 'C:\\ffmpeg\\bin\\ffmpeg.exe')
+        and has(started[1], 'pipe:0'), started[1])
+    s:stop('test')
+    -- a configured ffmpeg that is wrong is named
+    installed = false
+    s = new({ ffmpeg = 'D:\\x\\ffmpeg.exe' })
+    s:tick(0, 'A-10C_2')
+    st = s:status(0, 'A-10C_2')
+    check('a wrong configured ffmpeg is named', s.dead and has(st.why, 'tgp_video.ffmpeg = D:\\x\\ffmpeg.exe'), st.why)
+    -- another failure keeps the system's number
+    reason = 'CreateProcess failed (5)'
+    s = new({})
+    s:tick(0, 'A-10C_2')
+    st = s:status(0, 'A-10C_2')
+    check('other start errors keep the number', s.dead and has(st.why, 'failed (5)') and not has(st.why, 'not installed'), st.why)
+    -- a capture that stopped between the two calls still goes to the screen
+    reason = 'no picture from the in-game capture'
+    s = new({ ffmpeg = 'ffmpeg' })
+    s:tick(0, 'A-10C_2')
+    check('a lost picture is still the capture\'s', not s.dead and s.rt_why == reason, s.rt_why)
+end
+
+-- ---------------------------------------------------------------- the command line ffmpeg gets
+do
+    -- the arguments as CommandLineToArgvW hands them over
+    local function argv(cmd)
+        local out, cur, quoted, some, i = {}, {}, false, false, 1
+        local function flush() if some then out[#out + 1] = table.concat(cur) end cur, some = {}, false end
+        while i <= #cmd do
+            local c = cmd:sub(i, i)
+            if c == '\\' then
+                local n = #cmd:match('^\\+', i)
+                if cmd:sub(i + n, i + n) == '"' then
+                    cur[#cur + 1] = string.rep('\\', math.floor(n / 2))
+                    if n % 2 == 1 then cur[#cur + 1] = '"' else quoted = not quoted end
+                    i = i + n + 1
+                else
+                    cur[#cur + 1] = string.rep('\\', n); i = i + n
+                end
+                some = true
+            elseif c == '"' then quoted, some, i = not quoted, true, i + 1
+            elseif (c == ' ' or c == '\t') and not quoted then flush(); i = i + 1
+            else cur[#cur + 1] = c; some = true; i = i + 1 end
+        end
+        flush()
+        return out
+    end
+    local function args_for(pass)
+        local o = TV.resolve(TV.options({ ffmpeg = 'C:\\Program Files\\ffmpeg\\ffmpeg.exe',
+            mediamtx = { host = 'm.example.com', path = 'p', publish_user = 'u', publish_pass = pass } }), {})
+        o.region = { x = 0, y = 0, w = 600, h = 600 }
+        return argv(TV.command(o, 'A-10C_2', 'libx264', dirs)), o.url
+    end
+    local plain = args_for('abc')
+    for _, pass in ipairs({ 'a b', 'a"b', 'a\\"b', 'a\\\\"b c', 'a\\' }) do
+        local a, url = args_for(pass)
+        check('one argument whatever it holds: ' .. pass, a[1] == 'C:\\Program Files\\ffmpeg\\ffmpeg.exe' and #a == #plain
+            and a[#a] == url, a[#a])
+    end
+end
+
 print(string.format('tgp_video: %d passed, %d failed', passed, failed))
 if failed > 0 then os.exit(1) end

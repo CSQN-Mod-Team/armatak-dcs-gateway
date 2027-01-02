@@ -67,6 +67,7 @@ void l16_unhook();
 #endif
 void proc_open(lua_State* L);    // video_proc.cpp
 void proc_stop_all();
+void rt_register(lua_State* L);  // rt_capture.cpp
 
 // ------------------------------------------------------------------ UDP
 // One shared queue. The gateway socket (start/stop) tags its datagrams
@@ -991,7 +992,7 @@ static int l_log(lua_State* L) { logf("%s", luaL_checklstring(L, 1, nullptr)); r
 #ifdef ARMATAK_VIDEO_ONLY
 // DCS Video Downlink. Not "armatak_sadl x.y.z": the full gateway's installer
 // would read that as the installed gateway version.
-static int l_version(lua_State* L) { lua_pushstring(L, "video_downlink 1.0.1"); return 1; }
+static int l_version(lua_State* L) { lua_pushstring(L, "video_downlink 1.1.0"); return 1; }
 #else
 static int l_version(lua_State* L) { lua_pushstring(L, "armatak_sadl 0.9.1"); return 1; }
 #endif
@@ -1087,6 +1088,7 @@ extern "C" __declspec(dllexport) int luaopen_armatak_sadl(lua_State* L) {
     l16_open(L);   // adds the l16_* functions to the same table
 #endif
     proc_open(L);  // proc_* (the TGP video streamer's ffmpeg)
+    rt_register(L);   // rt_* (in-game capture of a cockpit display, prototype)
     // Sentinel: lua_close collects it and stops the threads (see shutdown).
     lua_newuserdata(L, 1);
     lua_createtable(L, 0, 1);

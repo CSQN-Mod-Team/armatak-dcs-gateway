@@ -1,6 +1,6 @@
 <#
 Checks that a DCS Video Downlink zip is the one that was signed. Installs nothing.
-  powershell -ExecutionPolicy Bypass -File .\Check-Download.ps1 DCS-Video-Downlink-v1.0.1.zip
+  powershell -ExecutionPolicy Bypass -File .\Check-Download.ps1 DCS-Video-Downlink-v1.1.0.zip
 
 The signature is <zip name>.sig.json from the same release page, beside the zip.
 It covers the product name, version, size and SHA-256 of the zip.

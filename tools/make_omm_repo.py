@@ -77,9 +77,13 @@ Local Library.
 It takes the place of the full DCS Data Gateway. Remove that first: in OMM
 press Uninstall, or for an install.ps1 copy run install.ps1 -Uninstall.
 
-Start DCS with Mods\\tech\\ArmaTAK-SADL\\Start-DCS-TGP.cmd (the first start puts a
-shortcut on the desktop), then press Ctrl+Shift+D in the cockpit. It needs
-ffmpeg and a virtual display driver, and offers to install what is missing.
+Start DCS as usual, then press Ctrl+Shift+D in the cockpit and START STREAM.
+It needs ffmpeg: winget install Gyan.FFmpeg
+
+In the OH-58D, or if the window says the screen is captured, start DCS with
+Mods\\tech\\ArmaTAK-SADL\\Start-DCS-TGP.cmd instead (the first start puts a
+shortcut on the desktop). It hides the screen capture on a virtual display, and
+offers to install the driver and ffmpeg.
 """
 
 
@@ -156,9 +160,11 @@ def installed_files(release, top):
         files[f'{MOD}/lua/{m}'] = read(f'lua/{m}')
     for h in HOOKS:
         files[f'Scripts/Hooks/{h}'] = read(f'lua/{h}')
-    # The GPL has to travel with each copy. Releases up to 0.8.1 have no file.
-    if top + 'LICENSE' in release.namelist():
-        files[f'{MOD}/LICENSE'] = read('LICENSE')
+    # The GPL and the notices of other people's code have to travel with each
+    # copy. Releases up to 0.8.1 have neither file.
+    for notice in ('LICENSE', 'THIRD-PARTY.md'):
+        if top + notice in release.namelist():
+            files[f'{MOD}/{notice}'] = read(notice)
     # Releases with the HELP tab: its scripts, and a marker that only an OMM
     # install has, so the gateway leaves updating to OMM.
     if top + 'launcher/Gateway-Tools.ps1' in release.namelist():

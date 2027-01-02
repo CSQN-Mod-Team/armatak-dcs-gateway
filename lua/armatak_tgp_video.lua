@@ -34,7 +34,32 @@ M.DEFAULTS = {
     -- 'gfxcapture' (Windows.Graphics.Capture of the DCS window itself, ffmpeg
     -- 8.1+; a part of the window past the screen edge comes out black), or 'gdigrab'
     -- (any ffmpeg; Windows display scaling must be 100%).
+    -- 'ingame' (DCS Video Downlink's default): the gateway's DLL copies the
+    -- display's picture inside DCS, so no hidden screen and no monitor setup.
+    -- Where it cannot (another aircraft, a DCS update) ingame_fallback is used.
     capture = 'ddagrab',
+    -- per aircraft type: the names of the picture in DCS's renderer (the first
+    -- that exists) and the part of it to send, x0, y0, x1, y1 from 0 to 1.
+    -- Other types are captured from the screen.
+    ingame_displays = {
+        ['A-10C'] = { targets = 'ccMFCD_Bake_SRC', crop = { 0.5, 0, 1, 1 } },      -- both MFCDs side by side
+        ['A-10C_2'] = { targets = 'ccMFCD_Bake_SRC', crop = { 0.5, 0, 1, 1 } },
+        ['FA-18C_hornet'] = { targets = 'RMDI_Bake_SRC,RMDI_Bake' },             -- right DDI
+        ['F-16C_50'] = { targets = 'MFD_LCD_F16_RIGHT_SRC,MFD_LCD_F16_RIGHT', under = 'mfd1' },  -- right MFD; mfd1 is its sensor picture
+        ['AH-64D_BLK_II'] = { targets = 'TEDAC_LCD_AH64_SRC,TEDAC_LCD_AH64', under = 'mfd1' },   -- the CPG's TEDAC; mfd1 as above
+        -- the targeting pod's own picture: the display's symbols are in no picture found
+        ['F-15ESE'] = { targets = 'mfd2' },
+        ['AV8BNA'] = { targets = 'mfd1' },
+        -- not tested, from public sources: the Shkval (mfd1 is the ABRIS map)
+        ['Ka-50'] = { targets = 'mfd0' },
+        ['Ka-50_3'] = { targets = 'mfd0' },
+    },
+    ingame_wait_s = 15,             -- no picture by then: the fallback
+    ingame_fallback = 'ddagrab',
+    -- true: log the names DCS asks its renderer for and, every ingame_probe_s,
+    -- save the candidate pictures to Logs\ArmaTAK-TGP-rt\ (costs a few frames).
+    ingame_probe = false,
+    ingame_probe_s = 15,
     window_exe = 'DCS.exe',     -- gfxcapture: the window to capture (regex on the exe name)
     priority = 'normal',        -- ffmpeg's process priority ('below_normal' starved it on a busy PC)
     -- ddagrab: 'auto' finds the monitor that holds the region (any adapter,
@@ -53,8 +78,11 @@ M.DEFAULTS = {
     -- The exported viewport that shows the pod (A-10C II, F/A-18C, F-16C:
     -- the right MFCD/DDI/MFD; AH-64D: the CPG's TEDAC, else the right MPD;
     -- OH-58D: the right MFD with the mast mounted sight on it, else the left).
+    -- The Ka-50's right MFCD is its map, so it is never used there. No screen
+    -- area is known for the F-15E and AV-8B.
     viewport = { default = { 'RIGHT_MFCD' }, ['AH-64D_BLK_II'] = { 'TEDAC', 'RIGHT_MFCD' },
-                 OH58D = { 'RIGHT_MFCD', 'LEFT_MFCD' } },
+                 OH58D = { 'RIGHT_MFCD', 'LEFT_MFCD' }, ['Ka-50'] = { 'Shkval', 'LEFT_MFCD' },
+                 ['Ka-50_3'] = { 'Shkval', 'LEFT_MFCD' }, ['F-15ESE'] = {}, ['AV8BNA'] = {} },
     -- The display's real shape (width / height) where it is not the shape of
     -- the exported rectangle: the OH-58D's MFD is 4:3 and DCS stretches it
     -- over a square export. The stream is scaled back to this shape.
@@ -63,7 +91,10 @@ M.DEFAULTS = {
     sensor_name = { default = 'TGP', OH58D = 'MMS' },
     aircraft = {},              -- fixed region per type, e.g. { ['FA-18C_hornet'] = { x = 1920, y = 0, w = 640, h = 640 } }
     -- Stream only in these aircraft (DCS type names).
-    types = { 'A-10C_2', 'A-10C', 'FA-18C_hornet', 'F-16C_50', 'AH-64D_BLK_II', 'OH58D' },
+    types = { 'A-10C_2', 'A-10C', 'FA-18C_hornet', 'F-16C_50', 'AH-64D_BLK_II', 'OH58D', 'F-15ESE', 'AV8BNA',
+              'Ka-50', 'Ka-50_3' },
+    -- of those, the ones streamed only with capture = 'ingame': no screen area is known for them
+    ingame_only = { ['Ka-50'] = true, ['Ka-50_3'] = true, ['F-15ESE'] = true, ['AV8BNA'] = true },
     fps = 25,
     height = 480,               -- output picture height (width keeps the aspect)
     bitrate_k = 1500,
@@ -216,10 +247,27 @@ function M.is_multicast(host)
     return a ~= nil and a >= 224 and a <= 239
 end
 
-local function q(s)   -- quote one command-line argument
+-- Is the pilot in a jet of a running mission? The stream may only run then:
+-- otherwise it would send whatever is on the screen in the menus. DCS still
+-- names the last jet after a mission ends, so the hooks pass `mission`, true
+-- from onSimulationStart to onSimulationStop. In multiplayer the spectators
+-- (side 0, no slot) and the slot screen do not count either.
+function M.flying(dcs, net, mission)
+    if not mission then return false end
+    local ok, out = pcall(function()
+        if not (dcs.isMultiplayer and dcs.isMultiplayer()) then return false end
+        local me = net.get_my_player_id()
+        return net.get_player_info(me, 'side') == 0 or net.get_player_info(me, 'slot') == ''
+    end)
+    return not (ok and out)
+end
+
+local function q(s)   -- quote one command-line argument, by CommandLineToArgvW's rules
     s = tostring(s)
     if s ~= '' and not s:find('[%s"]') then return s end
-    return '"' .. s:gsub('"', '\\"') .. '"'
+    -- a backslash counts only before a quote: double those, and any before the closing one
+    s = s:gsub('(\\*)"', '%1%1\\"'):gsub('(\\+)$', '%1%1')
+    return '"' .. s .. '"'
 end
 
 -- Runs a DCS settings file (options.lua, a MonitorSetup) in an empty
@@ -296,6 +344,7 @@ function M.region_for(o, unit_type, dirs)
     if r == 'auto' or r == nil then
         local vp = o.viewport or {}
         local names = type(vp) == 'string' and { vp } or vp[unit_type] or vp.default or { 'RIGHT_MFCD' }
+        if #names == 0 then return nil, 'no screen area is known for this aircraft' end
         if not dirs or not dirs.writedir then return nil, 'region auto: no Saved Games path' end
         local why
         r, why = M.monitor_viewport(names, dirs.writedir, dirs.installdir, dirs.read)
@@ -371,7 +420,14 @@ end
 
 -- The ffmpeg command line for one encoder. -> string | nil, why
 function M.command(o, unit_type, encoder, dirs)
-    local r, rwhy = M.region_for(o, unit_type, dirs)
+    local r, rwhy
+    if o.capture == 'ingame' then
+        -- frame_w / frame_h: the size the DLL is copying (S:ingame)
+        if not o.frame_w or not o.frame_h then return nil, 'no picture size from the in-game capture' end
+        r = { x = 0, y = 0, w = o.frame_w, h = o.frame_h }
+    else
+        r, rwhy = M.region_for(o, unit_type, dirs)
+    end
     if not r then return nil, rwhy end
     if r.w < 16 or r.h < 16 then return nil, 'capture region too small' end
     local proto, host, port = M.parse_url(o.url)
@@ -387,8 +443,12 @@ function M.command(o, unit_type, encoder, dirs)
     local ff = o.ffmpeg
     if ff == nil or ff == '' or ff == 'auto' then ff = 'ffmpeg' end
     -- o.keys: ffmpeg's stdin is a pipe and a 'q' in it ends the stream (S:stop)
-    local args = { q(ff), '-hide_banner -loglevel warning' .. (o.keys and '' or ' -nostdin') }
-    if o.capture == 'gdigrab' then
+    local args = { q(ff), '-hide_banner -loglevel warning' .. ((o.keys and o.capture ~= 'ingame') and '' or ' -nostdin') }
+    if o.capture == 'ingame' then
+        args[#args + 1] = string.format('-f rawvideo -pix_fmt bgr0 -video_size %dx%d -framerate %d -use_wallclock_as_timestamps 1 -i pipe:0',
+            r.w, r.h, fps)
+        args[#args + 1] = '-vf ' .. q(scale) .. ' -r ' .. fps
+    elseif o.capture == 'gdigrab' then
         args[#args + 1] = string.format('-f gdigrab -framerate %d -draw_mouse 0 -offset_x %d -offset_y %d -video_size %dx%d -i desktop',
             fps, r.x, r.y, r.w, r.h)
         args[#args + 1] = '-vf ' .. q(scale)
@@ -824,6 +884,117 @@ end
 
 function S:running() return self.id ~= nil end
 
+-- ---------------------------------------------------------------- in-game capture
+-- capture = 'ingame' and this aircraft is one it is set up for.
+function S:ingame_type(unit_type)
+    if self.o.capture ~= 'ingame' then return false end
+    return type((self.o.ingame_displays or {})[unit_type or '']) == 'table'
+end
+
+-- proc_start's reasons that are the capture's own, not ffmpeg's
+local CAPTURE_WHY = { ['no picture from the in-game capture'] = true, ['could not start the picture writer'] = true }
+
+function S:ingame_close()
+    if self.rt_since then pcall(self.N.rt_close) end
+    self.rt_since, self.rt_wait = nil, nil
+end
+
+-- Why ffmpeg did not start. With none in the usual places it was left to PATH,
+-- where CreateProcess's error 2 or 3 means that it is not installed.
+function S:start_failed(info, ffmpeg)
+    if select(2, self:ffmpeg()) == 'PATH' and tostring(info):find('%([23]%)') then
+        return 'ffmpeg did not start: it is not installed. Install it (winget install Gyan.FFmpeg),'
+            .. ' then press STOP STREAM and START STREAM.'
+    end
+    return 'ffmpeg did not start (' .. tostring(info) .. '): check tgp_video.ffmpeg = ' .. tostring(ffmpeg)
+end
+
+function S:ingame_failed(why)
+    self:ingame_close()
+    self.rt_why = tostring(why)
+    self.log('video: capture inside DCS is not working (' .. self.rt_why .. '); trying the screen instead')
+end
+
+-- Whether there is a screen the display could be captured from instead.
+function S:screen_ready(now, unit_type)
+    local d = self:display(now, unit_type)
+    return d.region ~= nil and d.region_why == nil
+end
+
+-- The options for this try, with the capture it can use.
+-- -> options | nil (still waiting for the first picture)
+function S:ingame(now, unit_type, ro)
+    if ro.capture ~= 'ingame' then return ro end
+    local function screen()
+        ro.capture = self.o.ingame_fallback or 'ddagrab'
+        return ro
+    end
+    if not self:ingame_type(unit_type) or self.rt_why then return screen() end
+    if not (self.N.rt_open and self.N.rt_status and self.N.rt_close) then
+        self:ingame_failed('the installed armatak_sadl.dll is too old')
+        return screen()
+    end
+    if not self.rt_since then
+        local d = self.o.ingame_displays[unit_type]
+        local c = d.crop or {}
+        local ok, done, why = pcall(self.N.rt_open, tostring(d.targets), tonumber(c[1]) or 0,
+            tonumber(c[2]) or 0, tonumber(c[3]) or 1, tonumber(c[4]) or 1, tonumber(self.o.fps) or 25,
+            tostring(d.under or ''))
+        if not ok or not done then
+            self:ingame_failed(ok and why or done)
+            return screen()
+        end
+        self.rt_since = now
+    end
+    local ok, state, why, w, h = pcall(self.N.rt_status)
+    if ok and state == 'ok' and w and w > 0 then
+        self.rt_wait = nil
+        ro.frame_w, ro.frame_h = w, h
+        return ro
+    end
+    local broken = not ok or state == 'failed' or state == 'off'
+    if broken or now - self.rt_since > (tonumber(self.o.ingame_wait_s) or 15) then
+        -- With no screen to go to instead (the usual DCS Video Downlink setup)
+        -- the wait goes on: the picture comes when the display is drawn, e.g.
+        -- once the pilot powers it or leaves another view.
+        if not broken and not self:screen_ready(now, unit_type) then
+            if why ~= self.rt_wait then
+                self.rt_wait = why
+                self.log('video: still waiting for the display picture inside DCS (' .. tostring(why) .. ')')
+            end
+            return nil
+        end
+        self:ingame_failed(ok and why or state)
+        return screen()
+    end
+    return nil
+end
+
+-- ingame_probe: watch for the renderer's names (from the menu on, before a
+-- cockpit loads) and save the candidate pictures now and then while in the jet.
+local PROBE_NAMES = { 'ccMFCD_Bake_SRC', 'mfd0', 'mfd1', 'mfd2',
+    'LMDI_Bake', 'LMDI_Bake_SRC', 'RMDI_Bake', 'RMDI_Bake_SRC', 'AMPCD_Bake', 'AMPCD_Bake_SRC', 'HUD_Bake', 'HUD_Bake_SRC',
+    'MFD_LCD_F16_LEFT', 'MFD_LCD_F16_LEFT_SRC', 'MFD_LCD_F16_RIGHT', 'MFD_LCD_F16_RIGHT_SRC',
+    'TEDAC_LCD_AH64', 'TEDAC_LCD_AH64_SRC', 'MFD_LCD_AH64_RIGHT_CPG', 'MFD_LCD_AH64_RIGHT_CPG_SRC',
+    'MFD_LCD_AH64_LEFT_CPG_SRC', 'MFD_LCD_AH64_RIGHT_PLT_SRC',
+    'render_target_0', 'render_target_1', 'render_target_2', 'render_target_3', 'render_target_4', 'render_target_5' }
+
+function S:ingame_probe(now, unit_type)
+    if not self.o.ingame_probe or not self.o.enabled then return end
+    if not self.rt_watching and self.N.rt_watch and now >= (self.next_watch or 0) then
+        local ok, done = pcall(self.N.rt_watch)
+        self.rt_watching = ok and done and true or nil
+        self.next_watch = now + 5
+    end
+    local d = self.dirs or {}
+    if not (self:supports(unit_type) and self.N.rt_probe and d.writedir) then self.next_probe = nil; return end
+    local every = tonumber(self.o.ingame_probe_s) or 15
+    self.next_probe = self.next_probe or now + every
+    if now < self.next_probe then return end
+    self.next_probe = now + every
+    pcall(self.N.rt_probe, d.writedir .. 'Logs\\ArmaTAK-TGP-rt', table.concat(PROBE_NAMES, ','))
+end
+
 -- ---------------------------------------------------------------- KLV
 -- The KLV button of the TGP tab keeps its choice in its own small file, which
 -- comes before tgp_video.klv; the pilot's settings file is never rewritten.
@@ -1049,6 +1220,7 @@ end
 -- Can this aircraft stream at all (enabled, and a listed type)?
 function S:supports(unit_type)
     if not self.o.enabled or not unit_type then return false end
+    if self.o.capture ~= 'ingame' and (self.o.ingame_only or {})[unit_type] then return false end
     for _, t in ipairs(self.o.types or {}) do if t == unit_type then return true end end
     return false
 end
@@ -1116,6 +1288,20 @@ function S:status(now, unit_type, unit_name)
         if self.id then st.klv.why = self.klv == nil and self.klv_fail or nil
         else st.klv.why = self:klv_cannot(ro) end
     end
+    if self:ingame_type(unit_type) and not self.rt_why then
+        st.ingame = true          -- no screen to report on
+        st.ingame_wait = self.rt_since and self.rt_wait or nil
+        return st
+    end
+    st.ingame_why = self:ingame_type(unit_type) and self.rt_why or nil
+    -- with no screen area for it, there is nothing to set up either
+    if unit_type and (self.o.ingame_only or {})[unit_type] then
+        st.needs_ingame = self.o.capture ~= 'ingame' or nil
+        return st
+    end
+    -- A screen to set up is only news for a jet that can stream, and before a
+    -- slot only where the screen is what gets captured.
+    if (unit_type and not st.supported) or (not unit_type and self.o.capture == 'ingame') then return st end
     local d = self:display(now, unit_type)
     st.region, st.region_why, st.output, st.hidden = d.region, d.region_why, d.output, d.hidden
     return st
@@ -1134,7 +1320,8 @@ function S:display(now, unit_type)
     local r, rwhy = M.region_for(self.o, unit_type or 'default', self.dirs)
     if r then
         d.region = r
-        if self.o.capture == 'ddagrab' or self.o.capture == nil then
+        local capture = self.o.capture == 'ingame' and (self.o.ingame_fallback or 'ddagrab') or self.o.capture
+        if capture == 'ddagrab' or capture == nil then
             local out = M.pick_output(self.dirs and self.dirs.outputs, r.x, r.y, r.w, r.h)
             if out then
                 d.output = out
@@ -1172,7 +1359,9 @@ function S:stop(reason)
     end
     if self.fwd then self.closing_fwd = self:quit(self.fwd) or self.closing_fwd end
     self:klv_close()
+    self:ingame_close()
     self.id, self.fwd, self.started = nil, nil, nil
+    if self.lease then self.lease:abandon() end
 end
 
 -- Mission end: stop, and try again (every encoder) in the next mission.
@@ -1193,7 +1382,12 @@ end
 function S:fresh(encoders)
     self.dead, self.next_try, self.last_why, self.fails = false, 0, nil, 0
     self.kept_display = nil
-    if encoders then self.ei, self.proven = 1, false end
+    self.rt_why = nil          -- try the in-game capture again
+    if encoders then
+        self.ei, self.proven = 1, false
+        -- none was found: look again, it may be installed by now
+        if self.ff_where == 'PATH' then self.ff, self.ff_where = nil, nil end
+    end
 end
 
 -- unit_name: the player's DCS unit name, for {unit} in the stream address.
@@ -1209,13 +1403,14 @@ function S:tick(now, unit_type, unit_name)
         end
     end
     if unit_type ~= self.unit_type or unit_name ~= self.unit_name then
-        if self.id then self:stop('aircraft ' .. tostring(unit_type) .. ' ' .. tostring(unit_name)) end
+        if self.id or self.rt_since then self:stop('aircraft ' .. tostring(unit_type) .. ' ' .. tostring(unit_name)) end
         self.unit_type, self.unit_name = unit_type, unit_name
         self:forget_view()
         self:fresh()
     end
+    self:ingame_probe(now, unit_type)
     if not self:wanted(unit_type) then
-        if self.id then self:stop('not wanted') end
+        if self.id or self.rt_since then self:stop('not wanted') elseif self.lease then self.lease:abandon() end
         return
     end
     if self.id then
@@ -1233,11 +1428,21 @@ function S:tick(now, unit_type, unit_name)
         if self.fwd and falive then self.closing_fwd = self:quit(self.fwd) end
         self.id, self.fwd, self.started = nil, nil, nil
         self:klv_close()
+        -- The picture may have stopped coming (it ends ffmpeg's input): that is
+        -- not the encoder's fault, nor the server's. Wait for it afresh.
+        local lost = false
+        if self.rt_since then
+            local rok, rstate = pcall(self.N.rt_status)
+            lost = not (rok and rstate == 'ok')
+        end
+        self:ingame_close()
         self.log(string.format('video: ffmpeg (%s) exited with %s after %.1f s; see %s',
             who, tostring(code), age, tostring(path)))
         local base = tonumber(self.o.restart_s) or 5
         if not (base >= 1) then base = 1 end    -- 0, below 0 or not a number: never start it tick after tick
-        if age >= probe_s(self.o) then
+        if lost then
+            self.next_try = now + base
+        elseif age >= probe_s(self.o) then
             -- It ran, so this encoder works: whatever stopped it came later.
             self.proven, self.fails = true, 0
             self.next_try = now + base
@@ -1271,6 +1476,8 @@ function S:tick(now, unit_type, unit_name)
     if not ro then self.dead = true; self:note('off: ' .. tostring(rwhy)); return end
     ro.ffmpeg = self:ffmpeg()
     ro.keys = self.N.proc_quit ~= nil
+    ro = self:ingame(now, unit_type, ro)
+    if not ro then return end
     ro = self:klv_open(ro)
     local cmd, why = M.command(ro, unit_type, self.encs[self.ei], self.dirs)
     if not cmd then self.dead = true; self:klv_close(); self:note('off for ' .. tostring(unit_type) .. ': ' .. tostring(why)); return end
@@ -1281,18 +1488,27 @@ function S:tick(now, unit_type, unit_name)
         if not fid then
             self.dead = true
             self:klv_close()
-            self:note('ffmpeg did not start (' .. tostring(finfo) .. '): check tgp_video.ffmpeg = ' .. tostring(ro.ffmpeg))
+            self:note(self:start_failed(finfo, ro.ffmpeg))
             return
         end
         self.fwd = fid
         self.log('video: KLV to the server (pid ' .. tostring(finfo) .. '): ' .. M.redact(forward))
     end
-    local id, info = self.N.proc_start(cmd, self.o.log_path or '', self.o.priority or 'normal', ro.keys)
+    local feed = ro.capture == 'ingame'
+    local id, info = self.N.proc_start(cmd, self.o.log_path or '', self.o.priority or 'normal',
+        feed and 'frames' or ro.keys, feed and (tonumber(ro.fps) or 25) or nil)
+    if not id and feed and CAPTURE_WHY[info] then
+        -- the picture stopped between the two calls: the screen instead
+        if self.fwd then self.closing_fwd, self.fwd = self:quit(self.fwd), nil end
+        self:klv_close()
+        self:ingame_failed(info)
+        return
+    end
     if not id then
         self.dead = true
         if self.fwd then self.closing_fwd, self.fwd = self:quit(self.fwd), nil end
         self:klv_close()
-        self:note('ffmpeg did not start (' .. tostring(info) .. '): check tgp_video.ffmpeg = ' .. tostring(ro.ffmpeg))
+        self:note(self:start_failed(info, ro.ffmpeg))
         return
     end
     self.id, self.started = id, now

@@ -53,7 +53,7 @@ foreach ($p in $stage, $zip) { if (Test-Path -LiteralPath $p) { throw "already t
 $tmp = Join-Path $OutDir ("archive-" + [guid]::NewGuid().ToString('N') + '.zip')
 try {
     Invoke-Git -c core.autocrlf=false -c core.eol=lf archive --format=zip "--prefix=$name/" -o $tmp $sha `
-        README.md CHANGELOG.md LICENSE install.ps1 Install-Release.ps1 lua launcher monitor hub docs
+        README.md CHANGELOG.md LICENSE THIRD-PARTY.md install.ps1 Install-Release.ps1 lua launcher monitor hub docs
     [IO.Compression.ZipFile]::ExtractToDirectory($tmp, $OutDir)
 } finally { if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp } }
 

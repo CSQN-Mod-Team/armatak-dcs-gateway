@@ -8,6 +8,12 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
+- The gateway now carries the Microsoft Visual C++ runtime it needs, so a
+  missing or old one on your PC cannot stop it loading.
+- **The pod video can be copied from the cockpit display inside DCS**, with no
+  hidden screen (`tgp_video = { capture = 'ingame' }`, experimental;
+  docs/tgp-video.md). Off in the full gateway, on by default in DCS Video
+  Downlink from 1.1.0.
 - **The jet's direction arrow in ATAK now points from true north.** It was
   measured from DCS's map grid, so it was off by up to about 5 degrees near
   Gudauta (28 December logs, Caucasus). Positions were right. Not yet compared
@@ -34,8 +40,9 @@ release time, rename "Unreleased" to the new version and date.
   did not answer. It is now taken out before the log is written, and out of the
   logs already on your PC when DCS next loads the gateway. Delete any copy of
   that log you have shared, or change the password.
-- `install.ps1 -Uninstall` now removes the saved stream address, the lease and
-  ffmpeg's logs. Installing over an old version keeps them.
+- `install.ps1 -Uninstall` now removes the saved stream address, the lease, the
+  KLV MARKER choice and ffmpeg's logs. Installing over an old version keeps
+  them.
 - TGP VIDEO tab: pressing Enter in the stream address box saves it, and
   START STREAM saves a pasted address first. If that address cannot be used,
   the tab says why and the stream does not start.
@@ -48,6 +55,45 @@ release time, rename "Unreleased" to the new version and date.
   the address, the log now says so and names the setting to change. It names
   one address a minute for each port and counts the rest. By default it still takes only this PC and
   private networks; the setup tool now says that too.
+- **Security: the pod stream now stops when you leave a mission.** It started
+  again a few seconds after the mission ended and kept sending from the menus,
+  whatever was on that part of the screen, until DCS closed. It also stops on
+  the slot screen and for spectators. With an earlier version, press STOP
+  STREAM before you leave a mission.
+
+## Video Downlink 1.1.0 - 2027-01-02 (prerelease)
+
+- **Security: the pod stream stops when you leave a mission.** In 1.0.x it
+  started again from the menus and sent whatever was on that part of the screen
+  until DCS closed. With 1.0.x, press STOP STREAM before you leave a mission.
+- **No hidden screen needed** in the A-10C II, A-10C, F/A-18C, F-16C and AH-64D:
+  the pod picture is copied from the cockpit display inside DCS (experimental),
+  with no virtual screen driver, monitor setup or shortcut. ffmpeg is still
+  needed. The screen is captured as before in the OH-58D, when no picture can be
+  copied, and with `tgp_video = { capture = 'ddagrab' }`.
+  - Checked in DCS 2.9.34, single player: A-10C II, A-10C, F/A-18C and F-16C
+    (Litening), and the AH-64D's TEDAC.
+  - Not tried: a multiplayer server's integrity check, VR, a flown sortie.
+- The TGP VIDEO tab says when ffmpeg is not installed, instead of pointing at
+  the monitor setup.
+- **Ka-50 and Ka-50 III** (Shkval): added from public information and not
+  tested. They stream only with the capture inside DCS.
+- Closing the window takes the keyboard off the stream address boxes, and a
+  CloudTAK lease of an hour or less is used, not asked for again at once.
+- The mod now carries the Microsoft Visual C++ runtime it needs, so a missing
+  or old one on your PC cannot stop it loading.
+- Known issue: the jet's direction arrow in ATAK can be off by up to about 5
+  degrees (near Gudauta, Caucasus). Positions are right.
+- KLV: each packet is sent once with its sample time, under the mission ID
+  `DCS SIMULATION`, with no made-up pitch, roll or field of view. A security
+  marking (`klv_security`; `object_countries = 'map'` names every country the
+  DCS map shows) and MISP time (`klv_misp_time`) can be set.
+- The TGP VIDEO tab says when `Config\ArmaTAK-SADL.lua` has a mistake and when
+  a viewer login was not saved, and no longer asks for the desktop shortcut
+  before you take a slot.
+- The release also carries `DCS-Video-Downlink-Setup.cmd` and an Open Mod
+  Manager package (`.ozp`).
+- The live pod zoom listed under Unreleased is in the full gateway only.
 
 ## Video Downlink 1.0.1 - 2027-01-01 (prerelease)
 

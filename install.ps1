@@ -147,9 +147,12 @@ if ($Uninstall) {
     $oldHelpShortcut = Get-OwnShortcut $oldHelpShortcut (Join-Path $mod 'Gateway-Tools.ps1')
     foreach ($f in $hook, $composerHook, $hubHook, $shortcut, $shortcutNote, $welcomeNote, $helpShortcut, $oldHelpShortcut) { if ($f -and (Test-Path $f)) { Remove-Item $f } }
     if (Test-Path $mod) { Remove-Item $mod -Recurse }
-    # What the gateway saved on its own that can hold a stream password. An
-    # install over an old one, or a swap between editions, keeps these.
+    # What the gateway saved on its own: a stream password, and the KLV MARKER
+    # choice with its ID, so that a later install does not put the jet's position
+    # in the video unasked. An install over an old one, or a swap between
+    # editions, keeps these.
     foreach ($f in 'Config\ArmaTAK-TGP-address.txt', 'Config\ArmaTAK-TGP-lease.json',
+                   'Config\ArmaTAK-TGP-klv.txt', 'Config\ArmaTAK-TGP-klv-id.txt',
                    'Logs\ArmaTAK-TGP-ffmpeg.log', 'Logs\ArmaTAK-TGP-ffmpeg-klv.log') {
         $p = Join-Path $SavedGames $f
         if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force; Write-Host "Removed $p" }
@@ -312,11 +315,14 @@ if ($vda) { Write-Host 'Hidden screen: Parsec Virtual Display Adapter.' }
 elseif ($ovd) { Write-Host 'Hidden screen: open-source Virtual Display Driver.' }
 elseif ($InstallOpenDriver) { Install-OpenDriver (Join-Path $mod 'bin\armatak_vdd.exe') | Out-Null }
 elseif (-not $NoDriver) {
-    Write-Host 'No virtual display driver found: the TGP MFCD cannot be hidden until one is installed (docs\tgp-video.md).'
+    # DCS Video Downlink copies the picture inside DCS: the hidden screen is only for the OH-58D
+    # and for when that does not work, so there it is not the default answer.
+    if ($video) { Write-Host 'No virtual display driver. One is needed only for the OH-58D, or if the window says the screen is captured (README.md).' }
+    else { Write-Host 'No virtual display driver found: the TGP MFCD cannot be hidden until one is installed (docs\tgp-video.md).' }
     # 1) Parsec's driver: free but not ours to ship, so winget fetches it from Parsec (one UAC prompt).
     if ((Get-Command winget -ErrorAction SilentlyContinue) -and ($InstallDriver -or $interactive)) {
-        $a = if ($InstallDriver) { 'y' } else { Read-Host 'Install the Parsec Virtual Display Adapter now with winget (Parsec.ParsecVDD, asks for admin rights once)? [Y/n]' }
-        if ($a -eq '' -or $a -match '^[Yy]') {
+        $a = if ($InstallDriver) { 'y' } else { Read-Host "Install the Parsec Virtual Display Adapter now with winget (Parsec.ParsecVDD, asks for admin rights once)? $(if ($video) { '[y/N]' } else { '[Y/n]' })" }
+        if (($a -eq '' -and -not $video) -or $a -match '^[Yy]') {
             winget install --id Parsec.ParsecVDD -e --accept-source-agreements --accept-package-agreements
             $vda = Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName -like '*Parsec Virtual Display*' }
             if ($vda) { Write-Host 'Hidden screen: Parsec Virtual Display Adapter.' }
@@ -344,4 +350,5 @@ else {
     } else { Write-Host 'Install it: winget install Gyan.FFmpeg (or a build from gyan.dev into C:\ffmpeg)' }
 }
 $tgpStart = if ($NoShortcut) { "$mod\Start-DCS-TGP.cmd" } else { 'the "DCS - TGP stream" desktop shortcut' }
-Write-Host "TGP video: start DCS with $tgpStart; in the cockpit press Ctrl+Shift+D > TGP VIDEO > START STREAM."
+if ($video) { Write-Host "Video: start DCS as usual (OH-58D: with $tgpStart); in the cockpit press Ctrl+Shift+D, then START STREAM." }
+else { Write-Host "TGP video: start DCS with $tgpStart; in the cockpit press Ctrl+Shift+D > TGP VIDEO > START STREAM." }

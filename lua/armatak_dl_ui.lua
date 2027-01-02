@@ -18,9 +18,10 @@ local W, H = 560, 790
 local TAB_H = 30        -- the DATALINK / TGP VIDEO / MANUAL / HELP tab row above the panels
 local LABEL_W = 92
 
-M.TGP_TYPES = 'A-10C II, A-10C, F/A-18C, F-16C, AH-64D, OH-58D'
+M.TGP_TYPES = 'A-10C II, A-10C, F/A-18C, F-16C, AH-64D, OH-58D, F-15E, AV-8B'
 local TYPE_NAMES = { ['A-10C_2'] = 'A-10C II', ['A-10C'] = 'A-10C', ['FA-18C_hornet'] = 'F/A-18C',
-                     ['F-16C_50'] = 'F-16C', ['AH-64D_BLK_II'] = 'AH-64D', OH58D = 'OH-58D' }
+                     ['F-16C_50'] = 'F-16C', ['AH-64D_BLK_II'] = 'AH-64D', OH58D = 'OH-58D',
+                     ['Ka-50'] = 'Ka-50', ['Ka-50_3'] = 'Ka-50 III', ['F-15ESE'] = 'F-15E', AV8BNA = 'AV-8B' }
 
 -- A note the window shows as plain text. A Static shows one line and cuts off
 -- what does not fit, so a long note goes over two lines. Seen in DCS: 45
@@ -62,10 +63,17 @@ function M.tgp_lines(st)
     elseif st.on then state = 'STARTING'
     else state = 'OFF' end
 
+    if st.settings_error then
+        add('Settings file Config\\ArmaTAK-SADL.lua has a mistake (' .. tostring(st.settings_error)
+            .. '), so none of it is used. Fix it and restart DCS.')
+    end
     if not st.aircraft then
         add('Aircraft: none yet. Take a slot in an ' .. M.TGP_TYPES .. '.')
     elseif st.supported then
         add('Aircraft: ' .. (TYPE_NAMES[st.aircraft] or st.aircraft))
+    elseif st.needs_ingame then
+        add('Aircraft: ' .. (TYPE_NAMES[st.aircraft] or st.aircraft) .. ' streams only with the capture inside DCS'
+            .. ' (tgp_video = { capture = \'ingame\' }).')
     else
         add('Aircraft: ' .. tostring(st.aircraft) .. ' has no TGP stream (only ' .. M.TGP_TYPES .. ').')
     end
@@ -106,6 +114,13 @@ function M.tgp_lines(st)
             add('CloudTAK lease: ' .. (l.why and (tostring(l.why) .. '; ') or '') .. 'asked for from ' .. tostring(l.host) .. ' when you press START STREAM.')
         end
     end
+    if st.ingame and st.ingame_wait then
+        add('MFCD: waiting for the display picture inside DCS (' .. tostring(st.ingame_wait) .. '). Put the pod page on the display named below.')
+    elseif st.ingame then
+        add('MFCD: copied inside DCS (experimental). No hidden screen or monitor setup needed.')
+    elseif st.ingame_why then
+        add('Capture inside DCS is not working (' .. tostring(st.ingame_why) .. ')' .. (st.region and ', so the screen is captured.' or '.'))
+    end
     if st.region then
         local where = st.output and (st.output.name or ('screen ' .. tostring(st.output.idx))) or '?'
         if st.hidden == true then
@@ -126,7 +141,13 @@ function M.tgp_lines(st)
         add(f)
     end
     add('')
-    add('Keep the TGP page on the right MFCD / DDI / MFD (AH-64D: the CPG TEDAC; OH-58D: the MMS on the right MFD): that display is what ATAK sees.')
+    if st.aircraft == 'Ka-50' or st.aircraft == 'Ka-50_3' then
+        add('Ka-50: ATAK sees the Shkval picture. Not tested yet in this aircraft.')
+    elseif st.aircraft == 'F-15ESE' or st.aircraft == 'AV8BNA' then
+        add('ATAK sees the targeting pod\'s own picture, without the display\'s symbols.')
+    else
+        add('Keep the TGP page on the right MFCD / DDI / MFD (AH-64D: the CPG TEDAC; OH-58D: the MMS on the right MFD): that display is what ATAK sees.')
+    end
     return st.on and 'STOP STREAM' or 'START STREAM', state, table.concat(L, '\n')
 end
 
@@ -365,7 +386,13 @@ function M.create(handlers, opts)
     end
     -- Saves what is in the address box; an empty box keeps the saved address.
     saveTyped = function()
-        if not (ui.tgpAddr:getText() or ''):find('%S') then return true end
+        if not (ui.tgpAddr:getText() or ''):find('%S') then
+            -- a viewer login is saved with an address, never on its own
+            if (ui.tgpViewer:getText() or ''):find('%S') then
+                ui.tgpAddrNote:setText('Viewer login not saved: paste the address too, then press SAVE ADDRESS.')
+            end
+            return true
+        end
         return saveAddress()
     end
     -- Enter in the address or viewer login box saves too.
@@ -720,6 +747,8 @@ function M.create(handlers, opts)
     end
     function ui.hide()
         for _, e in pairs(edits) do e:setFocused(false) end
+        -- the stream address boxes too: keys would go on into a hidden one
+        for _, e in ipairs({ ui.tgpAddr, ui.tgpViewer }) do e:setFocused(false) end
         win:setSkin(skins.hidden)
         win:setSize(0, 0)
         tabs:setVisible(false)
