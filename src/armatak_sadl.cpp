@@ -992,7 +992,7 @@ static int l_log(lua_State* L) { logf("%s", luaL_checklstring(L, 1, nullptr)); r
 #ifdef ARMATAK_VIDEO_ONLY
 // DCS Video Downlink. Not "armatak_sadl x.y.z": the full gateway's installer
 // would read that as the installed gateway version.
-static int l_version(lua_State* L) { lua_pushstring(L, "video_downlink 1.0.1"); return 1; }
+static int l_version(lua_State* L) { lua_pushstring(L, "video_downlink 1.1.0"); return 1; }
 #else
 static int l_version(lua_State* L) { lua_pushstring(L, "armatak_sadl 0.9.1"); return 1; }
 #endif
