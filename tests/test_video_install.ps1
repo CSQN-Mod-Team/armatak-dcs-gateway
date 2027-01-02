@@ -40,7 +40,8 @@ function Test-VideoOnly {
 
 # What the gateway saves by itself, and the pilot's own settings.
 $saved = 'Config\ArmaTAK-TGP-address.txt', 'Config\ArmaTAK-TGP-lease.json', 'Logs\ArmaTAK-TGP-ffmpeg.log',
-         'Logs\ArmaTAK-TGP-ffmpeg-klv.log' | ForEach-Object { Join-Path $dcs $_ }
+         'Logs\ArmaTAK-TGP-ffmpeg-klv.log', 'Config\ArmaTAK-TAK-server.lua', 'Config\ArmaTAK-TAK\client.p12',
+         'Config\ArmaTAK-TAK\password.txt' | ForEach-Object { Join-Path $dcs $_ }
 $own = Join-Path $dcs 'Config\ArmaTAK-SADL.lua'
 function Test-Kept { @($saved | Where-Object { -not (Test-Path -LiteralPath $_) }).Count -eq 0 }
 
@@ -71,7 +72,8 @@ Write-Host '== uninstall'
 $r = Run (Join-Path $src 'install.ps1') "-SavedGames `"$dcs`" -Uninstall"
 Check 'uninstall exits 0' ($r.code -eq 0)
 Check 'nothing left' (-not (Test-Path $mod) -and -not (Test-Path $hook))
-Check 'no saved address, lease or ffmpeg log left' (@($saved | Where-Object { Test-Path -LiteralPath $_ }).Count -eq 0)
+Check 'no saved address, lease, ffmpeg log or TAK Server file left' (@($saved | Where-Object { Test-Path -LiteralPath $_ }).Count -eq 0 -and
+    -not (Test-Path -LiteralPath (Join-Path $dcs 'Config\ArmaTAK-TAK')))
 Check 'settings kept, and said so' ((Test-Path -LiteralPath $own) -and $r.text -match 'Kept your settings')
 
 Remove-Item -LiteralPath $tmp -Recurse -Force
