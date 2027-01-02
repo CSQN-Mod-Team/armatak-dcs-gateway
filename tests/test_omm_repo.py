@@ -58,6 +58,8 @@ class Repository(unittest.TestCase):
                 self.assertIn(parent + '/', inside[:i], n)
         # every gateway module that install.ps1 copies for a pilot is there
         for lua in (ROOT / 'lua').glob('armatak_*.lua'):
+            if lua.name == 'armatak_video_hook.lua':   # DCS Video Downlink's
+                continue
             where = 'Scripts/Hooks/' if lua.name.endswith('_hook.lua') else 'Mods/tech/ArmaTAK-SADL/lua/'
             self.assertIn(where + lua.name, files)
 
@@ -129,6 +131,30 @@ class Repository(unittest.TestCase):
         self.assertEqual(len(omm.release_keys()), 2)
         repo = ET.parse(self.build('--empty') / 'default.xml').getroot()
         self.assertEqual(repo.find('references').get('count'), '0')
+
+    def test_release_files(self):
+        out = self.build(str(self.zip), '--unsigned', '--package')
+        self.assertEqual(sorted(p.name for p in out.iterdir()),
+                         ['ArmaTAK-DCS-Gateway_v9.8.7.ozp', 'DCS-Data-Gateway-Pilot-Setup.cmd'])
+        self.assertEqual((out / 'DCS-Data-Gateway-Pilot-Setup.cmd').read_bytes(), omm.SETUP.read_bytes())
+
+    def test_video_release_files(self):
+        path = self.tmp / 'DCS-Video-Downlink-v9.8.7.zip'
+        lua = ('sadl_format', 'dl_ui', 'tgp_video', 'video_hook')
+        with zipfile.ZipFile(path, 'w') as z:
+            for name in ['install.ps1', 'LICENSE', 'README.md', 'VIDEO-ONLY.txt', 'launcher/Start-DCS-TGP.cmd',
+                         'launcher/Start-DCS-TGP.ps1', 'monitor/ArmaTAK-TGP.lua', 'lua/ArmaTAK-SADL.example.lua',
+                         'out/armatak_sadl.dll', 'out/armatak_vdd.exe'] + [f'lua/armatak_{n}.lua' for n in lua]:
+                z.writestr('v/' + name, name)
+        out = self.build(str(path), '--unsigned', '--package')
+        with zipfile.ZipFile(out / 'DCS-Video-Downlink_v9.8.7.ozp') as z:
+            top = 'DCS-Video-Downlink_v9.8.7/'
+            self.assertEqual(z.read(top + 'Scripts/Hooks/armatak_sadl_hook.lua'), b'lua/armatak_video_hook.lua')
+            self.assertIn(top + 'Mods/tech/ArmaTAK-SADL/lua/armatak_tgp_video.lua', z.namelist())
+            self.assertFalse(any('composer' in n or 'armatak_video_hook' in n for n in z.namelist()))
+        setup = (out / 'DCS-Video-Downlink-Setup.cmd').read_bytes()
+        self.assertIn(b"$edition = 'video'", setup)
+        self.assertNotIn(b"$edition = 'gateway'", setup)
 
 
 if __name__ == '__main__':
