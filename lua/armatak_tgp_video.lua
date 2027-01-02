@@ -45,7 +45,7 @@ M.DEFAULTS = {
         ['A-10C'] = { targets = 'ccMFCD_Bake_SRC', crop = { 0.5, 0, 1, 1 } },      -- both MFCDs side by side
         ['A-10C_2'] = { targets = 'ccMFCD_Bake_SRC', crop = { 0.5, 0, 1, 1 } },
         ['FA-18C_hornet'] = { targets = 'RMDI_Bake_SRC,RMDI_Bake' },             -- right DDI
-        ['F-16C_50'] = { targets = 'MFD_LCD_F16_RIGHT_SRC,MFD_LCD_F16_RIGHT' },  -- right MFD
+        ['F-16C_50'] = { targets = 'MFD_LCD_F16_RIGHT_SRC,MFD_LCD_F16_RIGHT', under = 'mfd1' },  -- right MFD; mfd1 is its sensor picture
         ['AH-64D_BLK_II'] = { targets = 'TEDAC_LCD_AH64_SRC,TEDAC_LCD_AH64' },   -- the CPG's TEDAC
     },
     ingame_wait_s = 15,             -- no picture by then: the fallback
@@ -889,7 +889,8 @@ function S:ingame(now, unit_type, ro)
         local d = self.o.ingame_displays[unit_type]
         local c = d.crop or {}
         local ok, done, why = pcall(self.N.rt_open, tostring(d.targets), tonumber(c[1]) or 0,
-            tonumber(c[2]) or 0, tonumber(c[3]) or 1, tonumber(c[4]) or 1, tonumber(self.o.fps) or 25)
+            tonumber(c[2]) or 0, tonumber(c[3]) or 1, tonumber(c[4]) or 1, tonumber(self.o.fps) or 25,
+            tostring(d.under or ''))
         if not ok or not done then
             self:ingame_failed(ok and why or done)
             return screen()

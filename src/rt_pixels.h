@@ -89,6 +89,22 @@ inline void rowToBgr0(const uint8_t* src, uint8_t* dst, size_t n, Fmt f) {
     }
 }
 
+// Puts the sensor picture `under` (BGR0, uw x uh) beneath the symbols in `top`
+// (BGR0, w x h): it is scaled to `top`, and the brighter of the two wins, so
+// black in the symbol picture lets the sensor picture through.
+inline void under(uint8_t* top, unsigned w, unsigned h, const uint8_t* pic, unsigned uw, unsigned uh) {
+    if (!w || !h || !uw || !uh) return;
+    for (unsigned y = 0; y < h; ++y) {
+        const uint8_t* row = pic + static_cast<size_t>(static_cast<uint64_t>(y) * uh / h) * uw * 4;
+        uint8_t* d = top + static_cast<size_t>(y) * w * 4;
+        for (unsigned x = 0; x < w; ++x, d += 4) {
+            const uint8_t* s = row + static_cast<size_t>(static_cast<uint64_t>(x) * uw / w) * 4;
+            for (int c = 0; c < 3; ++c)
+                if (s[c] > d[c]) d[c] = s[c];
+        }
+    }
+}
+
 // A 32-bit top-down BMP file of a BGR0 picture.
 inline std::vector<uint8_t> bmp(const uint8_t* bgr0, unsigned w, unsigned h) {
     const uint32_t pixels = w * h * 4, off = 54;
