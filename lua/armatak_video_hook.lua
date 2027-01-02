@@ -23,7 +23,8 @@ local function L(level, msg) log.write('DCS_VIDEO', level, msg) end
 local cfg = {
     enabled = true,
     log_file = WD .. 'Logs\\DCS-Video-Downlink.log',
-    tgp_video = {},
+    -- this edition copies the display inside DCS, the screen being the fallback
+    tgp_video = { capture = 'ingame' },
     cot_output = { host = '239.2.3.1', port = 6969, ttl = 1, iface = '', interval = 1, stale_s = 10 },
     composer = { hotkey = 'Ctrl+Shift+D', tgp_hotkey = nil, window_x = 120, window_y = 120, welcome = true },
 }

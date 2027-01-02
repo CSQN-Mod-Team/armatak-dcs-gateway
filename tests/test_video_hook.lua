@@ -47,6 +47,8 @@ package.preload['armatak_sadl'] = function()
         proc_start = function(cmd) native.procs[#native.procs + 1] = cmd; return #native.procs, 4000 end,
         proc_alive = function(id) return not (native.ended or {})[id] end,
         proc_stop = function() return true end,
+        rt_open = function() native.rt = true; return true end, rt_close = function() return true end,
+        rt_status = function() return 'ok', 'ccMFCD_Bake_SRC', 640, 640, 1 end,
         proc_quit = function(id) native.ended = native.ended or {}; native.ended[id] = true; return true, true end,
         klv_start = function() return true end, klv_set = function() return true end, klv_stop = function() return true end,
         display_outputs = function() return { { idx = 0, x = 0, y = 0, w = 1920, h = 1080 } } end,
@@ -69,7 +71,7 @@ Export = {
     LoGetVectorVelocity = function() return { x = 100, y = 0, z = 0 } end,
     LoCoordinatesToGeoCoordinates = function() return { latitude = 42.2, longitude = 42.6 } end,
 }
--- a fixed capture region, so that no monitor setup file is needed
+-- a fixed capture region, for the screen capture if it is used
 local realOpen = io.open
 io.open = function(path, mode)
     if type(path) == 'string' and path:find('ArmaTAK-SADL.lua', 1, true) then

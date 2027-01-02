@@ -38,12 +38,16 @@ M.DEFAULTS = {
     -- picture inside DCS, so no hidden screen and no monitor setup. Where it
     -- cannot (another aircraft, a DCS update) ingame_fallback is used.
     capture = 'ddagrab',
-    ingame_types = { 'A-10C_2' },
-    -- DCS's names for the picture (the first that exists) and the part of it,
-    -- as fractions x0, y0, x1, y1. The A-10C II draws both MFCDs into one
-    -- picture, the right MFCD in the right half.
-    ingame_targets = 'ccMFCD_Bake_SRC',
-    ingame_crop = { 0.5, 0, 1, 1 },
+    -- per aircraft type: the names of the picture in DCS's renderer (the first
+    -- that exists) and the part of it to send, x0, y0, x1, y1 from 0 to 1.
+    -- Other types are captured from the screen.
+    ingame_displays = {
+        ['A-10C'] = { targets = 'ccMFCD_Bake_SRC', crop = { 0.5, 0, 1, 1 } },      -- both MFCDs side by side
+        ['A-10C_2'] = { targets = 'ccMFCD_Bake_SRC', crop = { 0.5, 0, 1, 1 } },
+        ['FA-18C_hornet'] = { targets = 'RMDI_Bake_SRC,RMDI_Bake' },             -- right DDI
+        ['F-16C_50'] = { targets = 'MFD_LCD_F16_RIGHT_SRC,MFD_LCD_F16_RIGHT' },  -- right MFD
+        ['AH-64D_BLK_II'] = { targets = 'TEDAC_LCD_AH64_SRC,TEDAC_LCD_AH64' },   -- the CPG's TEDAC
+    },
     ingame_wait_s = 15,             -- no picture by then: the fallback
     ingame_fallback = 'ddagrab',
     -- true: log the names DCS asks its renderer for and, every ingame_probe_s,
@@ -833,8 +837,7 @@ function S:running() return self.id ~= nil end
 -- capture = 'ingame' and this aircraft is one it is set up for.
 function S:ingame_type(unit_type)
     if self.o.capture ~= 'ingame' then return false end
-    for _, t in ipairs(self.o.ingame_types or {}) do if t == unit_type then return true end end
-    return false
+    return type((self.o.ingame_displays or {})[unit_type or '']) == 'table'
 end
 
 function S:ingame_close()
@@ -862,8 +865,9 @@ function S:ingame(now, unit_type, ro)
         return screen()
     end
     if not self.rt_since then
-        local c = self.o.ingame_crop or {}
-        local ok, done, why = pcall(self.N.rt_open, tostring(self.o.ingame_targets), tonumber(c[1]) or 0,
+        local d = self.o.ingame_displays[unit_type]
+        local c = d.crop or {}
+        local ok, done, why = pcall(self.N.rt_open, tostring(d.targets), tonumber(c[1]) or 0,
             tonumber(c[2]) or 0, tonumber(c[3]) or 1, tonumber(c[4]) or 1, tonumber(self.o.fps) or 25)
         if not ok or not done then
             self:ingame_failed(ok and why or done)
@@ -885,10 +889,12 @@ end
 
 -- ingame_probe: watch for the renderer's names (from the menu on, before a
 -- cockpit loads) and save the candidate pictures now and then while in the jet.
-local PROBE_NAMES = { 'ccMFCD_Bake_SRC', 'ccMFCD_Bake', 'mfd0', 'mfd1', 'mfd2', 'mfd3', 'mfd4', 'mfd5', 'mfd6', 'mfd7',
-    'mfd8', 'mfd9', 'render_target_0', 'render_target_1', 'render_target_2', 'render_target_3', 'render_target_4',
-    'render_target_5', 'render_target_6', 'render_target_7', 'render_target_8', 'render_target_9', 'render_target_10',
-    'render_target_11', 'render_target_12' }
+local PROBE_NAMES = { 'ccMFCD_Bake_SRC', 'mfd0', 'mfd1', 'mfd2',
+    'LMDI_Bake', 'LMDI_Bake_SRC', 'RMDI_Bake', 'RMDI_Bake_SRC', 'AMPCD_Bake', 'AMPCD_Bake_SRC', 'HUD_Bake', 'HUD_Bake_SRC',
+    'MFD_LCD_F16_LEFT', 'MFD_LCD_F16_LEFT_SRC', 'MFD_LCD_F16_RIGHT', 'MFD_LCD_F16_RIGHT_SRC',
+    'TEDAC_LCD_AH64', 'TEDAC_LCD_AH64_SRC', 'MFD_LCD_AH64_RIGHT_CPG', 'MFD_LCD_AH64_RIGHT_CPG_SRC',
+    'MFD_LCD_AH64_LEFT_CPG_SRC', 'MFD_LCD_AH64_RIGHT_PLT_SRC',
+    'render_target_0', 'render_target_1', 'render_target_2', 'render_target_3', 'render_target_4', 'render_target_5' }
 
 function S:ingame_probe(now, unit_type)
     if not self.o.ingame_probe or not self.o.enabled then return end

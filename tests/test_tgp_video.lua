@@ -933,10 +933,17 @@ do
     s:tick(16, 'A-10C_2')
     check('ingame timeout falls back', #started == 1 and has(started[1].cmd, 'ddagrab'))
 
-    -- an aircraft it is not set up for
+    -- each aircraft has its own picture
     state, started, opened = 'ok', {}, 0
     s = new({})
     s:tick(0, 'FA-18C_hornet')
+    check('ingame Hornet asks for its right DDI', N_args[1] == 'RMDI_Bake_SRC,RMDI_Bake' and N_args[2] == 0 and N_args[4] == 1,
+        tostring(N_args[1]))
+
+    -- an aircraft it is not set up for
+    state, started, opened = 'ok', {}, 0
+    s = new({})
+    s:tick(0, 'OH58D')
     check('ingame other aircraft use the screen', opened == 0 and #started == 1 and has(started[1].cmd, 'ddagrab'))
 
     -- an older DLL
