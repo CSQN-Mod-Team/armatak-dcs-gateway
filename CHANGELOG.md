@@ -8,9 +8,8 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
-- **Fixed: DCS crashed at start on a PC whose Microsoft Visual C++ runtime was
-  older than May 2024** (0.9.0 and earlier). The gateway no longer needs that
-  runtime.
+- The gateway now carries the Microsoft Visual C++ runtime it needs, so a
+  missing or old one on your PC cannot stop it loading.
 - **The pod video can be copied from the cockpit display inside DCS**, with no
   hidden screen (`tgp_video = { capture = 'ingame' }`, experimental;
   docs/tgp-video.md). Off in the full gateway, on by default in DCS Video
@@ -64,8 +63,6 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Video Downlink 1.1.0 - 2027-01-02 (prerelease)
 
-- **Fixed: DCS crashed at start on a PC whose Microsoft Visual C++ runtime was
-  older than May 2024** (1.0.x too). The mod no longer needs that runtime.
 - **Security: the pod stream stops when you leave a mission.** In 1.0.x it
   started again from the menus and sent whatever was on that part of the screen
   until DCS closed. With 1.0.x, press STOP STREAM before you leave a mission.
@@ -79,6 +76,8 @@ release time, rename "Unreleased" to the new version and date.
   - Not tried: a multiplayer server's integrity check, VR, a flown sortie.
 - **Ka-50 and Ka-50 III** (Shkval): added from public information and not
   tested. They stream only with the capture inside DCS.
+- The mod now carries the Microsoft Visual C++ runtime it needs, so a missing
+  or old one on your PC cannot stop it loading.
 - Known issue: the jet's direction arrow in ATAK can be off by up to about 5
   degrees (near Gudauta, Caucasus). Positions are right.
 - KLV: each packet is sent once with its sample time, under the mission ID

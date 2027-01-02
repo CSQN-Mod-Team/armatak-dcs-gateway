@@ -1,9 +1,9 @@
 @echo off
 rem Builds the DCS Data Gateway mod and its test tools (x64).
 rem Needs Visual Studio Build Tools 2022+ (C++). Output: out\
-rem What ships (armatak_sadl.dll, armatak_vdd.exe) carries the C runtime in it (/MT).
-rem Built against the installed one (/MD), DCS crashed at start on a PC whose Visual
-rem C++ runtime was older than the compiler's (before 14.40, May 2024).
+rem What ships (armatak_sadl.dll, armatak_vdd.exe) carries the C runtime in it (/MT),
+rem so a missing, damaged or older one on the PC cannot stop it loading. Built /MD by a
+rem 14.40 or later compiler, a DLL that locks a std::mutex crashes on an older runtime.
 setlocal
 set VCVARS=C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Auxiliary\Build\vcvars64.bat
 if not exist "%VCVARS%" set VCVARS=C:\Program Files\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat
