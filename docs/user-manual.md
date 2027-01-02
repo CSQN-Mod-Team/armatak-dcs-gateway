@@ -831,10 +831,10 @@ Not tested yet, as of 2 January 2027:
 
 Open Mod Manager: installing and removing version 0.8.1 worked on Windows on 26 December 2026, with the portable version of OMM 1.3.6. OMM’s own setup program, an update to a newer gateway, and flying with an OMM install have not been tested.
 
-Problems in older versions:
+Known problems:
 
 - **Passwords in a log:** up to version 0.9.0, ffmpeg’s log could hold the stream password when the video server did not answer. Later versions take it out, also from logs already on your PC. Delete any copy of `ArmaTAK-TGP-ffmpeg.log` that you have shared, or change the password.
-- **The jet’s arrow in ATAK:** up to version 0.9.1, it points a few degrees off, because it is measured from the DCS map’s grid. In the Caucasus it was up to about 5 degrees. Positions are right. Later releases measure it from true north, which has not been compared in ATAK yet.
+- **The jet’s arrow in ATAK:** it can point a few degrees off, because it is measured from the DCS map’s grid. In the Caucasus it was up to about 5 degrees. Positions are right.
 - **The video after a mission:** up to version 0.9.1, a stream that you leave on goes on from the DCS menus after the mission, with whatever is on that part of the screen, until you quit DCS. Press STOP STREAM before you leave a mission. Later releases stop it for you.
 
 Limits of DCS itself:

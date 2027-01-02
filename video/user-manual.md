@@ -151,7 +151,7 @@ Your settings file, ffmpeg, the display driver and the logs stay. Delete the set
 | Capture inside DCS is not working | Press STOP STREAM, then START STREAM. If the line says “until DCS restarts”, restart DCS. If it keeps coming back, for example after a DCS update, [use the hidden screen](#the-hidden-screen) |
 | ffmpeg did not start, or ffmpeg: Not in the usual places | Run `winget install Gyan.FFmpeg` in PowerShell, then press STOP STREAM and START STREAM. Without winget, unzip ffmpeg from gyan.dev into `C:\ffmpeg` |
 | MFCD: not set up | In the OH-58D, quit DCS and start it with the DCS - TGP stream shortcut. In the other jets, see “Capture inside DCS is not working”. If that line is not there, your settings file says to film the screen: start DCS with the shortcut, or take `capture`, `region`, `viewport`, `aircraft` and `monitor` out of the file |
-| TRYING AGAIN | With a video server: it is away or refuses the stream. Check the address and your connection, and ask whether the lease has run out. Your network must let the video out on UDP port 8890. On your own network: read `Logs\ArmaTAK-TGP-ffmpeg.log`. The program keeps trying by itself |
+| TRYING AGAIN | With a video server: it is away or refuses the stream. Check the address, your connection and the lease. Your network must let the video out on UDP port 8890. On your own network: read `Logs\ArmaTAK-TGP-ffmpeg.log`. The program keeps trying |
 | The video shows symbols but no sensor picture | In the AH-64D, choose TADS as the sight. Otherwise turn off the copying inside DCS, as shown under [The hidden screen](#the-hidden-screen) |
 | The video stands still | Go back to the cockpit view. In an outside view, and probably on the F10 map, the video holds the last cockpit picture |
 | The jet is not on the ATAK map | People on other networks see the video but never the jet. On the same network, check that the stream is running. If the jet still does not show, see “The jet or its video does not arrive over Wi-Fi” under [Watch in ATAK](#watch-in-atak) |
@@ -163,9 +163,10 @@ To report a problem, open an issue on [GitHub](https://github.com/CSQN-Mod-Team/
 
 Copying the display inside DCS is new in 1.1.0 and experimental. It was checked in single player on DCS 2.9.34. It cost 3 to 5 % of the frame rate on the test PC, in three parked jets. A DCS update can stop it, or at worst make DCS crash. Until we release a fix, turn the copying off as shown under [The hidden screen](#the-hidden-screen).
 
+Known issue: the jet’s arrow in ATAK can point up to about 5 degrees off. Its position is right.
+
 Not tested yet, as of 2 January 2027:
 
 - Any stream from the OH-58D, Ka-50, F-15E or AV-8B, and the hidden screen outside the A-10C II.
-- A server’s integrity check, VR, and a real sortie with version 1.1.0.
-- Watching version 1.1.0 in ATAK, and which way the jet’s arrow points there.
+- Version 1.1.0 with a server’s integrity check, in VR, on a real sortie, or watched in ATAK.
 - The setup file or the Open Mod Manager package, used by a pilot.
