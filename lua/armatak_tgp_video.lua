@@ -46,7 +46,7 @@ M.DEFAULTS = {
         ['A-10C_2'] = { targets = 'ccMFCD_Bake_SRC', crop = { 0.5, 0, 1, 1 } },
         ['FA-18C_hornet'] = { targets = 'RMDI_Bake_SRC,RMDI_Bake' },             -- right DDI
         ['F-16C_50'] = { targets = 'MFD_LCD_F16_RIGHT_SRC,MFD_LCD_F16_RIGHT', under = 'mfd1' },  -- right MFD; mfd1 is its sensor picture
-        ['AH-64D_BLK_II'] = { targets = 'TEDAC_LCD_AH64_SRC,TEDAC_LCD_AH64' },   -- the CPG's TEDAC
+        ['AH-64D_BLK_II'] = { targets = 'TEDAC_LCD_AH64_SRC,TEDAC_LCD_AH64', under = 'mfd1' },   -- the CPG's TEDAC; mfd1 as above
     },
     ingame_wait_s = 15,             -- no picture by then: the fallback
     ingame_fallback = 'ddagrab',
