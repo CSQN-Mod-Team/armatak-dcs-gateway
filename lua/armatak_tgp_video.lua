@@ -1045,7 +1045,8 @@ local PROBE_NAMES = { 'ccMFCD_Bake_SRC', 'mfd0', 'mfd1', 'mfd2',
     'LMDI_Bake', 'LMDI_Bake_SRC', 'RMDI_Bake', 'RMDI_Bake_SRC', 'AMPCD_Bake', 'AMPCD_Bake_SRC', 'HUD_Bake', 'HUD_Bake_SRC',
     'MFD_LCD_F16_LEFT', 'MFD_LCD_F16_LEFT_SRC', 'MFD_LCD_F16_RIGHT', 'MFD_LCD_F16_RIGHT_SRC',
     'TEDAC_LCD_AH64', 'TEDAC_LCD_AH64_SRC', 'MFD_LCD_AH64_RIGHT_CPG', 'MFD_LCD_AH64_RIGHT_CPG_SRC',
-    'MFD_LCD_AH64_LEFT_CPG_SRC', 'MFD_LCD_AH64_RIGHT_PLT_SRC',
+    'MFD_LCD_AH64_LEFT_CPG', 'MFD_LCD_AH64_LEFT_CPG_SRC', 'MFD_LCD_AH64_RIGHT_PLT', 'MFD_LCD_AH64_RIGHT_PLT_SRC',
+    'MFD_LCD_AH64_LEFT_PLT', 'MFD_LCD_AH64_LEFT_PLT_SRC',
     'render_target_0', 'render_target_1', 'render_target_2', 'render_target_3', 'render_target_4', 'render_target_5' }
 
 function S:ingame_probe(now, unit_type)
