@@ -177,7 +177,7 @@ end
 local function sendKlv(now)
     if not tgp:klv_due(now) then return end
     local pos = ownShip()
-    if pos then tgp:klv_update(now, pos, spi, os.time()) end
+    if pos then tgp:klv_update(now, pos, spi) end
 end
 
 -- ---------------------------------------------------------------- window

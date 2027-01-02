@@ -48,7 +48,8 @@ package.preload['armatak_sadl'] = function()
         proc_alive = function(id) return not (native.ended or {})[id] end,
         proc_stop = function() return true end,
         proc_quit = function(id) native.ended = native.ended or {}; native.ended[id] = true; return true, true end,
-        klv_start = function() return true end, klv_set = function() return true end, klv_stop = function() return true end,
+        klv_start = function() return 1, 50123, 17400 end, klv_set = function(_, b) native.klv = b; return true end,
+        utc_us = function() return 1798405201500000 end, uuid = function() return string.rep('\17', 16) end, klv_stop = function() return true end,
         display_outputs = function() return { { idx = 0, x = 0, y = 0, w = 1920, h = 1080 } } end,
     }
     return setmetatable(t, { __index = function(_, k) error('not in the video DLL: ' .. tostring(k)) end })
@@ -147,6 +148,14 @@ find('STOP STREAM').click()
 run(1)
 callbacks.onSimulationStop()
 for _, s in ipairs(native.logs) do if s:find('error', 1, true) then check('no errors logged', false, s) end end
+
+-- the KLV carries the DLL's clock, with its fraction of a second
+find('KLV MARKER: OFF').click()
+if find('START STREAM') then find('START STREAM').click() end
+run(8)
+local stamp = '\2\8'
+for i = 7, 0, -1 do stamp = stamp .. string.char(math.floor(1798405201500000 / 256 ^ i) % 256) end
+check('KLV time to the fraction of a second', native.klv and native.klv:find(stamp, 1, true), native.klv and #native.klv)
 
 print(string.format('%d passed, %d failed', passed, failed))
 os.exit(failed == 0 and 0 or 1)
