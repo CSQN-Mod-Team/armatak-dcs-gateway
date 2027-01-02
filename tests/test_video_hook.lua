@@ -183,12 +183,64 @@ find('START STREAM').click()
 run(3)
 check('START saves first', addr:getText() == '' and (native.procs[#native.procs] or ''):find('publish:def', 1, true),
       native.procs[#native.procs])
+
+-- The stream must stop when the pilot is no longer in the jet, although DCS
+-- still names it: it would send whatever is on the screen in the menus.
+do
+    local function live()
+        local n = 0
+        for id = 1, #native.procs do
+            if not (native.ended or {})[id] then n = n + 1 end
+        end
+        return n
+    end
+    local function started(since) return #native.procs - since end
+    check('streaming in the mission', live() == 1, live())
+    local sent = #native.procs
+    callbacks.onSimulationStop()
+    run(10)
+    check('no stream after the mission ends', started(sent) == 0 and live() == 0, started(sent))
+    callbacks.onSimulationStart()
+    run(3)
+    check('the same jet streams in the next mission without a new START', started(sent) == 1 and live() == 1, started(sent))
+
+    -- multiplayer: spectators and the slot screen
+    local info, me = net.get_player_info, { side = 2, slot = '16777472', name = 'Rob' }
+    net.get_player_info = function(_, attr) return me[attr] end
+    DCS.isMultiplayer = function() return true end
+    run(3)
+    check('in a slot on a server: still streaming', live() == 1, live())
+    sent = #native.procs
+    me.side, me.slot = 0, ''
+    run(10)
+    check('no stream for a spectator', started(sent) == 0 and live() == 0, started(sent))
+    me.side, me.slot = 2, '16777472'
+    run(3)
+    check('back in the jet: streaming again', started(sent) == 1 and live() == 1, started(sent))
+
+    -- the server restarts the mission or changes map: back to the slot screen
+    sent = #native.procs
+    callbacks.onSimulationStop()
+    me.side, me.slot = 0, ''
+    run(5)
+    callbacks.onSimulationStart()
+    run(10)
+    check('server restart: no stream on the slot screen', started(sent) == 0 and live() == 0, started(sent))
+    me.side, me.slot = 2, '16777472'
+    run(3)
+    check('server restart: streaming once in a jet', started(sent) == 1 and live() == 1, started(sent))
+    net.get_player_info, DCS.isMultiplayer = info, nil
+    hotkeys['Ctrl+Shift+D']()   -- a mission end hides the window: open it for STOP below
+    run(1)
+end
+
 find('STOP STREAM').click()
 run(1)
 callbacks.onSimulationStop()
 for _, s in ipairs(native.logs) do if s:find('error', 1, true) then check('no errors logged', false, s) end end
 
 -- the KLV carries the DLL's clock, with its fraction of a second
+callbacks.onSimulationStart()
 find('KLV MARKER: OFF').click()
 if find('START STREAM') then find('START STREAM').click() end
 run(8)

@@ -242,6 +242,21 @@ function M.is_multicast(host)
     return a ~= nil and a >= 224 and a <= 239
 end
 
+-- Is the pilot in a jet of a running mission? The stream may only run then:
+-- otherwise it would send whatever is on the screen in the menus. DCS still
+-- names the last jet after a mission ends, so the hooks pass `mission`, true
+-- from onSimulationStart to onSimulationStop. In multiplayer the spectators
+-- (side 0, no slot) and the slot screen do not count either.
+function M.flying(dcs, net, mission)
+    if not mission then return false end
+    local ok, out = pcall(function()
+        if not (dcs.isMultiplayer and dcs.isMultiplayer()) then return false end
+        local me = net.get_my_player_id()
+        return net.get_player_info(me, 'side') == 0 or net.get_player_info(me, 'slot') == ''
+    end)
+    return not (ok and out)
+end
+
 local function q(s)   -- quote one command-line argument
     s = tostring(s)
     if s ~= '' and not s:find('[%s"]') then return s end
