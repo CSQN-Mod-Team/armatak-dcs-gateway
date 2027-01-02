@@ -93,7 +93,7 @@ Remove the old copy before you install with OMM. Otherwise OMM treats the old fi
 powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall
 ```
 
-3. Install with OMM as above. Your settings in `Config\ArmaTAK-SADL.lua` are kept. A stream address saved in the window is removed, so paste it again.
+3. Install with OMM as above. Your settings are kept.
 
 This also removes the “DCS - TGP stream” desktop shortcut. If you stream pod video, get a new one by running `Start-DCS-TGP.cmd` once; see Set up once under Targeting pod video. From then on, update with OMM only.
 
