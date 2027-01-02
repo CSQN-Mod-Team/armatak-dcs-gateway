@@ -61,9 +61,9 @@ def make_cert(folder, ca, name, use, san=None):
 class Server:
     """Asks for a client certificate signed by the CA, keeps what it is sent."""
 
-    def __init__(self, folder, drop_first=False):
+    def __init__(self, folder, drop_first=False, cert="server"):
         self.ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        self.ctx.load_cert_chain(os.path.join(folder, "server.pem"), os.path.join(folder, "server.key"))
+        self.ctx.load_cert_chain(os.path.join(folder, cert + ".pem"), os.path.join(folder, cert + ".key"))
         self.ctx.load_verify_locations(os.path.join(folder, "ca.pem"))
         self.ctx.verify_mode = ssl.CERT_REQUIRED
         self.sock = socket.create_server(("127.0.0.1", 0))
@@ -106,6 +106,8 @@ class TakStreamTest(unittest.TestCase):
         make_ca(cls.dir, "other-ca")
         make_cert(cls.dir, "ca", "server", "serverAuth", "DNS:localhost,IP:127.0.0.1")
         make_cert(cls.dir, "ca", "pilot", "clientAuth")
+        # signed by the CA and with the right name, but a client's certificate
+        make_cert(cls.dir, "ca", "impostor", "clientAuth", "DNS:localhost,IP:127.0.0.1")
         run_ssl(cls.dir, "pkcs12", "-export", "-inkey", "pilot.key", "-in", "pilot.pem", "-certfile", "ca.pem",
                 "-out", "client.p12", "-passout", f"pass:{PASSWORD}")
         run_ssl(cls.dir, "pkcs12", "-export", "-nokeys", "-in", "ca.pem", "-out", "truststore.p12",
@@ -151,6 +153,13 @@ class TakStreamTest(unittest.TestCase):
         s = self.server()
         out = self.drive(s, name="takserver")
         self.assertIn("another name", out)
+        self.assertNotIn("STATE open", out)
+        self.assertEqual(s.data, b"")
+
+    def test_client_certificate_is_not_a_server(self):
+        s = self.server(cert="impostor")
+        out = self.drive(s)
+        self.assertIn("not one for a server", out)
         self.assertNotIn("STATE open", out)
         self.assertEqual(s.data, b"")
 

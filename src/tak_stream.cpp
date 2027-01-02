@@ -204,6 +204,11 @@ bool trusted(PCCERT_CONTEXT server, HCERTSTORE ca, const std::string& name, std:
     if (!CertCreateCertificateChainEngine(&cfg, &engine)) { why = code("cannot check the server", GetLastError()); return false; }
     CERT_CHAIN_PARA para{};
     para.cbSize = sizeof para;
+    // a client certificate from the same CA must not pass for the server
+    LPSTR usage[] = {const_cast<LPSTR>(szOID_PKIX_KP_SERVER_AUTH)};
+    para.RequestedUsage.dwType = USAGE_MATCH_TYPE_AND;
+    para.RequestedUsage.Usage.cUsageIdentifier = 1;
+    para.RequestedUsage.Usage.rgpszUsageIdentifier = usage;
     PCCERT_CHAIN_CONTEXT chain = nullptr;
     bool ok = false;
     if (CertGetCertificateChain(engine, server, nullptr, server->hCertStore, &para, 0, nullptr, &chain)) {
@@ -221,6 +226,8 @@ bool trusted(PCCERT_CONTEXT server, HCERTSTORE ca, const std::string& name, std:
         if (CertVerifyCertificateChainPolicy(CERT_CHAIN_POLICY_SSL, chain, &pp, &st) && st.dwError == 0) ok = true;
         else if (st.dwError == static_cast<DWORD>(CERT_E_CN_NO_MATCH))
             why = "the server's certificate is for another name (see server_name)";
+        else if (st.dwError == static_cast<DWORD>(CERT_E_WRONG_USAGE))
+            why = "the server's certificate is not one for a server";
         else why = code("the server's certificate is not signed by your CA file, or has expired", st.dwError);
         CertFreeCertificateChain(chain);
     } else why = code("cannot check the server", GetLastError());
