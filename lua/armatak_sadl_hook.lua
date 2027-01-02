@@ -1537,7 +1537,8 @@ local function outputs(now)
                 if xml then hub:send({ type = 'cot_out', xml = xml, alt_m = pos.alt_m }) end   -- alt_m: MSL, for the jet list
                 if sx then hub:send({ type = 'cot_out', xml = sx }) end
             end
-            if not directOff then
+            -- the hub does not carry a second seat: its CoT always goes out directly
+            if not directOff or (pos.seat or 1) > 1 then
                 local own, frame = outCopy(pos)
                 if frame ~= 'wgs84' then
                     local mark = '<_armatak coord_frame="' .. frame .. '"/></detail>'
