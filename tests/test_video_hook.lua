@@ -35,7 +35,7 @@ package.preload['lfs'] = function()
 end
 package.preload['log'] = function() return { INFO = 1, ERROR = 2, WARNING = 3, write = function() end } end
 
-local native = { out = {}, procs = {}, logs = {} }
+local native = { out = {}, procs = {}, logs = {}, theatre = 'Caucasus' }
 package.preload['armatak_sadl'] = function()
     local t = {
         open_log = function() return true end,
@@ -50,7 +50,8 @@ package.preload['armatak_sadl'] = function()
         rt_open = function(names, x0) native.rt = names; native.rt_x0 = x0; return true end, rt_close = function() return true end,
         rt_status = function() return 'ok', 'ccMFCD_Bake_SRC', 640, 640, 1 end,
         proc_quit = function(id) native.ended = native.ended or {}; native.ended[id] = true; return true, true end,
-        klv_start = function() return true end, klv_set = function() return true end, klv_stop = function() return true end,
+        klv_start = function() return 1, 50123, 17400 end, klv_set = function(_, b) native.klv = b; return true end,
+        utc_us = function() return 1798405201500000 end, uuid = function() return string.rep('\17', 16) end, klv_stop = function() return true end,
         display_outputs = function() return { { idx = 0, x = 0, y = 0, w = 1920, h = 1080 } } end,
     }
     return setmetatable(t, { __index = function(_, k) error('not in the video DLL: ' .. tostring(k)) end })
@@ -63,6 +64,7 @@ DCS = {
     getUnitProperty = function(_, p) if p == 3 then return 'Hog11' end return 'Hog 1-1' end,
     UNIT_NAME = 3, UNIT_CALLSIGN = 4,
     getUnitType = function() return 'A-10C_2' end,
+    getCurrentMission = function() return { mission = { theatre = native.theatre } } end,
     setUserCallbacks = function(t) callbacks = t end,
 }
 net = { get_my_player_id = function() return 1 end, get_player_info = function() return 'Rob' end }
@@ -75,7 +77,7 @@ Export = {
 local realOpen = io.open
 io.open = function(path, mode)
     if type(path) == 'string' and path:find('ArmaTAK-SADL.lua', 1, true) then
-        local src = "tgp_video = { region = { x = 0, y = 0, w = 600, h = 600 }, monitor = 0, ffmpeg = 'ffmpeg.exe', encoder = 'libx264' }"
+        local src = "tgp_video = { klv_security = { classification = 'UNCLASSIFIED', classifying_country = 'NATO', object_countries = 'map' }, region = { x = 0, y = 0, w = 600, h = 600 }, monitor = 0, ffmpeg = 'ffmpeg.exe', encoder = 'libx264' }"
         return { read = function() return src end, close = function() end }
     end
     if type(path) == 'string' and path:find('no_writedir', 1, true) then return nil end   -- nothing saved
@@ -116,6 +118,39 @@ check('pod line of sight', last and last.data:find('<sensor', 1, true))
 local spiEvents = 0
 for _, o in ipairs(native.out) do if o.data:find('b-m-p-s-p-i', 1, true) then spiEvents = spiEvents + 1 end end
 check('no SPI marker of its own', spiEvents == 0)
+-- the course in the PPLI is from true north, through both export routes
+local function course() local d = native.out[#native.out].data; return d:match('<track course="([%d%.]+)"') end
+check('no map north: the old course', course() == '0.0', course())
+local direct = Export
+local function leaned(x, z)   -- the jet, and 1 km along a map north 5 degrees east
+    if z ~= 200 then return { latitude = 42.2, longitude = 42.6 } end
+    local d = x == 1100 and 0.008993216 or 0
+    return { latitude = 42.1 + d * math.cos(math.rad(5)),
+             longitude = 42.5 + d * math.sin(math.rad(5)) / math.cos(math.rad(42.1)) }
+end
+local function placed() local s = direct.LoGetSelfData(); s.Position = { x = 100, y = 1000, z = 200 }; return s end
+Export = { LoGetSelfData = placed, LoGetVectorVelocity = direct.LoGetVectorVelocity, LoCoordinatesToGeoCoordinates = leaned }
+run(2)
+check('true course on the PPLI', course() == '5.0', course())
+local function state(conv)
+    Export = nil
+    net.dostring_in = function(_, code)
+        local f = loadstring(code)
+        setfenv(f, setmetatable({ LoGetSelfData = placed, LoGetVectorVelocity = direct.LoGetVectorVelocity,
+                                  LoCoordinatesToGeoCoordinates = conv }, { __index = _G }))
+        return f()
+    end
+end
+state(leaned)
+run(2)
+check('true course through the export state', course() == '5.0', course())
+state(function() error('no conversion') end)
+run(3)
+check('a failed conversion: the old course', course() == '0.0', course())
+local said = 0
+for i = 1, #native.logs do if native.logs[i]:find('map north', 1, true) then said = said + 1 end end
+check('a missing map north is logged once in the whole run', said == 1, said)
+Export = direct
 find('STOP STREAM').click()
 run(1)
 local sent = #native.out
@@ -172,6 +207,24 @@ find('STOP STREAM').click()
 run(1)
 callbacks.onSimulationStop()
 for _, s in ipairs(native.logs) do if s:find('error', 1, true) then check('no errors logged', false, s) end end
+
+-- the KLV carries the DLL's clock, with its fraction of a second
+find('KLV MARKER: OFF').click()
+if find('START STREAM') then find('START STREAM').click() end
+run(8)
+local stamp = '\2\8'
+for i = 7, 0, -1 do stamp = stamp .. string.char(math.floor(1798405201500000 / 256 ^ i) % 256) end
+check('KLV time to the fraction of a second', native.klv and native.klv:find(stamp, 1, true), native.klv and #native.klv)
+
+-- the marking names the country of the mission's map, read again for each mission
+check('map country in the marking', native.klv and native.klv:find('\0G\0E\0;\0R\0U', 1, true))
+callbacks.onSimulationStop()
+native.theatre = 'Nevada'
+callbacks.onSimulationStart()
+run(8)
+if find('START STREAM') then find('START STREAM').click() end
+run(8)
+check('map country of the next mission', native.klv and native.klv:find('\13\4\0U\0S', 1, true))
 
 print(string.format('%d passed, %d failed', passed, failed))
 os.exit(failed == 0 and 0 or 1)

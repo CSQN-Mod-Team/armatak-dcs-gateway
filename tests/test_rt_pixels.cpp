@@ -37,6 +37,16 @@ int main() {
     const uint32_t pk = 0x3C0u | (0x380u << 11) | (0x1E0u << 22);
     check("r11g11b10f", px(Fmt::r11g11b10f, &pk, 255, 128, 255));
 
+    // the sensor picture goes under the symbols: black lets it through, and it is scaled
+    uint8_t top[16] = { 0, 0, 0, 0,  0, 255, 0, 0,  200, 200, 200, 0,  10, 10, 10, 0 };   // 4 x 1
+    const uint8_t low[8] = { 50, 60, 70, 0,  90, 90, 90, 0 };                              // 2 x 1
+    rtpx::under(top, 4, 1, low, 2, 1);
+    check("under: black shows the picture", top[0] == 50 && top[1] == 60 && top[2] == 70);
+    check("under: symbols stay", top[4] == 50 && top[5] == 255 && top[6] == 70 && top[8] == 200);
+    check("under: scaled", top[12] == 90 && top[13] == 90);
+    rtpx::under(top, 4, 1, low, 0, 0);
+    check("under: no picture changes nothing", top[0] == 50);
+
     const uint8_t pic[8] = { 1, 2, 3, 0, 4, 5, 6, 0 };
     auto f = rtpx::bmp(pic, 2, 1);
     check("bmp", f.size() == 62 && f[0] == 'B' && f[1] == 'M' && f[18] == 2 && f[22] == 0xFF && f[54] == 1 && f[61] == 0);

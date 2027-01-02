@@ -4,7 +4,7 @@
 -- (239.2.3.1:6969) next to TAK-protocol traffic. Input is the own-ship table
 -- the hook samples once a second:
 --   pos = { unit, callsign, lat, lon, alt_m (MSL; sent as HAE in the CoT point), heading_deg, course_deg,
---           speed_mps, time }      spi = nil | { lat, lon, alt_m }
+--           true_course_deg (or nil), speed_mps, time }      spi = nil | { lat, lon, alt_m }
 local M = {}
 local okG, GEOID = pcall(require, 'armatak_geoid')   -- EGM96: HAE <-> MSL
 if not okG then GEOID = { hae_to_msl = function(h) return h end, msl_to_hae = function(m) return m end } end
@@ -33,6 +33,29 @@ local function callsign(pos)
     local cs = pos.callsign or pos.unit or 'DCS'
     if (tonumber(pos.seat) or 1) > 1 then cs = cs .. ' ' .. tostring(pos.seat_name or pos.seat) end
     return cs
+end
+
+-- DCS's Heading, and a course worked out from its velocity x/z, are from the
+-- map's north (grid north), up to several degrees off true north and changing
+-- with place. map_north = { lat, lon, lat, lon }: two points 1 km apart along
+-- map north at the jet. -> map north's bearing from true north in degrees, or
+-- nil when it cannot be worked out.
+function M.map_angle(map_north)
+    if type(map_north) ~= 'table' then return nil end
+    local la1, lo1 = tonumber(map_north[1]), tonumber(map_north[2])
+    local la2, lo2 = tonumber(map_north[3]), tonumber(map_north[4])
+    if not (la1 and lo1 and la2 and lo2) then return nil end
+    la1, la2 = math.rad(la1), math.rad(la2)
+    local dlo = math.rad(lo2 - lo1)
+    return math.deg(math.atan2(math.sin(dlo) * math.cos(la2),
+        math.cos(la1) * math.sin(la2) - math.sin(la1) * math.cos(la2) * math.cos(dlo)))
+end
+
+-- A direction from map north, from true north instead; nil when not known.
+function M.true_deg(deg, map_north)
+    local angle = M.map_angle(map_north)
+    if not deg or not angle then return nil end
+    return (deg + angle) % 360
 end
 
 -- What a DCS unit type is on the map: the CoT type after 'a-f-A-M' (MIL-STD-2525
@@ -90,7 +113,7 @@ function M.ppli(pos, now, opts)
         .. '<track course="%.1f" speed="%.1f"/><precisionlocation geopointsrc="DCS" altsrc="DCS"/>'
         .. '<takv platform="DCS World" device="%s" os="Windows" version="armatak-sadl"/>'
         .. '<remarks>%s</remarks>%s',
-        esc(cs), (pos.course_deg or pos.heading_deg or 0) % 360, math.max(pos.speed_mps or 0, 0),
+        esc(cs), (pos.true_course_deg or pos.course_deg or pos.heading_deg or 0) % 360, math.max(pos.speed_mps or 0, 0),
         esc(aircraft), esc(opts.remarks or ('DCS ' .. aircraft .. ' ' .. tostring(pos.unit or ''))),
         opts.extra or '')
     return event(M.uid(pos.unit, pos.seat), opts.type or 'a-f-A-M', 'm-g', now, opts.stale_s or 10,

@@ -50,6 +50,7 @@
 #include <string>
 #include <vector>
 #include "../recon/lua51.h"
+extern "C" __declspec(dllimport) const char* luaL_optlstring(lua_State*, int, const char*, size_t*);
 #include "rt_capture.h"
 #include "rt_pixels.h"
 
@@ -103,6 +104,7 @@ struct Want {
     std::vector<std::string> names;
     float crop[4] = { 0, 0, 1, 1 };
     int fps = 25;
+    std::string under;              // the sensor picture to put beneath, or empty
 };
 
 std::mutex g_mx;                    // want, state, the latest frame, probe request, seen names
@@ -151,6 +153,11 @@ struct Render {
     ComPtr<ID3D11Device> dev;
     ComPtr<ID3D11DeviceContext> ctx;
     ComPtr<ID3D11Texture2D> ring[RING];
+    ComPtr<ID3D11Texture2D> low[RING];      // the sensor picture of the same frame
+    bool lowSet[RING] = {};
+    unsigned lw = 0, lh = 0;
+    DXGI_FORMAT lfmt = DXGI_FORMAT_UNKNOWN;
+    std::vector<uint8_t> lowWork;
     int head = 0, count = 0;
     rtpx::Box box{};
     unsigned tw = 0, th = 0;
@@ -165,6 +172,10 @@ Render& R() { static Render* r = new Render; return *r; }
 
 void dropRing(Render& r) {
     for (auto& t : r.ring) t.Reset();
+    for (auto& t : r.low) t.Reset();
+    for (auto& s : r.lowSet) s = false;
+    r.lw = r.lh = 0;
+    r.lfmt = DXGI_FORMAT_UNKNOWN;
     r.head = r.count = 0;
     r.tw = r.th = 0;
     r.fmt = DXGI_FORMAT_UNKNOWN;
@@ -219,6 +230,13 @@ void drain(Render& r) {
         D3D11_MAPPED_SUBRESOURCE m{};
         HRESULT hr = r.ctx->Map(r.ring[r.head].Get(), 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m);
         if (hr == DXGI_ERROR_WAS_STILL_DRAWING) return;
+        D3D11_MAPPED_SUBRESOURCE l{};
+        bool low = false;
+        if (SUCCEEDED(hr) && r.lowSet[r.head]) {
+            const HRESULT lhr = r.ctx->Map(r.low[r.head].Get(), 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &l);
+            if (lhr == DXGI_ERROR_WAS_STILL_DRAWING) { r.ctx->Unmap(r.ring[r.head].Get(), 0); return; }
+            low = SUCCEEDED(lhr);
+        }
         if (SUCCEEDED(hr)) {
             const rtpx::Fmt f = rtpx::fmtOf(static_cast<unsigned>(r.fmt));
             r.work.resize(static_cast<size_t>(r.box.w) * r.box.h * 4);
@@ -226,6 +244,15 @@ void drain(Render& r) {
                 rtpx::rowToBgr0(static_cast<const uint8_t*>(m.pData) + static_cast<size_t>(y) * m.RowPitch,
                                 r.work.data() + static_cast<size_t>(y) * r.box.w * 4, r.box.w, f);
             r.ctx->Unmap(r.ring[r.head].Get(), 0);
+            if (low) {
+                const rtpx::Fmt lf = rtpx::fmtOf(static_cast<unsigned>(r.lfmt));
+                r.lowWork.resize(static_cast<size_t>(r.lw) * r.lh * 4);
+                for (unsigned y = 0; y < r.lh; ++y)
+                    rtpx::rowToBgr0(static_cast<const uint8_t*>(l.pData) + static_cast<size_t>(y) * l.RowPitch,
+                                    r.lowWork.data() + static_cast<size_t>(y) * r.lw * 4, r.lw, lf);
+                r.ctx->Unmap(r.low[r.head].Get(), 0);
+                rtpx::under(r.work.data(), r.box.w, r.box.h, r.lowWork.data(), r.lw, r.lh);
+            }
             std::lock_guard<std::mutex> lk(g_mx);
             g_frame.swap(r.work);
             g_w = r.box.w;
@@ -285,9 +312,41 @@ void capture(Render& r, const Want& w) {
         l16_logf("rt: '%s' is %ux%u format %d; copying %ux%u at %u,%u", used.c_str(), d.Width, d.Height,
                  static_cast<int>(d.Format), box.w, box.h, box.x, box.y);
     }
+    // The sensor picture, when this display has one apart from its symbols. None,
+    // or one that cannot be used (the pod is off), leaves the symbols alone.
+    ComPtr<ID3D11Texture2D> low;
+    D3D11_TEXTURE2D_DESC ld{};
+    if (!w.under.empty()) {
+        if (const char* why = target(r, api, w.under.c_str(), low)) { fail(why); return; }
+        if (low) {
+            low->GetDesc(&ld);
+            ComPtr<ID3D11Device> owner;
+            low->GetDevice(&owner);
+            if (rtpx::fmtOf(static_cast<unsigned>(ld.Format)) == rtpx::Fmt::none || ld.SampleDesc.Count > 1
+                || ld.Width < 64 || ld.Height < 64 || ld.Width > 4096 || ld.Height > 4096 || owner.Get() != r.dev.Get())
+                low.Reset();
+        }
+    }
+    if (low && (ld.Width != r.lw || ld.Height != r.lh || ld.Format != r.lfmt)) {
+        D3D11_TEXTURE2D_DESC sd{};
+        sd.Width = ld.Width; sd.Height = ld.Height; sd.MipLevels = 1; sd.ArraySize = 1; sd.Format = ld.Format;
+        sd.SampleDesc.Count = 1; sd.Usage = D3D11_USAGE_STAGING; sd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        r.count = 0;    // copies waiting to be read were sized for the old one
+        for (auto& s : r.lowSet) s = false;
+        for (auto& t : r.low) {
+            t.Reset();
+            if (FAILED(r.dev->CreateTexture2D(&sd, nullptr, &t))) { dropRing(r); fail("could not create a staging texture"); return; }
+        }
+        r.lw = ld.Width; r.lh = ld.Height; r.lfmt = ld.Format;
+        l16_logf("rt: sensor picture '%s' is %ux%u format %d", w.under.c_str(), ld.Width, ld.Height,
+                 static_cast<int>(ld.Format));
+    }
     if (r.count < RING) {
+        const int slot = (r.head + r.count) % RING;
+        r.lowSet[slot] = low != nullptr;
+        if (low) r.ctx->CopySubresourceRegion(r.low[slot].Get(), 0, 0, 0, 0, low.Get(), 0, nullptr);
         const D3D11_BOX src{ box.x, box.y, 0, box.x + box.w, box.y + box.h, 1 };
-        r.ctx->CopySubresourceRegion(r.ring[(r.head + r.count) % RING].Get(), 0, 0, 0, 0, tex.Get(), 0, &src);
+        r.ctx->CopySubresourceRegion(r.ring[slot].Get(), 0, 0, 0, 0, tex.Get(), 0, &src);
         ++r.count;
         ++r.copies;
     }
@@ -504,13 +563,15 @@ int refuse(lua_State* L, const char* why) {
     return 2;
 }
 
-// rt_open(names, x0, y0, x1, y1 [, fps]) -> true | nil, why
+// rt_open(names, x0, y0, x1, y1 [, fps [, under]]) -> true | nil, why
 int l_open(lua_State* L) {
     Want w;
     w.names = split(luaL_checklstring(L, 1, nullptr));
     for (int i = 0; i < 4; ++i) w.crop[i] = static_cast<float>(luaL_checknumber(L, 2 + i));
     w.fps = static_cast<int>(luaL_optnumber(L, 6, 25));
     if (w.fps < 1 || w.fps > 60) w.fps = 25;
+    w.under = luaL_optlstring(L, 7, "", nullptr);
+    if (w.under.size() > 120) w.under.clear();
     if (w.names.empty()) return refuse(L, "no display picture name");
     if (g_faulted.load()) return refuse(L, "the capture hit a fault and is off until DCS restarts");
     if (const char* why = hookPresent()) return refuse(L, why);
