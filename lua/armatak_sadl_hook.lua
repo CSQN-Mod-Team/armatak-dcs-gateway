@@ -513,10 +513,12 @@ local function playerUnitType()
     return ok and t or nil
 end
 
-local function missionCallsign()
+-- own: ask with DCS's own player unit id, which may not name a second seat's jet.
+local function missionCallsign(own)
     if not DCS.UNIT_CALLSIGN then return nil end
     local ok, cs = pcall(function()
-        local id = DCS.getPlayerUnit()
+        local id
+        if own then id = DCS.getPlayerUnit() else id = CREW.get() end   -- CREW.get: either seat
         if not id then return nil end
         return DCS.getUnitProperty(id, DCS.UNIT_CALLSIGN)
     end)
@@ -591,7 +593,7 @@ local function reply(from, tbl)
                 local pos = ARMATAK_OWNSHIP and outCopy(ARMATAK_OWNSHIP()) or nil
                 local xml = CO.geochat({ from_uid = CO.uid(tbl.dcs_unit or playerUnitName()),
                     from_callsign = missionCallsign() or tbl.dcs_unit or 'DCS', to_uid = from.sender_uid,
-                    from_type = (CO.airframe(playerUnitType(), co.type)),
+                    from_type = (CO.airframe(CREW.video() or playerUnitType(), co.type)),
                     to_callsign = from.sender, text = text, lat = pos and pos.lat, lon = pos and pos.lon }, os.time())
                 if xml then
                     local ok, err = N.send_to(co.host, co.port, xml, co.iface or '', co.ttl or 1)
@@ -1287,7 +1289,8 @@ end
 local function cotForMe(e)
     local unit = playerUnitName()
     local _, seat = CREW.get()
-    local ownCs = (cfg.cot_output and cfg.cot_output.callsign) or missionCallsign() or unit
+    -- DCS's own id: a '_2' seat does not answer to the jet's callsign, the first seat does
+    local ownCs = (cfg.cot_output and cfg.cot_output.callsign) or missionCallsign(true) or unit
     local to = LI.addressed_to(e, CO.uid(unit), ownCs)
     if to == 'other' and unit and unit ~= ownCs then to = LI.addressed_to(e, nil, unit) end
     -- The other seat of a two-seater has a contact of its own (uid .s2, callsign
@@ -1549,7 +1552,7 @@ local function outputs(now)
                 local okD, d = pcall(tgp.detail, tgp, pos, okSpi and snap or nil)
                 extra = okD and d or ''
             end
-            local typ, aircraft = CO.airframe(playerUnitType() or (CREW.video()), co.type)
+            local typ, aircraft = CO.airframe(CREW.video() or playerUnitType(), co.type)
             local opts = { type = typ, aircraft = aircraft, stale_s = co.stale_s, extra = extra }
             local xml = CO.ppli(pos, t, opts)
             local sx = spi and CO.spi(pos, spi, t, opts)

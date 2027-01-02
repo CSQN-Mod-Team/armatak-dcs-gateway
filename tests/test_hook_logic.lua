@@ -932,6 +932,15 @@ do
                LoGetVectorVelocity = function() return { x = 100, y = 0, z = 0 } end }
     callbacks.onSimulationStart()
 
+    -- the second seat's contact carries the jet's mission callsign and airframe
+    seat = '_2'
+    native.out = {}
+    frame(1.1)
+    local xml = (native.out[#native.out] or {}).data or ''
+    check('CPG: a contact of its own', xml:find('uid="DCS-Gunship_1.s2"', 1, true), xml)
+    check('CPG: the mission callsign and the seat', xml:find('callsign="Uzi 1-1 CPG"', 1, true), xml)
+    check('CPG: the airframe, not a generic aircraft', xml:find('type="a-f-A-M-H-A"', 1, true) and xml:find('device="AH-64D"', 1, true), xml)
+
     DCS.isMultiplayer = function() return true end
     local function nineLine(uid, lat, marti)
         local d = cot9(uid, lat, marti)
@@ -944,6 +953,18 @@ do
         frame()
         return #native.injected - n
     end
+    -- a CPG that does take a 9-line (sent to all, cot_unaddressed = always)
+    -- answers as a helicopter too
+    A.cot_unaddressed = 'always'
+    check('CPG: takes one sent to all', injects('tgt-cpg-all', '41.70') == 2)
+    native.out = {}
+    native.events = { 'WILCO' }
+    frame(2.0)
+    local chat
+    for _, o in ipairs(native.out) do if o.data:find('type="b-t-f"', 1, true) then chat = o.data end end
+    check('CPG: the answer\'s chat says what the jet is', chat and chat:find('type="a-f-A-M-H-A" relation', 1, true), chat)
+    A.cot_unaddressed = 'single_player'
+
     -- a 9-line to the second seat's contact: the first seat's gateway takes it
     seat = ''
     check('first seat: takes a 9-line to the CPG\'s uid', injects('tgt-cpg-uid', '41.71', 'uid="DCS-Gunship_1.s2"') == 2)
@@ -959,6 +980,10 @@ do
     check('second seat: its own contact as before (the first seat injects)', injects('tgt-s2-own', '41.78', 'callsign="Uzi 1-1 CPG"') == 0)
     check('second seat: its uid as before', injects('tgt-s2-uid', '41.79', 'uid="DCS-Gunship_1.s2"') == 0)
     check('second seat: the jet\'s callsign as before', injects('tgt-s2-jet', '41.80', 'callsign="Uzi 1-1"') == 0)
+    -- where DCS does give a second seat the jet's id, that seat answered to the
+    -- jet's callsign already: still so
+    DCS.getPlayerUnit = function() return '16777472' end
+    check('second seat with the jet\'s own id: its callsign still taken', injects('tgt-s2-base', '41.84', 'callsign="Uzi 1-1"') == 2)
     callbacks.onSimulationStop()
 
     -- a single-seat jet has no second contact: nothing changes

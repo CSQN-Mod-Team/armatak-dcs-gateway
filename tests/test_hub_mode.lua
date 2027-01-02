@@ -289,6 +289,7 @@ frame(1.5)
 tgt = ARMATAK_SADL_GATEWAY.tgp_status()
 check('slot alone with an aircraft: the second seat of it', tgt.aircraft == 'AH-64D_BLK_II' and tgt.seat == 'CPG' and tgt.supported,
     tostring(tgt.aircraft) .. ' ' .. tostring(tgt.seat))
+check('and its contact', direct():find('callsign="Uzi 1-1 CPG"', 1, true) and direct():find('device="AH-64D"', 1, true), direct())
 aircraft = nil
 frame(1.5)
 tgt = ARMATAK_SADL_GATEWAY.tgp_status()
