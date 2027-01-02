@@ -5,7 +5,8 @@
 --
 -- handlers: on_send(form), on_map_centre(), on_refresh(), on_hide(),
 -- on_tgp_toggle() (TGP tab: start / stop the pod video), on_tgp_klv() (TGP
--- tab: KLV marker on / off), on_tab(name),
+-- tab: KLV marker on / off), on_tgp_display() (TGP tab: the next display to
+-- stream), on_tab(name),
 -- on_tgp_address(text, viewer_login) -> ok, note and on_tgp_address_clear()
 -- -> ok, note (TGP tab: the pilot's own stream address),
 -- on_manual() -> pages, chapters | nil, why (armatak_manual), on_manual_pdf(),
@@ -121,6 +122,16 @@ function M.tgp_lines(st)
     elseif st.ingame_why then
         add('Capture inside DCS is not working (' .. tostring(st.ingame_why) .. ')' .. (st.region and ', so the screen is captured.' or '.'))
     end
+    local d = type(st.display) == 'table' and st.display or nil
+    if d and d.not_shown then
+        add('Your monitor setup does not show the ' .. d.not_shown .. ', so the ' .. d.streamed .. ' is streamed instead'
+            .. (not d.in_dcs and '.'
+                or st.ingame_why and '. STOP STREAM, then START STREAM, tries capture inside DCS again.'
+                or ('. To stream the ' .. d.not_shown .. ', capture inside DCS (capture = \'ingame\').')))
+    elseif d and d.shared then
+        add('Your monitor setup shows the ' .. d.shared .. ' in the same place, so ATAK sees whichever of the two DCS'
+            .. ' draws there.')
+    end
     if st.region then
         local where = st.output and (st.output.name or ('screen ' .. tostring(st.output.idx))) or '?'
         if st.hidden == true then
@@ -145,6 +156,16 @@ function M.tgp_lines(st)
         add('Ka-50: ATAK sees the Shkval picture. Not tested yet in this aircraft.')
     elseif st.aircraft == 'F-15ESE' or st.aircraft == 'AV8BNA' then
         add('ATAK sees the targeting pod\'s own picture, without the display\'s symbols.')
+    elseif d then
+        local where, what = 'on the ' .. (d.streamed or d.label), 'display'
+        if d.fixed then where, what = 'inside the fixed capture area in your settings', 'area'
+        elseif d.own then where = 'on the display from your settings' end
+        add('Keep the ' .. (st.aircraft == 'OH58D' and 'MMS' or 'TGP') .. ' page ' .. where .. ': that ' .. what
+            .. ' is what ATAK sees.'
+            .. (d.locked and ' DISPLAY cannot change it.'
+                or (d.count or 1) <= 1 and ''
+                or d.fixed and ' The DISPLAY button tries another display inside DCS.'
+                or ' The DISPLAY button picks another; the choice is kept for this aircraft and seat.'))
     else
         add('Keep the TGP page on the right MFCD / DDI / MFD (AH-64D: the CPG TEDAC; OH-58D: the MMS on the right MFD): that display is what ATAK sees.')
     end
@@ -410,9 +431,13 @@ function M.create(handlers, opts)
         ui.tgpAddr:setText(''); ui.tgpViewer:setText('')
         ui.tgpAddrNote:setText(note or '')
     end, tgpPanel)
+    -- which display of the jet is streamed (a nonstandard cockpit setup)
+    ui.tgpDisplay = button('DISPLAY', 8, 242, W - 16, 26, function()
+        if handlers.on_tgp_display then handlers.on_tgp_display() end
+    end, tgpPanel)
     local tgpBox = EditBox.new('')
     tgpBox:setSkin(skins.edit)
-    tgpBox:setBounds(8, 242, W - 16, 360)
+    tgpBox:setBounds(8, 276, W - 16, 360)
     tgpBox:setMultiline(true)
     tgpBox:setReadOnly(true)
     tgpPanel:insertWidget(tgpBox)
@@ -603,6 +628,13 @@ function M.create(handlers, opts)
         ui.tgpBtn:setEnabled(live)
         ui.tgpSave:setEnabled(live)
         ui.tgpKlv:setEnabled(live)
+        local d = live and type(st.display) == 'table' and st.display or nil
+        local can = d ~= nil and (d.count or 1) > 1 and not d.locked
+        ui.tgpDisplay:setEnabled(can)
+        ui.tgpDisplay:setText('DISPLAY: '
+            .. (d and (d.fixed and 'fixed area (settings)' or d.settings and 'your settings' or d.label) or '-')
+            .. (live and st.seat and ('   (your seat: ' .. st.seat .. ')') or '')
+            .. (can and '   - press to change' or ''))
         ui.tgpKlv:setText('KLV MARKER: ' .. (live and type(st.klv) == 'table' and st.klv.on and 'ON' or 'OFF'))
         ui.tgpClear:setEnabled(live and type(st.address) == 'table' and st.address.from == 'window')
         ui.tgpState:setText(state)

@@ -51,7 +51,7 @@ package.preload['armatak_sadl'] = function()
         proc_start = function(cmd) native.procs[#native.procs + 1] = cmd; return #native.procs, 4000 end,
         proc_alive = function(id) return not (native.ended or {})[id] end,
         proc_stop = function() return true end,
-        rt_open = function() native.rt = true; return true end, rt_close = function() return true end,
+        rt_open = function(names, x0) native.rt = names; native.rt_x0 = x0; return true end, rt_close = function() return true end,
         rt_status = function() return 'ok', 'ccMFCD_Bake_SRC', 640, 640, 1 end,
         proc_quit = function(id) native.ended = native.ended or {}; native.ended[id] = true; return true, true end,
         klv_start = function() return 1, 50123, 17400 end, klv_set = function(_, b) native.klv = b; return true end,
@@ -85,7 +85,7 @@ io.open = function(path, mode)
         local src = settings
         return { read = function() return src end, close = function() end }
     end
-    if type(path) == 'string' and path:find('no_writedir', 1, true) then return nil end
+    if type(path) == 'string' and path:find('no_writedir', 1, true) then return nil end   -- nothing saved
     return realOpen(path, mode)
 end
 loadstring = loadstring or load
@@ -259,6 +259,22 @@ end
 find('STOP STREAM').click()
 run(1)
 callbacks.onSimulationStop()
+
+-- the other crew member of a two-seater, in slot '<unit>_2'
+DCS.getPlayerUnit = function() return '16777472_2' end
+DCS.getUnitType = function(id) assert(id == '16777472', id); return 'AH-64D_BLK_II' end
+callbacks.onSimulationStart()
+native.out = {}
+hotkeys['Ctrl+Shift+D']()
+run(1)
+find('START STREAM').click()
+run(3)
+check('second seat streams', find('STOP STREAM') and #native.out >= 1)
+local crewMsg = (native.out[#native.out] or {}).data or ''
+check('as its own contact', crewMsg:find('uid="DCS-Hog11.s2"', 1, true) and crewMsg:find('CPG', 1, true), crewMsg)
+find('STOP STREAM').click()
+run(1)
+callbacks.onSimulationStop()
 for _, s in ipairs(native.logs) do if s:find('error', 1, true) then check('no errors logged', false, s) end end
 
 -- the KLV carries the DLL's clock, with its fraction of a second
@@ -280,6 +296,99 @@ if find('START STREAM') then find('START STREAM').click() end
 run(8)
 check('map country of the next mission', native.klv and native.klv:find('\13\4\0U\0S', 1, true))
 
+-- no player unit (the cockpit still loading, or after a death): the slot
+-- '<unit>_2' alone counts only while this PC's export has an aircraft
+callbacks.onSimulationStop()
+DCS.getPlayerUnit = function() return '' end
+net.get_player_info = function(_, what) if what == 'slot' then return '16777472_2' end return 'Rob' end
+Export = { LoGetSelfData = function() return nil end, LoGetVectorVelocity = direct.LoGetVectorVelocity }
+local procs = #native.procs
+callbacks.onSimulationStart()
+hotkeys['Ctrl+Shift+D']()                  -- the window shows whether the stream is on
+if find('START STREAM') then find('START STREAM').click() end
+run(5)
+check('second seat, no jet yet: no stream', #native.procs == procs and find('STOP STREAM'), #native.procs - procs)
+Export = { LoGetSelfData = function() local s = direct.LoGetSelfData(); s.Name = 'AH-64D_BLK_II'; return s end,
+           LoGetVectorVelocity = direct.LoGetVectorVelocity }
+run(3)
+check('second seat, the jet is there: it streams', #native.procs > procs, #native.procs - procs)
+-- the same where the hook has no Export table: the export state is asked
+callbacks.onSimulationStop()
+local inJet = ''
+Export = nil
+net.dostring_in = function(_, code) if code:find('s.Name or', 1, true) then return inJet end return '' end
+procs = #native.procs
+callbacks.onSimulationStart()
+run(5)
+check('export state, no jet yet: no stream', #native.procs == procs, #native.procs - procs)
+inJet = 'AH-64D_BLK_II'
+run(3)
+check('export state, the jet is there: it streams', #native.procs > procs, #native.procs - procs)
+
+-- a server that forbids ownship export: LoGetSelfData says nothing even in the
+-- jet, so the slot is trusted as before
+local function restart()
+    callbacks.onSimulationStop()
+    procs = #native.procs
+    callbacks.onSimulationStart()
+    run(5)
+end
+Export = { LoGetSelfData = function() return nil end, LoGetVectorVelocity = direct.LoGetVectorVelocity,
+           LoIsOwnshipExportAllowed = function() return false end }
+restart()
+check('export forbidden: the slot is trusted', #native.procs > procs, #native.procs - procs)
+Export.LoIsOwnshipExportAllowed = function() return true end
+restart()
+check('export allowed, no jet: no stream', #native.procs == procs and find('STOP STREAM'), #native.procs - procs)
+-- without Export.LoIsOwnshipExportAllowed the export state is asked
+net.dostring_in = function(_, code)
+    local f = loadstring(code)
+    setfenv(f, setmetatable({ LoGetSelfData = function() return nil end,
+                              LoIsOwnshipExportAllowed = function() return false end }, { __index = _G }))
+    return f()
+end
+Export.LoIsOwnshipExportAllowed = nil
+restart()
+check('export forbidden, asked in the export state: the slot is trusted', #native.procs > procs, #native.procs - procs)
+Export = nil
+restart()
+check('export forbidden, no Export table: the slot is trusted', #native.procs > procs, #native.procs - procs)
+
+-- the second seat's DISPLAY, with the display copied inside DCS (no screen area
+-- in the settings)
+callbacks.onSimulationStop()
+settings = "tgp_video = { ffmpeg = 'ffmpeg.exe', encoder = 'libx264' }"
+native.procs, native.rt, native.ended, callbacks, widgets, hotkeys = {}, nil, nil, nil, {}, {}
+DCS.getPlayerUnit = function() return '16777472_2' end
+net.get_player_info, net.dostring_in, Export = function() return 'Rob' end, nil, direct
+dofile(root .. '/lua/armatak_video_hook.lua')
+callbacks.onSimulationStart()
+run(1)
+hotkeys['Ctrl+Shift+D']()
+run(1)
+if find('START STREAM') then find('START STREAM').click() end
+run(3)
+check('with the TEDAC', (native.rt or ''):find('TEDAC', 1, true), native.rt)
+local disp
+for _, w in ipairs(widgets) do if type(w.text) == 'string' and w.text:find('^DISPLAY: ') then disp = w end end
+check('DISPLAY button', disp and disp.text:find('CPG TEDAC', 1, true) and disp.text:find('your seat: CPG', 1, true), disp and disp.text)
+disp.click()
+run(3)
+check('DISPLAY changes the display', disp.text:find('CPG LEFT MPD', 1, true) and (native.rt or ''):find('LEFT_CPG', 1, true), disp.text)
+-- the second seat's unit takes the export too: DCS is asked once a step, however
+-- many parts of the hook need it
+local asked, own = 0, DCS.getPlayerUnit
+DCS.getPlayerUnit = function() asked = asked + 1; return own() end
+for _ = 1, 20 do clock = clock + 0.2; callbacks.onSimulationFrame() end
+check('the crew is worked out once a step', asked == 20, asked)
+DCS.getPlayerUnit = own
+find('STOP STREAM').click()
+run(1)
+
+-- back to one seat, in the A-10C II
+DCS.getPlayerUnit, DCS.getUnitType = function() return '16777472' end, function() return 'A-10C_2' end
+net.get_player_info, net.dostring_in, Export = function() return 'Rob' end, nil, direct
+
 -- with no screen area in the settings, the display is copied inside DCS
 callbacks.onSimulationStop()
 settings = "tgp_video = { autostart = true, ffmpeg = 'ffmpeg.exe', encoder = 'libx264' }"
@@ -287,7 +396,7 @@ native.procs, native.rt, callbacks, widgets, hotkeys = {}, nil, nil, {}, {}
 dofile(root .. '/lua/armatak_video_hook.lua')
 callbacks.onSimulationStart()
 run(5)
-check('no screen area set: captured inside DCS', native.rt == true and (native.procs[1] or ''):find('pipe:0', 1, true),
+check('no screen area set: captured inside DCS', native.rt ~= nil and (native.procs[1] or ''):find('pipe:0', 1, true),
       native.procs[1])
 
 -- a mistake in the settings file: none of it is used, and the window says so

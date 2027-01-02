@@ -156,9 +156,16 @@ static std::vector<in_addr> localIPv4() {
     return out;
 }
 
+static bool isLoopback(const char* s) {
+    in_addr a{};
+    return inet_pton(AF_INET, s, &a) == 1 && (ntohl(a.s_addr) >> 24) == 127;
+}
+
 // listen(name, bind_host, port [, mcast_group [, iface]]) -> true, info | nil, err
 // With a group, binds 0.0.0.0:port (shared, SO_REUSEADDR) and joins the group
 // on `iface`, or on every local IPv4 interface when iface is nil/"".
+// A loopback bind_host and iface together stay on this PC: the offline tests
+// listen that way, so Windows Firewall never asks about a new test program.
 static int l_listen(lua_State* L) {
     std::string name = luaL_checklstring(L, 1, nullptr);
     const char* host = luaL_optlstring(L, 2, "0.0.0.0", nullptr);
@@ -180,7 +187,8 @@ static int l_listen(lua_State* L) {
     DWORD tmo = 500; setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char*)&tmo, sizeof tmo);
     int rcv = 1 << 20; setsockopt(s, SOL_SOCKET, SO_RCVBUF, (const char*)&rcv, sizeof rcv);
     sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons((u_short)port);
-    const char* bindHost = *group ? "0.0.0.0" : host;
+    const bool thisPc = isLoopback(host) && isLoopback(iface);
+    const char* bindHost = *group && !thisPc ? "0.0.0.0" : host;
     auto fail = [&](const char* what) {
         int e = WSAGetLastError(); closesocket(s);
         char m[96]; snprintf(m, sizeof m, "%s (%d)", what, e);

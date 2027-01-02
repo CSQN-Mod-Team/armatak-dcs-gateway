@@ -20,9 +20,21 @@ function M.iso(t)
 end
 
 -- Stable CoT UID for a DCS unit name.
-function M.uid(unit)
-    return 'DCS-' .. tostring(unit or 'UNKNOWN'):gsub('[^%w%-_%.]', '_')
+-- seat: the other crew member of a two-seat aircraft (2) is a contact of their
+-- own, so that two PCs in one jet do not take turns overwriting each other.
+function M.uid(unit, seat)
+    local uid = 'DCS-' .. tostring(unit or 'UNKNOWN'):gsub('[^%w%-_%.]', '_')
+    if (tonumber(seat) or 1) > 1 then uid = uid .. '.s' .. tonumber(seat) end
+    return uid
 end
+
+-- The callsign on the map: the other crew member's ends in their seat.
+local function callsign(pos)
+    local cs = pos.callsign or pos.unit or 'DCS'
+    if (tonumber(pos.seat) or 1) > 1 then cs = cs .. ' ' .. tostring(pos.seat_name or pos.seat) end
+    return cs
+end
+M.callsign = callsign
 
 -- DCS's Heading, and a course worked out from its velocity x/z, are from the
 -- map's north (grid north), up to several degrees off true north and changing
@@ -96,7 +108,7 @@ end
 function M.ppli(pos, now, opts)
     opts = opts or {}
     if type(pos) ~= 'table' or not pos.lat or not pos.lon then return nil end
-    local cs = pos.callsign or pos.unit or 'DCS'
+    local cs = callsign(pos)
     local aircraft = opts.aircraft or 'aircraft'
     local detail = string.format('<contact callsign="%s"/><__group name="Cyan" role="Team Member"/>'
         .. '<track course="%.1f" speed="%.1f"/><precisionlocation geopointsrc="DCS" altsrc="DCS"/>'
@@ -105,7 +117,7 @@ function M.ppli(pos, now, opts)
         esc(cs), (pos.true_course_deg or pos.course_deg or pos.heading_deg or 0) % 360, math.max(pos.speed_mps or 0, 0),
         esc(aircraft), esc(opts.remarks or ('DCS ' .. aircraft .. ' ' .. tostring(pos.unit or ''))),
         opts.extra or '')
-    return event(M.uid(pos.unit), opts.type or 'a-f-A-M', 'm-g', now, opts.stale_s or 10,
+    return event(M.uid(pos.unit, pos.seat), opts.type or 'a-f-A-M', 'm-g', now, opts.stale_s or 10,
         pos.lat, pos.lon, GEOID.msl_to_hae(pos.alt_m or 0, pos.lat, pos.lon), detail)
 end
 
@@ -113,8 +125,8 @@ end
 function M.spi(pos, spi, now, opts)
     opts = opts or {}
     if type(spi) ~= 'table' or not spi.lat or not spi.lon then return nil end
-    local parent = M.uid(pos and pos.unit)
-    local cs = (pos and (pos.callsign or pos.unit) or 'DCS') .. ' SPI'
+    local parent = M.uid(pos and pos.unit, pos and pos.seat)
+    local cs = (pos and callsign(pos) or 'DCS') .. ' SPI'
     local detail = string.format('<contact callsign="%s"/>'
         .. '<link uid="%s" type="%s" relation="p-p"/><precisionlocation geopointsrc="DCS" altsrc="DCS"/>'
         .. '<remarks>SPI from DCS SADL</remarks>',

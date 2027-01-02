@@ -69,6 +69,40 @@ Every time:
 4. In ATAK, tap the jet and pick its video, or open the **Video** tool, where
    the feed is listed as `<callsign> TGP`.
 
+### Another display, or a second seat
+
+The **DISPLAY** button of the TGP VIDEO tab picks which display is streamed:
+A-10C and A-10C II left or right MFCD; F/A-18C left or right DDI or AMPCD;
+F-16C left or right MFD; AH-64D the CPG's TEDAC or MPDs, or the pilot's MPDs;
+OH-58D left or right MFD. The choice is kept per aircraft and seat in
+`Config\ArmaTAK-TGP-display.txt`. A running stream changes over about a second
+and a half after the last press, so stepping through the list restarts the
+video once. Coming round to the usual display forgets the choice, and a display
+set in your settings file is a step of its own. With
+screen capture (not inside DCS) the display must be exported by your monitor
+setup; if it is not, the usual display is streamed and the TGP tab says so.
+The desktop shortcut exports only the right MFCD and the TEDAC, so the others
+need capture inside DCS (`capture = 'ingame'`). It puts those two on the same
+area, so in the AH-64D screen capture shows whichever of them DCS draws there,
+and the tab says so.
+
+In a two-seat aircraft each crew member streams from their own PC. The second
+seat (DCS slot `..._2`) is handled like this:
+
+| | First seat | Second seat |
+|---|---|---|
+| Contact in ATAK | `DCS-<unit>`, the callsign | `DCS-<unit>.s2`, callsign plus `CPG` / `RIO` / `WSO` |
+| `{unit}` in a stream address | the unit name | the unit name plus `_s2` |
+| Built-in LAN address | UDP port 17400 | UDP port 17401 |
+
+Changing slot stops the stream and starts it again for the new seat. Changing
+seat in the same PC (which DCS does not report) keeps the stream on the display
+picked; press DISPLAY for the other seat's.
+
+With the full gateway, a 9-line sent to the second seat's contact goes into the
+jet through the first seat's gateway. The second seat's contact is not sent
+through a hub, only directly (`cot_output`).
+
 What the shortcut does (`Start-DCS-TGP.ps1`, log `%TEMP%\armatak_tgp_launcher.log`):
 
 1. `bin\armatak_vdd.exe` puts a virtual display (1920x1080) **above**
@@ -566,14 +600,17 @@ without one it listens (`mode=listener`), as before.
   size sets the detail.
 - The field of view follows the pod's zoom in the A-10C (Litening), F/A-18C
   (Litening, ATFLIR) and F-16C (Litening, Sniper FLIR), with the pod page on
-  the right display. It goes into the map cone and the KLV. **Full gateway
-  only:** DCS Video Downlink does not read the zoom, so its cone is always
-  `sensor_fov` and its KLV has no field of view or target width.
+  the right display. It goes into the map cone and the KLV. With another
+  display picked (DISPLAY), the page is looked for there: it can take about
+  15 s, and this is not yet tried in DCS. **Full gateway only:** DCS Video
+  Downlink does not read the zoom, so its cone is always `sensor_fov` and its
+  KLV has no field of view or target width.
 - AH-64D, front seat with the TADS as the sight: the view is unknown until you
   first press the field of view switch (W, M, N or Z). In the back seat it is
   never known.
-- Where the angle is not known (those, the OH-58D, a pod page on another
-  display) the cone uses `sensor_fov` and the KLV leaves the field of view out.
+- Where the angle is not known (those, the OH-58D, a pod page on a display
+  other than the right one that was not picked with DISPLAY) the cone uses
+  `sensor_fov` and the KLV leaves the field of view out.
 - With the gateway hub, the PPLI reaches ATAK through the hub, but the video does
   not: `url` / `advertise_url` must be reachable from the EUD (RTSP server on
   the WAN, or a VPN). A CloudTAK lease (above) is such a server.

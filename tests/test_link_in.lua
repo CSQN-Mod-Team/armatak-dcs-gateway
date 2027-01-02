@@ -97,11 +97,13 @@ check('hold needs a position', LI.new():hold(fake('X', 1), nil, 45.0) == false)
 check('open log', N.open_log(root .. '\\out\\test_link_in.log'))
 local ok, info = N.listen('udp1', '127.0.0.1', 17391)
 check('listen unicast', ok, info)
-local okm, infom = N.listen('cot', '0.0.0.0', 17392, '239.2.3.99', '')
+-- loopback only: a listener on every interface makes Windows Firewall ask
+local okm, infom = N.listen('cot', '127.0.0.1', 17392, '239.2.3.99', '127.0.0.1')
 check('listen multicast', okm, infom)
+check('multicast listens on this PC only', okm and infom:find('^127%.0%.0%.1:') ~= nil, infom)
 check('listen twice ok', (N.listen('udp1', '127.0.0.1', 17391)))
 N.send('127.0.0.1', 17391, 'hello')
-N.send('239.2.3.99', 17392, FX['cot-ip-HAMMER'])
+N.send_to('239.2.3.99', 17392, FX['cot-ip-HAMMER'], '127.0.0.1')
 local got = {}
 for _ = 1, 40 do
     for _, d in ipairs(N.poll()) do got[d.via] = d end
@@ -128,7 +130,7 @@ check('source port is the listener port', rx and rx.from == '127.0.0.1:17395', r
 local nf, nferr = N.send_from('nobody', '127.0.0.1', 17396, 'x')
 check('send_from without listener', nf == nil and nferr == 'no listener', nferr)
 N.unlisten()
-local bad_ok, bad_err = N.listen('x', '127.0.0.1', 17393, 'not-an-ip')
+local bad_ok, bad_err = N.listen('x', '127.0.0.1', 17393, 'not-an-ip', '127.0.0.1')
 check('bad group rejected', bad_ok == nil and bad_err ~= nil, bad_err)
 
 -- addressing (<marti><dest>)

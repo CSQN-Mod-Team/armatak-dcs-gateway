@@ -460,6 +460,48 @@ local function playerUnitName()
     return ok and name or nil
 end
 
+-- The pod video's view of who the player is: the other crew member of a
+-- two-seater sits in slot '<unit>_2', which DCS's unit functions do not know.
+-- (One table: this file is near Lua's limit of upvalues per function.)
+local CREW = {}
+-- The type this PC's own export gives (LoGetSelfData), or nil.
+function CREW.own()
+    local ok, t = pcall(function()
+        if type(Export) == 'table' and Export.LoGetSelfData then return (Export.LoGetSelfData() or {}).Name end
+        return net.dostring_in('export', "local s = LoGetSelfData() return s and s.Name or ''")
+    end)
+    if ok and t ~= '' then return t end
+end
+-- A server may forbid ownship export: LoGetSelfData then says nothing, in the
+-- jet or not.
+function CREW.blind()
+    local ok, v = pcall(function()
+        if type(Export) == 'table' and Export.LoIsOwnshipExportAllowed then return tostring(Export.LoIsOwnshipExportAllowed()) end
+        return net.dostring_in('export', "return LoIsOwnshipExportAllowed and tostring(LoIsOwnshipExportAllowed()) or ''")
+    end)
+    return ok and v == 'false'
+end
+function CREW.get()
+    local okI, id = pcall(DCS.getPlayerUnit)
+    local okS, slot = pcall(function() return net.get_player_info(net.get_my_player_id(), 'slot') end)
+    id = okI and id or nil
+    if not TV then return id, 1 end
+    local unit, seat = TV.crew(id, okS and slot or nil)
+    -- With no unit id only the slot names the jet, and it does so before the
+    -- cockpit loads and after a death too: trust it once this PC has an aircraft.
+    if unit and (id or '') == '' and not (CREW.own() or CREW.blind()) then return nil, 1 end
+    return unit, seat
+end
+-- -> unit type, unit name, seat
+function CREW.video()
+    local id, seat = CREW.get()
+    if not id then return nil, nil, seat end
+    local function prop(fn, ...) local ok, v = pcall(fn, ...); if ok and v ~= '' then return v end end
+    local t = DCS.UNIT_TYPE and prop(DCS.getUnitProperty, id, DCS.UNIT_TYPE) or prop(DCS.getUnitType, id)
+    if not t and seat > 1 then t = CREW.own() end
+    return t, prop(DCS.getUnitProperty, id, DCS.UNIT_NAME), seat
+end
+
 -- The mission's callsign for the player's aircraft ("Hog11" -> "Hog 1-1").
 function ARMATAK_FORMAT_CALLSIGN(cs)
     if type(cs) ~= 'string' then return nil end
@@ -480,10 +522,12 @@ local function playerUnitType()
     return ok and t or nil
 end
 
-local function missionCallsign()
+-- own: ask with DCS's own player unit id, which may not name a second seat's jet.
+local function missionCallsign(own)
     if not DCS.UNIT_CALLSIGN then return nil end
     local ok, cs = pcall(function()
-        local id = DCS.getPlayerUnit()
+        local id
+        if own then id = DCS.getPlayerUnit() else id = CREW.get() end   -- CREW.get: either seat
         if not id then return nil end
         return DCS.getUnitProperty(id, DCS.UNIT_CALLSIGN)
     end)
@@ -556,9 +600,10 @@ local function reply(from, tbl)
             if text then
                 local co = cfg.cot_output
                 local pos = ARMATAK_OWNSHIP and outCopy(ARMATAK_OWNSHIP()) or nil
-                local xml = CO.geochat({ from_uid = CO.uid(tbl.dcs_unit or playerUnitName()),
-                    from_callsign = missionCallsign() or tbl.dcs_unit or 'DCS', to_uid = from.sender_uid,
-                    from_type = (CO.airframe(playerUnitType(), co.type)),
+                local two = pos and (pos.seat or 1) > 1   -- a second seat answers as its own contact
+                local xml = CO.geochat({ from_uid = two and CO.uid(pos.unit, pos.seat) or CO.uid(tbl.dcs_unit or playerUnitName()),
+                    from_callsign = two and CO.callsign(pos) or missionCallsign() or tbl.dcs_unit or 'DCS', to_uid = from.sender_uid,
+                    from_type = (CO.airframe(CREW.video() or playerUnitType(), co.type)),
                     to_callsign = from.sender, text = text, lat = pos and pos.lat, lon = pos and pos.lon }, os.time())
                 if xml then
                     local ok, err = N.send_to(co.host, co.port, xml, co.iface or '', co.ttl or 1)
@@ -1047,12 +1092,19 @@ SHARED.gateway = ARMATAK_SADL_GATEWAY
 ARMATAK_SADL_GATEWAY.tgp_status = function()
     if not tgp then return { enabled = false, why = tgpWhy } end
     local okT, now = pcall(DCS.getRealTime)
-    return tgp:status(okT and now or nil, playerUnitType(), playerUnitName())
+    local t, name, seat = CREW.video()
+    return tgp:status(okT and now or nil, t, name, seat)
 end
 ARMATAK_SADL_GATEWAY.tgp_set = function(on)
     if not tgp then return false, tgpWhy end
     tgp:set_on(on)
     return true
+end
+-- The TGP tab's DISPLAY button. -> ok, why
+ARMATAK_SADL_GATEWAY.tgp_display = function()
+    if not tgp then return false, tgpWhy end
+    local t, _, seat = CREW.video()
+    return tgp:next_display(t, seat)
 end
 -- The TGP tab's own stream address (a pasted CloudTAK lease). -> ok, why
 ARMATAK_SADL_GATEWAY.tgp_klv = function(on)
@@ -1246,9 +1298,22 @@ end
 -- Should a CoT 9-line event `e` go into this client's jet? -> bool, why
 local function cotForMe(e)
     local unit = playerUnitName()
-    local ownCs = (cfg.cot_output and cfg.cot_output.callsign) or missionCallsign() or unit
+    local _, seat = CREW.get()
+    -- DCS's own id: a '_2' seat does not answer to the jet's callsign, the first seat does
+    local ownCs = (cfg.cot_output and cfg.cot_output.callsign) or missionCallsign(true) or unit
     local to = LI.addressed_to(e, CO.uid(unit), ownCs)
     if to == 'other' and unit and unit ~= ownCs then to = LI.addressed_to(e, nil, unit) end
+    -- The other seat of a two-seater has a contact of its own (uid .s2, callsign
+    -- plus the seat's name). It is the same jet: the first seat takes those too.
+    if to == 'other' and seat == 1 and unit and unit ~= '' then
+        local t = CREW.video()
+        if TV and TV.SEAT_NAMES[t or ''] then
+            local name = ' ' .. TV.seat_name(t, 2)
+            for _, cs in ipairs({ ownCs, missionCallsign() or unit, unit }) do
+                if LI.addressed_to(e, CO.uid(unit, 2), cs .. name) == 'me' then to = 'me' end
+            end
+        end
+    end
     if to == 'me' then return true, 'addressed to this jet' end
     if to == 'other' then return false, 'addressed to another aircraft' end
     local rule = cfg.cot_unaddressed or 'single_player'
@@ -1372,6 +1437,8 @@ function ARMATAK_OWNSHIP()  -- global so the other link threads/tests can sample
     local unit = playerUnitName() or selfName or 'UNKNOWN'
     local co = cfg.cot_output or {}
     local cs = co.callsign or missionCallsign() or selfName or playerUnitName() or playerName() or unit
+    local vType, vName, seat = CREW.video()
+    if seat > 1 and vName then unit = vName end
     local who = tostring(cs) .. ' (unit ' .. tostring(unit) .. ')'
     if who ~= lastCallsign then lastCallsign = who; N.log('own-ship callsign: ' .. who) end
     local map_north = north and north ~= '' and { north:match('^([^,]+),([^,]+),([^,]+),([^,]+)$') } or nil
@@ -1382,6 +1449,7 @@ function ARMATAK_OWNSHIP()  -- global so the other link threads/tests can sample
         N.log('own-ship: map north could not be worked out, so the course sent is from map north')
     end
     return {
+        seat = seat, seat_name = TV and TV.seat_name(vType, seat) or nil,
         unit = unit,
         callsign = cs,
         lat = lat, lon = lon, alt_m = alt or 0,
@@ -1494,7 +1562,7 @@ local function outputs(now)
                 local okD, d = pcall(tgp.detail, tgp, pos, okSpi and snap or nil)
                 extra = okD and d or ''
             end
-            local typ, aircraft = CO.airframe(playerUnitType(), co.type)
+            local typ, aircraft = CO.airframe(CREW.video() or playerUnitType(), co.type)
             local opts = { type = typ, aircraft = aircraft, stale_s = co.stale_s, extra = extra }
             local xml = CO.ppli(pos, t, opts)
             local sx = spi and CO.spi(pos, spi, t, opts)
@@ -1502,7 +1570,8 @@ local function outputs(now)
                 if xml then hub:send({ type = 'cot_out', xml = xml, alt_m = pos.alt_m }) end   -- alt_m: MSL, for the jet list
                 if sx then hub:send({ type = 'cot_out', xml = sx }) end
             end
-            if not directOff then
+            -- the hub does not carry a second seat: its CoT always goes out directly
+            if not directOff or (pos.seat or 1) > 1 then
                 local own, frame = outCopy(pos)
                 if frame ~= 'wgs84' then
                     local mark = '<_armatak coord_frame="' .. frame .. '"/></detail>'
@@ -1879,10 +1948,11 @@ function cb.onSimulationFrame()
     if not okS2 then N.log('spi error: ' .. tostring(errS)) end
     if tMain then tSpi = N.now_us() end
     if tgp then
-        -- out of the jet, tick is given no aircraft, so the stream stops
-        local typ, unit
-        if TV.flying(DCS, net, inMission) then typ, unit = playerUnitType(), playerUnitName() end
-        local okV, errV = pcall(tgp.tick, tgp, now, typ, unit)
+        local okV, errV = pcall(function()
+            -- out of the jet, tick is given no aircraft, so the stream stops
+            if TV.flying(DCS, net, inMission) then tgp:tick(now, CREW.video())
+            else tgp:tick(now) end
+        end)
         if not okV then N.log('video error: ' .. tostring(errV)) end
         local okK, errK = pcall(function()
             if not tgp:klv_due(now) then return end

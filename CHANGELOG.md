@@ -8,6 +8,17 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
+- TGP VIDEO tab: a DISPLAY button picks which of the jet's displays is
+  streamed, for cockpits set up differently. Remembered per aircraft and seat.
+  With screen capture, a display your monitor setup does not export is not
+  streamed: the usual one is, and the tab says so.
+  The map cone and the KLV follow the pod's zoom on the picked display too
+  (not yet tried in DCS). Uninstalling removes the picks.
+- Multicrew: the second crew member of a two-seat aircraft can stream from
+  their own PC. Their feed is a contact of its own in ATAK
+  (`<callsign> CPG`, `RIO`, `WSO`), so both can stream at once. A 9-line sent
+  to that contact reaches the jet through the first seat's gateway. Not yet
+  tried with two PCs.
 - The gateway now carries the Microsoft Visual C++ runtime it needs, so a
   missing or old one on your PC cannot stop it loading.
 - **The pod video can be copied from the cockpit display inside DCS**, with no

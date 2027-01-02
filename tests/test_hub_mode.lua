@@ -228,5 +228,83 @@ frame()
 frame()
 check('history pairing from the server accepted', #ws.opened == opened + 1 and ws.opened[#ws.opened].url == 'wss://hub.example:17300/sadl')
 
+-- 9. linked to the hub in a first seat, then into a second seat (multiplayer
+-- slot '<unit>_2', which DCS's unit functions do not know): the hub does not
+-- carry second seats, so that seat's CoT goes out directly
+local seat, noUnit = '', false     -- noUnit: DCS.getPlayerUnit() answers nothing, only the slot says where
+local aircraft                     -- this PC's LoGetSelfData()
+local function jet()
+    return { Name = 'AH-64D_BLK_II', LatLongAlt = { Lat = 42.1, Long = 42.5, Alt = 1000 }, Heading = 0.5, UnitName = 'PilotBob' }
+end
+DCS.getPlayerUnit = function() return noUnit and '' or ('16777472' .. seat) end
+DCS.getUnitProperty = function(id, p) if id ~= '16777472' then return '' end return p == 4 and 'Uzi11' or 'Uzi 1-1' end
+DCS.getUnitType = function(id) return id == '16777472' and 'AH-64D_BLK_II' or '' end
+net.get_player_info = function(id, k)
+    if k == 'slot' then return '16777472' .. seat end
+    local n = ({ [1] = 'Server', [2] = 'PilotBob', [3] = 'Griefer' })[id]
+    if k then return n end
+    return { name = n }
+end
+Export = { LoGetSelfData = function() return aircraft end,
+           LoGetVectorVelocity = function() return { x = 100, y = 0, z = 0 } end }
+local function direct() return (native.out[#native.out] or {}).data or '' end
+callbacks.onSimulationStop()
+callbacks.onSimulationStart()
+aircraft = jet()
+callbacks.onChatMessage(line, 1)
+frame()
+ws.state = 'open'
+frame()
+hubSays({ type = 'welcome', unit = 'Uzi 1-1', hub = '0.1.0', side = 2 })
+frame()
+native.out = {}
+frame(1.5)
+check('first seat linked to the hub: nothing direct', #native.out == 0, #native.out)
+seat = '_2'
+native.out = {}
+frame(1.5)
+check('second seat: its CoT goes out directly', direct():find('uid="DCS-Uzi_1-1.s2"', 1, true), #native.out)
+hubSays({ type = 'bye', reason = 'pilot left slot' })     -- the hub drops a player who leaves the first seat
+frame()
+native.out = {}
+frame(1.5)
+check('second seat: and once the hub has closed the link', direct():find('uid="DCS-Uzi_1-1.s2"', 1, true), #native.out)
+seat = ''
+native.out = {}
+frame(1.5)
+check('first seat again: direct outputs stay off until the mission stops', #native.out == 0, #native.out)
+
+-- 10. DCS.getPlayerUnit() empty (before the cockpit loads, after a death): the
+-- second seat's slot alone counts only while this PC has an aircraft
+callbacks.onSimulationStop()
+callbacks.onSimulationStart()
+seat, noUnit, aircraft = '_2', true, nil
+frame(1.5)
+local tgt = ARMATAK_SADL_GATEWAY.tgp_status()
+check('slot alone, no aircraft: not in the jet', tgt.aircraft == nil and tgt.seat == nil and not tgt.supported,
+    tostring(tgt.aircraft) .. ' ' .. tostring(tgt.seat))
+aircraft = jet()
+native.out = {}
+frame(1.5)
+tgt = ARMATAK_SADL_GATEWAY.tgp_status()
+check('slot alone with an aircraft: the second seat of it', tgt.aircraft == 'AH-64D_BLK_II' and tgt.seat == 'CPG' and tgt.supported,
+    tostring(tgt.aircraft) .. ' ' .. tostring(tgt.seat))
+check('and its contact', direct():find('callsign="Uzi 1-1 CPG"', 1, true) and direct():find('device="AH-64D"', 1, true), direct())
+aircraft = nil
+frame(1.5)
+tgt = ARMATAK_SADL_GATEWAY.tgp_status()
+check('after a death: out of the jet again', tgt.aircraft == nil and tgt.seat == nil, tostring(tgt.aircraft) .. ' ' .. tostring(tgt.seat))
+seat, aircraft = '', jet()
+frame(1.5)
+check('a first seat slot alone is not in a jet, as before', ARMATAK_SADL_GATEWAY.tgp_status().aircraft == nil)
+-- a server that forbids ownship export says nothing either way: the slot counts
+seat, aircraft = '_2', nil
+Export.LoIsOwnshipExportAllowed = function() return false end
+frame(1.5)
+tgt = ARMATAK_SADL_GATEWAY.tgp_status()
+check('no ownship export: the slot alone is the second seat', tgt.seat == 'CPG' and tgt.supported, tostring(tgt.seat))
+Export.LoIsOwnshipExportAllowed = nil
+callbacks.onSimulationStop()
+
 print(passed .. ' passed, ' .. failed .. ' failed')
 if failed > 0 then os.exit(1) end

@@ -91,20 +91,53 @@ end
 
 -- ---------------------------------------------------------------- DCS reads
 local function try(fn, ...) local ok, a = pcall(fn, ...); if ok then return a end end
+-- This PC's aircraft as its own export sees it; nil when it is in none.
+local function selfType()
+    local t = try(function()
+        if type(Export) == 'table' and Export.LoGetSelfData then return (Export.LoGetSelfData() or {}).Name end
+        return net.dostring_in('export', "local s = LoGetSelfData() return s and s.Name or ''")
+    end)
+    if t ~= '' then return t end
+end
+-- true: the server forbids ownship export, so the export sees no aircraft even
+-- in the jet.
+local function exportForbidden()
+    return try(function()
+        if type(Export) == 'table' and Export.LoIsOwnshipExportAllowed then
+            return Export.LoIsOwnshipExportAllowed() == false
+        end
+        return net.dostring_in('export',
+            "return LoIsOwnshipExportAllowed and tostring(LoIsOwnshipExportAllowed()) or ''") == 'false'
+    end)
+end
+-- The unit and seat the player is in (2: the other crew member of a two-seater).
+local asked      -- the answer for the simulation step now running: one step, one look
+local function crew()
+    if asked then return asked[1], asked[2] end
+    local id = try(DCS.getPlayerUnit)
+    local slot = try(function() return net.get_player_info(net.get_my_player_id(), 'slot') end)
+    local unit, seat = TV.crew(id, slot)
+    -- the slot '<unit>_2' alone does not say the jet is there: not while the
+    -- cockpit loads, nor after a death. Where the export is forbidden it is all
+    -- there is to go by.
+    if unit and tostring(id or '') == '' and not selfType() and not exportForbidden() then return nil, 1 end
+    return unit, seat
+end
 local function playerUnit(prop)
     return try(function()
-        local id = DCS.getPlayerUnit()
-        if not id or id == '' then return nil end
+        local id = crew()
+        if not id then return nil end
         return DCS.getUnitProperty(id, prop)
     end)
 end
 local function playerUnitName() return playerUnit(DCS.UNIT_NAME) end
 local function playerUnitType()
-    return try(function()
-        local id = DCS.getPlayerUnit()
-        if not id or id == '' then return nil end
-        return DCS.getUnitType(id)
-    end)
+    local id, seat = crew()
+    if not id then return nil end
+    local t = try(DCS.getUnitType, id)
+    if (not t or t == '') and seat > 1 then t = selfType() end   -- the jet as this PC's export sees it
+    if t == '' then return nil end
+    return t
 end
 local function playerName()
     return try(function() return net.get_player_info(net.get_my_player_id(), 'name') end)
@@ -155,6 +188,7 @@ local function ownShip()
     local unit = playerUnitName() or selfName or 'UNKNOWN'
     local mission = playerUnit(DCS.UNIT_CALLSIGN)
     local cs = cfg.cot_output.callsign or (mission ~= '' and mission) or selfName or playerName() or unit
+    local _, seat = crew()
     local map_north = north and north ~= '' and { north:match('^([^,]+),([^,]+),([^,]+),([^,]+)$') } or nil
     local course = math.deg(math.atan2(vz or 0, vx or 0)) % 360
     local trueCourse = CO.true_deg(course, map_north)
@@ -163,6 +197,7 @@ local function ownShip()
         N.log('own-ship: map north could not be worked out, so the course sent is from map north')
     end
     return {
+        seat = seat, seat_name = TV.seat_name(playerUnitType(), seat),
         unit = unit, callsign = cs, lat = lat, lon = lon, alt_m = alt or 0,
         heading_deg = math.deg(hdg or 0) % 360,
         map_north = map_north,
@@ -259,7 +294,8 @@ end
 
 local function status()
     if not tgp then return { enabled = false, why = tgpWhy } end
-    local st = tgp:status(DCS.getRealTime(), playerUnitType(), playerUnitName())
+    local _, seat = crew()
+    local st = tgp:status(DCS.getRealTime(), playerUnitType(), playerUnitName(), seat)
     st.settings_error = cfgError
     return st
 end
@@ -284,6 +320,12 @@ local function createUi()
         on_hide = function() lockKeyboard(false); ui.hide() end,
         on_focus = lockKeyboard,
         on_tgp_toggle = toggle,
+        on_tgp_display = function()
+            if not tgp then return end
+            local _, seat = crew()
+            tgp:next_display(playerUnitType(), seat)
+            refresh()
+        end,
         on_tgp_klv = function()
             if tgp then tgp:set_klv(not tgp.o.klv); refresh() end
         end,
@@ -360,11 +402,15 @@ function cb.onSimulationFrame()
     local now = DCS.getRealTime()
     if now < nextTick then return end
     nextTick = now + 0.1
+    asked = nil
+    asked = { crew() }     -- everything below shares it
     if tgp then
         if tgp.on then step('SPI', readSpi, now) end
         step('video', function()
             -- out of the jet, tick is given no aircraft, so the stream stops
-            if TV.flying(DCS, net, inMission) then tgp:tick(now, playerUnitType(), playerUnitName())
+            if TV.flying(DCS, net, inMission) then
+                local _, seat = crew()
+                tgp:tick(now, playerUnitType(), playerUnitName(), seat)
             else tgp:tick(now) end
         end, now)
         step('position', sendPosition, now)
@@ -372,6 +418,7 @@ function cb.onSimulationFrame()
     end
     step('welcome', stepWelcome, now)
     if now >= nextRefresh then nextRefresh = now + 1; step('window', refresh, now) end
+    asked = nil            -- a button press looks for itself
 end
 
 function cb.onSimulationStop()

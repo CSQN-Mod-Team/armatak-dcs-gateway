@@ -57,9 +57,17 @@ Mod Manager, uninstall it there first.
 3. In ATAK, tap your jet and pick its video, or open the Video tool.
 
 Keep the TGP page on the right MFCD / DDI / MFD (AH-64D: the CPG's TEDAC;
-OH-58D: the mast mounted sight on the right MFD). In an outside view the video
+OH-58D: the mast mounted sight on the right MFD). If your cockpit is set up
+differently, press **DISPLAY** in the window until it names the display you
+use; the video changes a moment after your last press. The choice is kept for
+that aircraft and seat. In an outside view the video
 holds the last picture from the cockpit until you go back. In the F-16C another
 page on that MFD shows over the pod picture, which may be an old one.
+
+**Two-seat aircraft:** each crew member who wants to stream installs this on
+their own PC and presses START STREAM there. The second seat shows in ATAK as a
+contact of its own (`<callsign> CPG`, for example), so the two feeds do not
+overwrite each other. This has not yet been tried with two PCs.
 
 Out of the box the video and the position go out as multicast, for ATAK on your
 own network. To reach people elsewhere, paste the address of your CloudTAK video
@@ -117,8 +125,8 @@ in that folder:
 
     powershell -ExecutionPolicy Bypass -File .\install.ps1 -Uninstall
 
-That also removes the saved address, the lease, the KLV MARKER choice and
-ffmpeg's logs. It keeps your settings file `Config\ArmaTAK-SADL.lua`; delete that yourself if you wrote a
+That also removes the saved address, the lease, the KLV MARKER and DISPLAY
+choices and ffmpeg's logs. It keeps your settings file `Config\ArmaTAK-SADL.lua`; delete that yourself if you wrote a
 password or token in it.
 
 Licence: GPL-3.0, see `LICENSE`.
