@@ -162,13 +162,15 @@ local function baked(id, label, name, vp, def, seat, under)
              under = under }
 end
 local A10 = { hog('left', 0, 0.5, 'LEFT_MFCD'), hog('right', 0.5, 1, 'RIGHT_MFCD', true) }
+-- under: the sensor picture that DCS keeps apart from the symbols. The Viper's
+-- right MFD is mfd1; mfd0 for the left one is likely but not yet seen in DCS.
 M.CHOICES = {
     ['A-10C'] = A10,
     ['A-10C_2'] = A10,
     ['FA-18C_hornet'] = { baked('left', 'LEFT DDI', 'LMDI_Bake', 'LEFT_MFCD'),
                           baked('right', 'RIGHT DDI', 'RMDI_Bake', 'RIGHT_MFCD', true),
                           baked('centre', 'AMPCD', 'AMPCD_Bake', 'CENTER_MFCD') },
-    ['F-16C_50'] = { baked('left', 'LEFT MFD', 'MFD_LCD_F16_LEFT', 'LEFT_MFCD'),
+    ['F-16C_50'] = { baked('left', 'LEFT MFD', 'MFD_LCD_F16_LEFT', 'LEFT_MFCD', nil, nil, 'mfd0'),
                      baked('right', 'RIGHT MFD', 'MFD_LCD_F16_RIGHT', 'RIGHT_MFCD', true, nil, 'mfd1') },
     ['AH-64D_BLK_II'] = {
         baked('tedac', 'CPG TEDAC', 'TEDAC_LCD_AH64', 'TEDAC', true, 2, 'mfd1'),
