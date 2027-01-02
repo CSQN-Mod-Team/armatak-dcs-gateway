@@ -319,7 +319,7 @@ elseif TV and N.proc_start and type(cfg.tgp_video) == 'table' then
                                          fs = { exists = lfsExists, dir = lfsDir, mod = MODDIR } })
     N.log('video: TGP streaming ready (' .. (tgp.on and 'autostart' or 'start it from the TGP tab') .. '), to ' .. tostring(tgp.ui_address and ('the address saved in the TGP tab (' .. tostring(tgp.ui_address.host) .. ')')
         or tgp.lease and ('a CloudTAK lease from ' .. tostring(tgp.lease.host or tgp.lease.bad))
-        or type(tgp.o.mediamtx) == 'table' and ('MediaMTX ' .. tostring(tgp.o.mediamtx.host) .. ' ' .. tostring(tgp.o.mediamtx.path)) or tgp.o.url))
+        or type(tgp.o.mediamtx) == 'table' and ('MediaMTX ' .. tostring(tgp.o.mediamtx.host) .. ' ' .. tostring(tgp.o.mediamtx.path)) or TV.redact(tgp.o.url)))
 else
     tgpWhy = TV and 'the installed armatak_sadl.dll is older than 0.7.0 (no proc_start)' or ('module: ' .. tostring(TV))
     N.log('video: TGP streaming off (' .. tgpWhy .. ')')
