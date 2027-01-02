@@ -450,7 +450,6 @@ The **KLV MARKER** button on the TGP VIDEO tab, new in 0.9.1, adds position data
 2. Press **START STREAM** if you are not streaming yet.
 3. In the A-10C II, make the TGP your SPI. The look point is only sent while it is.
 
-- **Pitch and roll:** the jet’s pitch and roll are sent too, so a viewer that reads them can work out where the pod points while the jet turns. This has not been checked in DCS, and not every viewer is known to read them.
 - **Aircraft:** only the A-10C II sends a look point. Other jets send just their own position.
 - **Stream address:** it works on the local network (`udp://`) and on a video lease. If you set your own `rtsp://` or `rtmp://` address in the settings file, the video goes out without the data. The tab tells you when that happens.
 - **Video lease:** ATAK’s manual describes the marker for live UDP video only, so ATAK may not show it on a lease.
