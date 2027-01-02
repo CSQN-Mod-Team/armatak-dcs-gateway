@@ -56,7 +56,9 @@ Mod Manager, uninstall it there first.
 3. In ATAK, tap your jet and pick its video, or open the Video tool.
 
 Keep the TGP page on the right MFCD / DDI / MFD (AH-64D: the CPG's TEDAC;
-OH-58D: the mast mounted sight on the right MFD).
+OH-58D: the mast mounted sight on the right MFD). In an outside view the video
+holds the last picture from the cockpit until you go back. In the F-16C another
+page on that MFD shows over the pod picture, which may be an old one.
 
 Out of the box the video and the position go out as multicast, for ATAK on your
 own network. To reach people elsewhere, paste the address of your CloudTAK video

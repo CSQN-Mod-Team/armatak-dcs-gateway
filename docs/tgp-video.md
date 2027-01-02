@@ -241,6 +241,11 @@ sortie.
   gateway puts it under them (where they overlap, the brighter shows). If the
   stream has the symbols but no picture, capture the screen
   (`capture = 'ddagrab'`).
+- F-16C: with another page (HSD, for one) on the right MFD, ATAK sees that
+  page's symbols over the pod picture, which may be an old one. Keep the TGP
+  page there.
+- In an outside view (tried in the F-16C) the stream stays up but holds the
+  last picture from the cockpit, and is live again when you go back.
 - If the capture cannot start or fails, the gateway captures the screen instead
   (`ingame_fallback`) and the TGP tab says why. If no picture comes for 15 s
   (`ingame_wait_s`), it does the same only when the display is on a screen;
@@ -260,8 +265,8 @@ sortie.
   After a fault inside the capture it stays off until DCS restarts.
 - Whether a server's integrity check accepts it is **not known**. The gateway
   does nothing to get round one.
-- In the one run measured (A-10C II, a 25 fps stream), DCS ran about 7 % fewer
-  frames per second while streaming.
+- In one run each on a stationary F-16C, AH-64D and F/A-18C (25 fps stream),
+  DCS ran 3 to 5 % fewer frames per second while streaming.
 - `ingame_probe = true` saves the pictures it finds to
   `Saved Games\DCS\Logs\ArmaTAK-TGP-rt` and logs the names DCS asks for. Those
   pictures come from DCS: do not share or publish them.
