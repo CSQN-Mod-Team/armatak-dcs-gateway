@@ -37,7 +37,7 @@ local native = {
 package.preload['armatak_sadl'] = function()
     return {
         open_log = function() return true end,
-        log = function(s) native.lastlog = s; native.logs[#native.logs + 1] = s end,
+        log = function(s) if s:find('map north', 1, true) then native.northSaid = (native.northSaid or 0) + 1 end; native.lastlog = s; native.logs[#native.logs + 1] = s end,
         version = function() return 'mock' end,
         start = function(h, p) native.started = h .. ':' .. p; return true end,
         poll = function() local q = native.queue; native.queue = {}; return q end,
@@ -869,6 +869,46 @@ do
     takes = 1
     NM.poll = poll0
     NM.now_us = nil
+    callbacks.onSimulationStop()
+end
+
+-- the course in the jet's PPLI is from true north, through both export routes
+do
+    callbacks.onSimulationStart()
+    local wasExport = Export
+    local function selfData() return { LatLongAlt = { Lat = 42, Long = 41, Alt = 1000 }, Heading = math.rad(306), UnitName = 'Hog11' } end
+    local plain = { LoGetSelfData = selfData,
+                    LoGetVectorVelocity = function() return { x = 100, y = 0, z = -100 } end }
+    local placed = function() local s = selfData(); s.Position = { x = 100, y = 0, z = 200 }; return s end
+    -- map north leans 5 degrees east of true north at the jet
+    local convert = function(x, z)
+        if z ~= 200 then return { latitude = 42, longitude = 41 } end
+        local d = x == 1100 and 0.008993216 or 0
+        return { latitude = 42 + d * math.cos(math.rad(5)),
+                 longitude = 41 + d * math.sin(math.rad(5)) / math.cos(math.rad(42)) }
+    end
+    local function leaned(p) return p and p.true_course_deg and math.abs(p.true_course_deg - (p.course_deg + 5) % 360) < 0.01 end
+    local function unleaned(p) return p and p.lat and p.true_course_deg == nil end
+    Export = { LoGetSelfData = placed, LoGetVectorVelocity = plain.LoGetVectorVelocity, LoCoordinatesToGeoCoordinates = convert }
+    local p = ARMATAK_OWNSHIP()
+    check('true course from Export', leaned(p), p and p.true_course_deg)
+    check('the jet\'s own course and heading are left as DCS gives them',
+          p and math.abs(p.course_deg - 315) < 1e-6 and math.abs(p.heading_deg - 306) < 1e-6)
+    local wasNet = net
+    local function state(conv)
+        Export, net = nil, { dostring_in = function(_, code)
+            local f = loadstring(code)
+            setfenv(f, setmetatable({ LoGetSelfData = placed, LoGetVectorVelocity = plain.LoGetVectorVelocity,
+                                      LoCoordinatesToGeoCoordinates = conv }, { __index = _G }))
+            return f()
+        end }
+        return ARMATAK_OWNSHIP()
+    end
+    check('true course through the export state', leaned(state(convert)))
+    check('a failed conversion: a position, no true course', unleaned(state(function() error('no') end)))
+    state(function() error('no') end)
+    check('a missing map north is logged once in the whole run', native.northSaid == 1, native.northSaid)
+    Export, net = wasExport, wasNet
     callbacks.onSimulationStop()
 end
 

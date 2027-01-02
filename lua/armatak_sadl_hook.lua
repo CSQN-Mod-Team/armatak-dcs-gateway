@@ -1311,13 +1311,32 @@ end
 
 -- ---------------------------------------------------------------- datalink outputs
 -- Own-ship sample, shared by every output mode:
---   pos = { unit, callsign, lat, lon, alt_m (MSL), heading_deg (true),
---           course_deg (true track), speed_mps (ground), time (epoch s) }
+--   pos = { unit, callsign, lat, lon, alt_m (MSL), heading_deg (from map north),
+--           course_deg (track from map north), true_course_deg (from true north,
+--           or nil), map_north, speed_mps (ground), time (epoch s) }
 --   spi = nil | { lat, lon, alt_m, source }   (the SADL's SPI, only while transmitting)
 local EXPORT_CODE = [[local s = LoGetSelfData() if not s or not s.LatLongAlt then return '' end
 local v = LoGetVectorVelocity and LoGetVectorVelocity() or { x = 0, y = 0, z = 0 }
-return string.format('%.9f|%.9f|%.2f|%.6f|%.3f|%.3f|%s', s.LatLongAlt.Lat, s.LatLongAlt.Long,
-  s.LatLongAlt.Alt, s.Heading or 0, v.x or 0, v.z or 0, s.UnitName or '')]]
+local north, p = '', s.Position
+if p and LoCoordinatesToGeoCoordinates then
+  pcall(function() local a = LoCoordinatesToGeoCoordinates(p.x, p.z) local b = LoCoordinatesToGeoCoordinates(p.x + 1000, p.z)
+    north = string.format('%.9f,%.9f,%.9f,%.9f', a.latitude, a.longitude, b.latitude, b.longitude) end)
+end
+return string.format('%.9f|%.9f|%.2f|%.6f|%.3f|%.3f|%s|%s', s.LatLongAlt.Lat, s.LatLongAlt.Long,
+  s.LatLongAlt.Alt, s.Heading or 0, v.x or 0, v.z or 0, north, s.UnitName or '')]]
+
+-- Two points 1 km apart along the map's north (x) at the jet, as lat, lon:
+-- DCS's Heading is from map north, and these give its angle to true north.
+local function mapNorth(s)
+    local p, convert, out = s.Position, Export.LoCoordinatesToGeoCoordinates, nil
+    if p and convert then
+        pcall(function()
+            local a, b = convert(p.x, p.z), convert(p.x + 1000, p.z)
+            out = string.format('%.9f,%.9f,%.9f,%.9f', a.latitude, a.longitude, b.latitude, b.longitude)
+        end)
+    end
+    return out
+end
 
 local function exportSelf()
     -- Export.Lo* in the GUI state where available, else the export state.
@@ -1325,13 +1344,13 @@ local function exportSelf()
         local s = Export.LoGetSelfData()
         if not s or not s.LatLongAlt then return nil end
         local v = Export.LoGetVectorVelocity and Export.LoGetVectorVelocity() or {}
-        return s.LatLongAlt.Lat, s.LatLongAlt.Long, s.LatLongAlt.Alt, s.Heading or 0, v.x or 0, v.z or 0, s.UnitName
+        return s.LatLongAlt.Lat, s.LatLongAlt.Long, s.LatLongAlt.Alt, s.Heading or 0, v.x or 0, v.z or 0, s.UnitName, mapNorth(s)
     end
     local r = net.dostring_in('export', EXPORT_CODE)
     if type(r) ~= 'string' or r == '' then return nil end
-    local la, lo, al, hd, vx, vz, un = r:match('^([^|]+)|([^|]+)|([^|]+)|([^|]+)|([^|]+)|([^|]+)|(.*)$')
+    local la, lo, al, hd, vx, vz, no, un = r:match('^([^|]+)|([^|]+)|([^|]+)|([^|]+)|([^|]+)|([^|]+)|([^|]*)|(.*)$')
     if not la then return nil end
-    return tonumber(la), tonumber(lo), tonumber(al), tonumber(hd), tonumber(vx), tonumber(vz), un
+    return tonumber(la), tonumber(lo), tonumber(al), tonumber(hd), tonumber(vx), tonumber(vz), un, no
 end
 
 local function playerName()
@@ -1340,8 +1359,9 @@ local function playerName()
 end
 
 local lastCallsign = nil
+local northLogged = false
 function ARMATAK_OWNSHIP()  -- global so the other link threads/tests can sample too
-    local ok, lat, lon, alt, hdg, vx, vz, selfName = pcall(exportSelf)
+    local ok, lat, lon, alt, hdg, vx, vz, selfName, north = pcall(exportSelf)
     if not ok or not lat or not lon then return nil end
     -- Identity: `unit` is the mission's unit name (stable: CoT uid, J2.2 TN).
     -- The display callsign is cot_output.callsign, else the mission callsign
@@ -1354,12 +1374,21 @@ function ARMATAK_OWNSHIP()  -- global so the other link threads/tests can sample
     local cs = co.callsign or missionCallsign() or selfName or playerUnitName() or playerName() or unit
     local who = tostring(cs) .. ' (unit ' .. tostring(unit) .. ')'
     if who ~= lastCallsign then lastCallsign = who; N.log('own-ship callsign: ' .. who) end
+    local map_north = north and north ~= '' and { north:match('^([^,]+),([^,]+),([^,]+),([^,]+)$') } or nil
+    local course = math.deg(math.atan2(vz or 0, vx or 0)) % 360
+    local trueCourse = CO.true_deg(course, map_north)
+    if not trueCourse and not northLogged then
+        northLogged = true
+        N.log('own-ship: map north could not be worked out, so the course sent is from map north')
+    end
     return {
         unit = unit,
         callsign = cs,
         lat = lat, lon = lon, alt_m = alt or 0,
         heading_deg = math.deg(hdg or 0) % 360,
-        course_deg = math.deg(math.atan2(vz or 0, vx or 0)) % 360,
+        map_north = map_north,
+        course_deg = course,
+        true_course_deg = trueCourse,   -- the same from true north; nil when not known
         speed_mps = math.sqrt((vx or 0) ^ 2 + (vz or 0) ^ 2),
         time = os.time(),
     }
