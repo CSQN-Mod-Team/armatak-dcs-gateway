@@ -978,6 +978,7 @@ function S:next_display(unit_type, seat)
     for k, c in ipairs(list) do if c == cur then i = k % #list + 1 end end
     local key = tostring(unit_type) .. '/' .. seat
     self.picks[key] = list[i].id
+    self.fov_seek = nil     -- the pod page is looked for afresh
     local d, path = self.dirs or {}, self:display_file()
     local saved = false
     if path then
@@ -1175,6 +1176,7 @@ end
 -- -> the options to give ffmpeg (ro unchanged without a relay)
 local KLV_EVERY_S = 0.2
 local FOV_EVERY_S = 0.5   -- how often the pod page is read for its zoom
+local FOV_LAST_ID = 12    -- a picked display's pod page is looked for in ids 0..this
 local APACHE = 'AH-64D_BLK_II'
 function S:klv_open(ro)
     self:klv_close()
@@ -1225,6 +1227,35 @@ function S:klv_close()
     self.klv = nil
 end
 
+-- a search for the pod page: the usual display's id first, then the others
+local function fov_search(usual)
+    local s = { i = 1, ids = { usual } }
+    for id = 0, FOV_LAST_ID do if id ~= usual then s.ids[#s.ids + 1] = id end end
+    return s
+end
+
+-- One read of the pod page -> hfov, vfov, or nil. The usual display's page has
+-- a known indication id. A picked display's has none that is known: one id is
+-- tried each read (F.fov gives nil for any other page), and one that gave an
+-- angle is kept until it stops.
+function S:page_fov(F, read, unit, usual)
+    local c, s, id = self:chosen(unit), nil, usual
+    if c and not c.def then
+        s = self.fov_seek or fov_search(usual)
+        self.fov_seek = s
+        id = s.ids[s.i]
+    end
+    local h, v
+    local ok, text = pcall(read, id)
+    if ok then h, v = F.fov(unit, text) end
+    if s then
+        if h then s.found = true
+        elseif s.found then s.found, s.i = false, 1     -- lost: from the usual one again
+        else s.i = s.i % #s.ids + 1 end
+    end
+    return h, v
+end
+
 -- The pod's live field of view -> hfov, vfov in degrees, or nil when the zoom
 -- cannot be read. dirs.indication(id) gives the cockpit page's text. Read at
 -- most every FOV_EVERY_S: the page is long.
@@ -1241,8 +1272,7 @@ function S:live_fov()
             local okA, h, v = pcall(self.dirs.apache.fov, self.dirs.apache)
             if okA then c.h, c.v = h, v end
         elseif id then
-            local okR, text = pcall(read, id)
-            if okR then c.h, c.v = F.fov(unit, text) end
+            c.h, c.v = self:page_fov(F, read, unit, id)
         end
     end
     return c.h, c.v
@@ -1254,7 +1284,7 @@ function S:frame(now)
 end
 
 function S:forget_view()
-    self.fov_read = nil
+    self.fov_read, self.fov_seek = nil, nil
     if self.dirs and self.dirs.apache then self.dirs.apache:forget() end
 end
 

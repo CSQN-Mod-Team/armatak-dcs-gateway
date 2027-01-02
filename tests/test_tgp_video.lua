@@ -1056,5 +1056,90 @@ do
     check('crew: first seat unchanged', has(xml, 'uid="DCS-Ap1"') and has(xml, 'callsign="Hammer"'), xml)
 end
 
+-- ---------------------------------------------------------------- the pod's zoom on a picked display
+do
+    -- pod pages as list_indication gives them
+    local function page(...)
+        local t = {}
+        for _, e in ipairs({ ... }) do t[#t + 1] = '-----------------------------------------\n' .. e[1] .. '\n' .. e[2] .. '\n' end
+        return table.concat(t)
+    end
+    local viper = page({ 'TGP_ZoomLevel', '1Z' }, { 'a', 'WHOT' }, { 'b', 'WIDE' })        -- 2 degrees
+    local hornet = page({ 'MPD_FLIR_ZoomValue', 'Z0' }, { 'a', 'FLIR' }, { 'b', 'WIDE' })  -- 4.4 degrees
+
+    local pages, asked, files, now = {}, {}, {}, 0
+    local apache = { forgot = 0, fov = function() return 34, 29 end, forget = function(a) a.forgot = a.forgot + 1 end }
+    local s = TV.new({}, {}, function() end, {
+        apache = apache, display_file = 'display.txt',
+        display_read = function() return files.display end,
+        display_write = function(_, text) files.display = text; return true end,
+        indication = function(id)
+            asked[#asked + 1] = id
+            if pages[id] == 'error' then error('no such device') end
+            return pages[id]
+        end })
+    -- a second later: -> the angle, and the ids read for it
+    local function look(unit, seat)
+        now = now + 1
+        s:tick(now, unit or 'F-16C_50', 'U1', seat)
+        asked = {}
+        local h = s:live_fov()
+        return h, table.concat(asked, ' ')
+    end
+    -- n of those, as 'id' or 'id:angle'
+    local function looks(n, unit, seat)
+        local t = {}
+        for i = 1, n do
+            local h, ids = look(unit, seat)
+            t[i] = ids .. (h and (':' .. h) or '')
+        end
+        return table.concat(t, ' ')
+    end
+    local function same(name, got, want) check('zoom: ' .. name, got == want, got) end
+    local HORNET = 'FA-18C_hornet'
+
+    pages = { [2] = viper }
+    same('usual display: only its own id', looks(3), '5 5 5')
+    pages[5] = viper
+    same('usual display: its angle', looks(2), '5:2 5:2')
+
+    s:next_display('F-16C_50')     -- the left MFD
+    pages = { [2] = viper }
+    same('picked display: one id a read, the usual one first, kept once it answers', looks(6), '5 0 1 2:2 2:2 2:2')
+    pages = { [7] = viper }
+    same('an id that stops answering: look again, the usual one first', looks(9), '2 5 0 1 2 3 4 6 7:2')
+    pages = {}
+    same('nowhere: every id from 0 to 12 once, then again', looks(15), '7 5 0 1 2 3 4 6 7 8 9 10 11 12 5')
+    asked = {}
+    for _, dt in ipairs({ 0.1, 0.4 }) do s:tick(now + dt, 'F-16C_50', 'U1'); s:live_fov() end
+    check('zoom: still one read an interval while it looks', #asked == 0, table.concat(asked, ' '))
+    pages = { [5] = viper }
+    same('the pod page on the usual id is found there too', looks(15), '0 1 2 3 4 6 7 8 9 10 11 12 5:2 5:2 5:2')
+    pages = { [0] = 'error', [1] = viper }
+    same('an id that cannot be read does not end the search', looks(4), '5 5 0 1:2')
+
+    pages = { [1] = viper }
+    same('kept while it answers', looks(2), '1:2 1:2')
+    same('another aircraft: its usual id', looks(2, HORNET), '3 3')
+    same('aircraft changed: the search starts over', looks(3), '5 0 1:2')
+    same('another seat: nothing picked there', looks(2, 'F-16C_50', 2), '5 5')
+    same('seat changed: the search starts over', looks(3), '5 0 1:2')
+
+    pages = { [1] = hornet }
+    s:next_display(HORNET)         -- the AMPCD
+    same('Hornet AMPCD', looks(4, HORNET), '3 0 1:4.4 1:4.4')
+    s:next_display(HORNET)         -- the left DDI
+    same('another display: the search starts over', looks(4, HORNET), '3 0 1:4.4 1:4.4')
+    s:next_display(HORNET)         -- the right DDI, picked
+    same('back on the usual display: its own id only', looks(3, HORNET), '3 3 3')
+
+    same('Apache: as before, no page is read', looks(2, 'AH-64D_BLK_II'), ':34 :34')
+    local forgot = apache.forgot
+    s:next_display('AH-64D_BLK_II')
+    same('Apache: another display, as before', looks(2, 'AH-64D_BLK_II'), ':34 :34')
+    check('zoom: Apache: the view is not forgotten with the display', apache.forgot == forgot, apache.forgot)
+    same('OH-58D: nothing to read', looks(2, 'OH58D'), ' ')
+end
+
 print(string.format('tgp_video: %d passed, %d failed', passed, failed))
 if failed > 0 then os.exit(1) end
