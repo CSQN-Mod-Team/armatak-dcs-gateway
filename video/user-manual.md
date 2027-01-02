@@ -119,7 +119,7 @@ If you use another video setting, such as `url`, put both in this one line. In y
 
 Most people never need these. The settings are in `Saved Games\DCS\Config\ArmaTAK-SADL.lua`. Restart DCS after a change. If you have no such file, copy `ArmaTAK-SADL.example.lua` from `Saved Games\DCS\Mods\tech\ArmaTAK-SADL` to the `Config` folder and rename it to `ArmaTAK-SADL.lua`.
 
-Open the file with Notepad and add your lines at the very end. Put all video settings in one `tgp_video` line, because only the last one counts. For example: `tgp_video = { height = 640, bitrate_k = 3000 }`. If the window says that the settings file has a mistake, none of your settings count until you fix it.
+Open the file with Notepad and add your lines at the very end. Put all video settings in one `tgp_video` line, because only the last one counts. For example: `tgp_video = { height = 640, bitrate_k = 3000 }`. If the settings file has a mistake, the window names the line, and none of your settings count until you fix it.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -154,7 +154,7 @@ Your settings file, ffmpeg, the display driver and the logs stay. Delete the set
 | TRYING AGAIN | With a video server: it is away or refuses the stream. Check the address, your connection and the lease. Your network must let the video out on UDP port 8890. On your own network: read `Logs\ArmaTAK-TGP-ffmpeg.log`. The program keeps trying |
 | The video shows symbols but no sensor picture | In the AH-64D, choose TADS as the sight. Otherwise turn off the copying inside DCS, as shown under [The hidden screen](#the-hidden-screen) |
 | The video stands still | Go back to the cockpit view. In an outside view, and probably on the F10 map, the video holds the last cockpit picture |
-| The jet is not on the ATAK map | People on other networks see the video but never the jet. On the same network, check that the stream is running. If the jet still does not show, see “The jet or its video does not arrive over Wi-Fi” under [Watch in ATAK](#watch-in-atak) |
+| The jet is not on the ATAK map | People on other networks see the video but never the jet. On your own network, check that the stream runs, then see “The jet or its video does not arrive over Wi-Fi” under [Watch in ATAK](#watch-in-atak) |
 | The jet is on the map, but its video is black or breaks up | Turn off any VPN on the PC. If that does not help, send the video straight to the phone, as shown under [Watch in ATAK](#watch-in-atak) |
 
 To report a problem, open an issue on [GitHub](https://github.com/CSQN-Mod-Team/armatak-dcs-gateway/issues) and attach `DCS-Video-Downlink.log` and `ArmaTAK-TGP-ffmpeg.log`. Issues are public, so take out server names, addresses, lease paths and user names first.
@@ -170,3 +170,4 @@ Not tested yet, as of 2 January 2027:
 - Any stream from the OH-58D, Ka-50, F-15E or AV-8B, and the hidden screen outside the A-10C II.
 - Version 1.1.0 with a server’s integrity check, in VR, on a real sortie, or watched in ATAK.
 - The setup file or the Open Mod Manager package, used by a pilot.
+- A Windows user name with accented or non-Latin letters.

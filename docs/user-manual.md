@@ -811,6 +811,7 @@ Not tested yet, as of 2 January 2027:
 
 - A 9-line in versions 0.8.0 to 0.9.1 with a pilot flying, or together with Arma.
 - The setup file, or the Open Mod Manager package from a release page, used by a pilot.
+- A Windows user name with accented or non-Latin letters.
 - The KLV marker in ATAK on a video lease, where ATAK may not show it. WinTAK did, in a test without DCS.
 - After 0.9.1: the pod’s zoom in the map drawing and in the video data, in flight.
 - After 0.9.1: video copied inside DCS on a server, in VR or with a pilot flying, and in the F-15E, AV-8B, Ka-50 and Ka-50 III at all.
