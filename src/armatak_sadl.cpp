@@ -61,8 +61,10 @@ void l16_logf(const char* fmt, ...) {
     va_list ap; va_start(ap, fmt); vsnprintf(buf, sizeof buf, fmt, ap); va_end(ap);
     logf("%s", buf);
 }
+#ifndef ARMATAK_VIDEO_ONLY
 void l16_open(lua_State* L);
 void l16_unhook();
+#endif
 void proc_open(lua_State* L);    // video_proc.cpp
 void proc_stop_all();
 
@@ -986,7 +988,13 @@ static int l_open_log(lua_State* L) {
     return 1;
 }
 static int l_log(lua_State* L) { logf("%s", luaL_checklstring(L, 1, nullptr)); return 0; }
+#ifdef ARMATAK_VIDEO_ONLY
+// DCS Video Downlink. Not "armatak_sadl x.y.z": the full gateway's installer
+// would read that as the installed gateway version.
+static int l_version(lua_State* L) { lua_pushstring(L, "video_downlink 1.0.1"); return 1; }
+#else
 static int l_version(lua_State* L) { lua_pushstring(L, "armatak_sadl 0.9.1"); return 1; }
+#endif
 // A clock for timing the hooks' own work: microseconds, steady, far finer than
 // os.clock() (which moves in 1 ms steps inside DCS).
 static int l_now_us(lua_State* L) {
@@ -998,7 +1006,9 @@ static int l_now_us(lua_State* L) {
 }
 
 // ------------------------------------------------------------------ hub link (WAN)
+#ifndef ARMATAK_VIDEO_ONLY
 #include "hub_ws.h"
+#endif
 
 // ------------------------------------------------------------------ shutdown
 // The receive threads must be stopped (joined) before the C runtime destroys
@@ -1013,11 +1023,15 @@ static int l_now_us(lua_State* L) {
 //   * at process exit without a lua_close (DCS quitting), DllMain detaches
 //     whatever is still running: the OS has already ended those threads.
 static int l_shutdown(lua_State*) {
+#ifndef ARMATAK_VIDEO_ONLY
     unhookWilco();
     l16_unhook();
+#endif
     proc_stop_all();
     stopRx();
+#ifndef ARMATAK_VIDEO_ONLY
     wsCloseAll();
+#endif
     logf("shutdown");
     return 0;
 }
@@ -1040,13 +1054,22 @@ static void pinModule() {
 BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID reserved) {
     if (reason == DLL_PROCESS_DETACH) {
         if (reserved != nullptr) abandonThreadsAtExit();   // process exit
+#ifdef ARMATAK_VIDEO_ONLY
+        else abandonThreadsAtExit();                       // unload (not expected: pinned)
+#else
         else { unhookWilco(); abandonThreadsAtExit(); }    // unload (not expected: pinned)
+#endif
     }
     return TRUE;
 }
 
 extern "C" __declspec(dllexport) int luaopen_armatak_sadl(lua_State* L) {
     static const luaL_Reg fns[] = {
+#ifdef ARMATAK_VIDEO_ONLY
+        // Nothing that writes to the jet or listens on the network. spi only reads.
+        {"open_log", l_open_log}, {"log", l_log}, {"version", l_version}, {"now_us", l_now_us},
+        {"send_to", l_send_to}, {"spi", l_spi},
+#else
         {"open_log", l_open_log}, {"log", l_log}, {"version", l_version}, {"now_us", l_now_us},
         {"start", l_start}, {"stop", l_stop}, {"poll", l_poll}, {"send", l_send},
         {"listen", l_listen}, {"unlisten", l_unlisten}, {"send_to", l_send_to}, {"send_from", l_send_from},
@@ -1056,10 +1079,13 @@ extern "C" __declspec(dllexport) int luaopen_armatak_sadl(lua_State* L) {
         {"release", l_release}, {"spi", l_spi}, {"track", l_track},
         {"hook_tap", l_hook_tap}, {"tap_events", l_tap_events},
         {"ws_open", l_ws_open}, {"ws_send", l_ws_send}, {"ws_poll", l_ws_poll}, {"ws_close", l_ws_close},
+#endif
         {nullptr, nullptr}};
     pinModule();
     luaL_register(L, "armatak_sadl", fns);
+#ifndef ARMATAK_VIDEO_ONLY
     l16_open(L);   // adds the l16_* functions to the same table
+#endif
     proc_open(L);  // proc_* (the TGP video streamer's ffmpeg)
     // Sentinel: lua_close collects it and stops the threads (see shutdown).
     lua_newuserdata(L, 1);

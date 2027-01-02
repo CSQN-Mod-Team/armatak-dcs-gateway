@@ -644,6 +644,10 @@ function M.new(user, native, log, dirs)
                           last_why = nil, on = o.autostart == true }, S)
     self.user_mediamtx = o.mediamtx      -- what the settings say, before any lease
     local d = dirs or {}
+    -- logs from earlier versions, before ffmpeg is started
+    for _, p in ipairs({ o.log_path or '', self:klv_log_path() }) do
+        if M.scrub(p) then self.log('video: took stream passwords out of ' .. p) end
+    end
     self:address_load()
     self:klv_load()
     -- The pilot's own address (a lease path pasted into mediamtx, or a url)
@@ -1237,12 +1241,34 @@ function S:tick(now, unit_type, unit_name)
 end
 
 -- The ffmpeg command as it may be logged: without the publish password
--- (SRT streamid=publish:path:user:pass, or user:pass@host in any URL).
+-- (SRT streamid=publish:path:user:pass, user:pass@host, or ?pass= and the like
+-- in any URL). src\redact.h does the same to what ffmpeg itself prints.
+local SECRET_KEYS = { pass = true, passphrase = true, password = true, pwd = true, token = true }
 function M.redact(cmd)
     cmd = tostring(cmd)
     cmd = cmd:gsub('(streamid=publish:[^:%s"&]*:[^:%s"&]*:)[^%s"&]+', '%1***')
-    cmd = cmd:gsub('(%a[%w+.-]*://[^/%s"@:]*:)[^/%s"@]+@', '%1***@')
+    cmd = cmd:gsub('(%a[%w+.-]*://[^/%s"@:?#]*:)[^/%s"?#]+@', '%1***@')
+    cmd = cmd:gsub('([?&](%a+)=)([^%s"&]+)', function(head, key)
+        if SECRET_KEYS[key:lower()] then return head .. '***' end
+    end)
     return cmd
+end
+
+-- Takes the passwords out of a log that is already on the disk: one written
+-- before ffmpeg's output was filtered holds them in full.
+function M.scrub(path)
+    if type(path) ~= 'string' or path == '' then return false end
+    local f = io.open(path, 'rb')
+    if not f then return false end
+    local text = f:read('*a')
+    f:close()
+    local clean = M.redact(text or '')
+    if clean == (text or '') then return false end
+    f = io.open(path, 'wb')
+    if not f then return false end
+    f:write(clean)
+    f:close()
+    return true
 end
 
 -- Extra CoT detail for the jet's PPLI. spi: the gateway's SPI snapshot (any

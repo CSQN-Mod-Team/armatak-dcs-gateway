@@ -109,17 +109,18 @@ DEFAULTS: dict[str, Any] = {
     # The DCS server's hook. Same machine: plain TCP on host:port. Another
     # machine: `remote` lets it log in on the pilots' TLS port instead.
     "server_hook": {"host": "127.0.0.1", "port": 17302, "remote": False},
-    # The JTAC inputs accept any address unless `allow` in the config lists the
-    # ones that may send (docs/hub.md). An empty list accepts no one.
+    # N2: the JTAC inputs accept only loopback and private LAN addresses unless
+    # `allow` says otherwise. "any" in the list accepts anyone; an empty list
+    # accepts no one.
     "jtac_udp": {"enabled": True, "host": "0.0.0.0", "port": 17200, "reply_port": 17201,
-                 "coalition": "blue", "allow": ["any"], "spi_subscribe_s": 600,
+                 "coalition": "blue", "allow": LAN_ALLOW, "spi_subscribe_s": 600,
                  # frame of this input's positions when a message does not say
                  "frame": "arma",
                  # the jet roster, to senders that ask (keepalive "roster": true):
                  # repeated this often, until this long after the last ask
                  "roster_interval_s": 3, "roster_subscribe_s": 90},
     "cot_tcp": {"enabled": True, "host": "0.0.0.0", "port": 8087, "coalition": "blue",
-                "allow": ["any"], "relay_between_euds": True, "chat_sender_type": "a-f-A-M-F-A",
+                "allow": LAN_ALLOW, "relay_between_euds": True, "chat_sender_type": "a-f-A-M-F-A",
                 # "arma" when the EUDs' map is fed by ArmaTAK, "wgs84" when it
                 # is the DCS theatre
                 "frame": "wgs84",
@@ -1008,6 +1009,7 @@ class Hub:
         self.video = VideoLeases(cfg.get("video") or {}, cfg["hub"]["log_dir"])
         self.tasks: set = set()
         self.stats = {"tasked": 0, "delivered": 0, "unassigned": 0, "fallback": 0, "rejected_inputs": 0}
+        self.refused_at: dict[str, tuple[float, int]] = {}   # input -> (when a refusal was last logged, refused since)
 
     # ---------------------------------------------------------- map placement
     def pos_out(self, lat: float, lon: float, frame: str) -> tuple[float, float, str]:
@@ -1685,11 +1687,31 @@ class Hub:
         p = Pending(ref=ref, unit="-", source=source, msg_id=msg_id, kind="", t=time.time())
         self.reply_to_source(p, {"type": "cas_status", "id": msg_id, "status": "unassigned", "reason": why})
 
+    def refuse_address(self, name: str, host: str):
+        """Counts a sender that `allow` keeps out. Logs one a minute for each
+        input, so a host can see why a JTAC gets no answer but a flood of
+        (forged) addresses cannot fill the log."""
+        self.stats["rejected_inputs"] += 1
+        now = time.monotonic()
+        last, more = self.refused_at.get(name, (-60.0, 0))
+        if now - last < 60:
+            self.refused_at[name] = (last, more + 1)
+            return
+        self.refused_at[name] = (now, 0)
+        ip = ipaddress.ip_address(host.split("%")[0])
+        host = str(getattr(ip, "ipv4_mapped", None) or ip)      # as `allow` must name it
+        log.warning("%s: refused %s, not in allow%s. To let a JTAC in, list the address in allow under [%s] and restart "
+                    "the hub. A list you set replaces the default, so keep 127.0.0.1/32 and your local network in it",
+                    name, host, f" ({more} more refused since the last line like this)" if more else "", name)
+
     # ---------------------------------------------------------- JTAC UDP (cas_request JSON)
     def on_udp(self, data: bytes, addr):
         host, port = addr[0], addr[1]
         c = self.cfg["jtac_udp"]
-        if not addr_allowed(host, c["allow"]) or len(data) > MAX_JSON:
+        if not addr_allowed(host, c["allow"]):
+            self.refuse_address("jtac_udp", host)
+            return
+        if len(data) > MAX_JSON:
             self.stats["rejected_inputs"] += 1
             return
         msg = load_json(data)
@@ -1756,7 +1778,7 @@ class Hub:
         peer = writer.get_extra_info("peername")
         c = self.cfg["cot_tcp"]
         if not addr_allowed(peer[0], c["allow"]):
-            self.stats["rejected_inputs"] += 1
+            self.refuse_address("cot_tcp", peer[0])
             writer.close()
             return
         same = sum(1 for x in self.cot_conns if x.peer.rsplit(":", 1)[0] == peer[0])

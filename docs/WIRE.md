@@ -63,12 +63,21 @@ sends it that way).
 
 ### `dl_message`
 
-| `kind` | Fields | Answer |
+Every kind has `type`, `version` (`1`) and `kind`. All but `subscribe` also
+have `id` (this message's own id, echoed in the reply), `from` (the sender's
+callsign) and `recipient` (as in `cas_request`, not null). `reply_to` and
+`coord_frame` are as above.
+
+| `kind` | Other fields | Answer |
 |---|---|---|
-| `text` | `id`, `from`, `text`, `recipient` | `dl_status` |
-| `point` | `id`, `from`, `text` (label), `point_type`, `lat`, `lon`, `alt_m` (metres), `recipient` | `dl_status` |
-| `drop` | `id` of the point to remove, `recipient` | `dl_status` |
+| `text` | `lines`: an array of strings | `dl_status` |
+| `point` | `point_id` (names the point; ArmaTAK uses the marker's uid), `label`, `lat`, `lon`, `elev_ft` (feet MSL) | `dl_status` |
+| `drop` | `point_id` of the point to remove, `*` for all | `dl_status` |
 | `subscribe` | `roster: true` to also ask for the jet roster | none; SPI (and roster) follow |
+
+The in-DCS composer also sends `nine_line`, `mission` and `idm_point`, and a
+point may carry `format` (`J3.5` or `J12.6`); see the README, "Datalink
+composer" and "AH-64D IDM 9-line".
 
 ### `keepalive`
 
@@ -77,8 +86,8 @@ keeps the way back open. No answer.
 
 ## From the gateway
 
-Every reply except `spi` / `spi_stop` carries the request's `id`; all carry
-`dcs_unit` when a jet is known.
+Every reply except `spi` / `spi_stop` / `roster` carries the request's `id`;
+all but `roster` carry `dcs_unit` when a jet is known.
 
 | `type` | `status` / `response` | Extra fields |
 |---|---|---|
