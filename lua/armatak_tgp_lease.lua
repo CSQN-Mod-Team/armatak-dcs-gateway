@@ -160,6 +160,8 @@ function M.new(user, deps)
         tmp = dir .. 'Logs\\ArmaTAK-TGP-lease',
         state = 'idle', lease = nil, checked = false, why = nil, next_try = 0,
     }, L)
+    -- left by a run that ended while asking (a crash, say): the token and passwords
+    for _, ext in ipairs({ '-curl.cfg', '-reply.json', '-status.txt' }) do pcall(self.remove, self.tmp .. ext) end
     self.base, self.host = M.server(o.url)
     if not self.base then self.bad = self.host
     elseif trim(o.token) == '' then self.bad = 'cloudtak.token is not set (CloudTAK > Settings > API Tokens)'
@@ -177,9 +179,14 @@ function L:left()
     return l.expires - self.time()
 end
 
+-- Long enough to stream on? renew_min ahead of the end, but never more than half
+-- of the hours asked for, and a lease granted in the last ten minutes is kept: a
+-- short one, or a wrong PC clock, would otherwise be asked for again at every step.
 function L:fresh()
     local left = self:left()
-    return left ~= nil and left > (tonumber(self.o.renew_min) or 60) * 60
+    if left == nil then return false end
+    if self.granted and self.time() - self.granted < 600 then return true end
+    return left > math.min((tonumber(self.o.renew_min) or 60) * 60, (tonumber(self.o.hours) or 24) * 1800)
 end
 
 -- A server's lease record -> what is kept | nil, why
@@ -297,6 +304,7 @@ function L:finish(code, now, vars)
     local lease, why = self:accept(r)
     if not lease then return self:fail(why, now) end
     self.lease, self.checked = lease, true
+    if kind == 'create' then self.granted = self.time() end
     if kind == 'check' and not self:fresh() then return self:create(now, vars) end
     self:save()
     self.state, self.why = 'ready', nil
@@ -307,6 +315,22 @@ function L:finish(code, now, vars)
     return self:mediamtx()
 end
 
+-- Ends a request that is still waiting, and removes its files: one holds the
+-- token, the answer holds the stream's passwords.
+function L:drop()
+    if not self.files then return end
+    pcall(self.N.proc_stop, self.proc)
+    for _, path in pairs(self.files) do pcall(self.remove, path) end
+    self.proc, self.files, self.kind = nil, nil, nil
+end
+
+-- STOP or mission end: the request in flight is not waited for.
+function L:abandon()
+    if self.state ~= 'busy' then return end
+    self:drop()
+    self.state, self.why = 'idle', nil
+end
+
 -- Each frame while a stream is wanted. now: any steady clock in seconds.
 -- -> mediamtx table | nil, why (why says whether it is waiting or failed)
 function L:get(now, vars)
@@ -315,10 +339,7 @@ function L:get(now, vars)
         local ok, alive, code = pcall(self.N.proc_alive, self.proc)
         if ok and alive then
             if now - self.started > (tonumber(self.o.timeout_s) or 20) + 10 then
-                pcall(self.N.proc_stop, self.proc)
-                local f = self.files
-                pcall(self.remove, f.cfg)
-                self.proc, self.files, self.kind = nil, nil, nil
+                self:drop()
                 return self:fail('CloudTAK did not answer', now)
             end
             return nil, self.why

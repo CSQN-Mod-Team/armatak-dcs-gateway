@@ -747,6 +747,8 @@ function M.create(handlers, opts)
     end
     function ui.hide()
         for _, e in pairs(edits) do e:setFocused(false) end
+        -- the stream address boxes too: keys would go on into a hidden one
+        for _, e in ipairs({ ui.tgpAddr, ui.tgpViewer }) do e:setFocused(false) end
         win:setSkin(skins.hidden)
         win:setSize(0, 0)
         tabs:setVisible(false)

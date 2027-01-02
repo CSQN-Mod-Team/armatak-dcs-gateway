@@ -171,6 +171,34 @@ l6:get(0, {})
 m = l6:get(1, {})
 check('permanent lease', m and l6:status().hours_left == nil and has(logs[#logs], 'no expiry'), logs[#logs])
 
+-- a lease no longer than renew_min (hours = 1) was asked for again at once, over and over:
+-- 120 of them in a minute. Nor one that looks past already (a wrong PC clock).
+do
+    local function iso(t) return os.date('!%Y-%m-%dT%H:%M:%SZ', t) end
+    local function asks(opts, expires)
+        files[LEASE] = nil
+        server = function() return 0, 200, lease_json({ expiration = iso(expires) }) end
+        local ls = LS.new(opts, deps)
+        ls:get(0, {})
+        ls:get(1, {})
+        local n, got = nextId, nil
+        for i = 2, 30 do got = ls:get(i, {}) end
+        return nextId - n, got, ls
+    end
+    local extra, got = asks({ url = 'https://map.example.com', token = 't', hours = 1 }, clock + 3600)
+    check('a one hour lease is used, not asked for again', extra == 0 and got, extra)
+    local ls
+    extra, got, ls = asks({ url = 'https://map.example.com', token = 't' }, clock - 60)
+    check('nor one that looks expired already', extra == 0 and got, extra)
+    clock = clock + 601
+    server = nil
+    local n = nextId
+    ls:get(31, {})
+    check('ten minutes on, it is asked for again', nextId == n + 1, nextId - n)
+    clock = clock - 601
+    ls:abandon()
+end
+
 -- ---------------------------------------------------------------- failures
 files[LEASE] = nil
 local l7 = LS.new({ url = 'https://map.example.com', token = 'etl.BAD', retry_s = 30 }, deps)
@@ -219,6 +247,26 @@ m, why = l7:get(72, {})
 check('curl missing', has(why, 'curl did not start') and files[CFG] == nil, why)
 procs.fail_start = nil
 
+-- ---------------------------------------------------------------- files that hold secrets
+do
+    local OUT, ST = 'W\\Logs\\ArmaTAK-TGP-lease-reply.json', 'W\\Logs\\ArmaTAK-TGP-lease-status.txt'
+    files[CFG], files[OUT], files[ST] = 'token', 'passwords', 'HTTP 200'
+    local la = LS.new({ url = 'https://map.example.com', token = 'etl.x' }, deps)
+    check('left by an ended run: removed at load', files[CFG] == nil and files[OUT] == nil and files[ST] == nil)
+    server, files[LEASE] = nil, nil
+    la:get(80, {})
+    local busy = nextId - 1
+    files[OUT] = 'half an answer'
+    la:abandon()
+    check('abandon: curl stopped, files gone', procs[busy].stopped and files[CFG] == nil and files[OUT] == nil
+        and la:status().state == 'idle')
+    la:abandon()
+    la:get(81, {})
+    check('and it asks again later', nextId == busy + 2 and la:status().state == 'busy')
+    la:abandon()
+end
+hung = nextId - 1
+
 -- ---------------------------------------------------------------- the streamer waits for the lease
 files[LEASE] = nil
 server = nil
@@ -242,6 +290,15 @@ st = s:status(1, 'A-10C_2', 'Hog11')
 local btn, state, body = U.tgp_lines(st)
 check('tab while asking', btn == 'STOP STREAM' and state == 'GETTING LEASE' and has(body, 'asking CloudTAK for a video lease'), state .. ' / ' .. body)
 check('not dead while asking', not s.dead)
+s:set_on(false)
+check('STOP while asking drops the request', procs[nextId - 1].stopped and files[CFG] == nil and s.lease:status().state == 'idle')
+s:set_on(true)
+s:tick(1, 'A-10C_2', 'Hog11')
+req = procs[nextId - 1]
+s:tick(1.5, 'F-5E-3', 'Tiger1')
+check('a jet without a pod drops it too', req.stopped and files[CFG] == nil)
+s:tick(1.6, 'A-10C_2', 'Hog11')
+req = procs[nextId - 1]
 server = function() return 0, 200, lease_json() end
 s:tick(2, 'A-10C_2', 'Hog11')
 check('stream starts on the lease', s:running() and has(procs[s.id].cmd,

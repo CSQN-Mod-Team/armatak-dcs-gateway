@@ -1361,6 +1361,7 @@ function S:stop(reason)
     self:klv_close()
     self:ingame_close()
     self.id, self.fwd, self.started = nil, nil, nil
+    if self.lease then self.lease:abandon() end
 end
 
 -- Mission end: stop, and try again (every encoder) in the next mission.
@@ -1409,7 +1410,7 @@ function S:tick(now, unit_type, unit_name)
     end
     self:ingame_probe(now, unit_type)
     if not self:wanted(unit_type) then
-        if self.id or self.rt_since then self:stop('not wanted') end
+        if self.id or self.rt_since then self:stop('not wanted') elseif self.lease then self.lease:abandon() end
         return
     end
     if self.id then

@@ -74,8 +74,12 @@ release time, rename "Unreleased" to the new version and date.
   - Checked in DCS 2.9.34, single player: A-10C II, A-10C, F/A-18C and F-16C
     (Litening), and the AH-64D's TEDAC.
   - Not tried: a multiplayer server's integrity check, VR, a flown sortie.
+- The TGP VIDEO tab says when ffmpeg is not installed, instead of pointing at
+  the monitor setup.
 - **Ka-50 and Ka-50 III** (Shkval): added from public information and not
   tested. They stream only with the capture inside DCS.
+- Closing the window takes the keyboard off the stream address boxes, and a
+  CloudTAK lease of an hour or less is used, not asked for again at once.
 - The mod now carries the Microsoft Visual C++ runtime it needs, so a missing
   or old one on your PC cannot stop it loading.
 - Known issue: the jet's direction arrow in ATAK can be off by up to about 5
