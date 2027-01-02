@@ -175,19 +175,22 @@ idm_fresh_s = 10            -- on a unit change keep an Apache IDM built less th
 cot_reply = true
 
 -- ---------------------------------------------------------------- TGP video to ATAK
--- Streams the targeting pod picture (the exported right MFCD / TEDAC; in the
--- OH-58D the mast mounted sight on the right MFD) with
--- ffmpeg, and puts the stream on the jet's CoT PPLI: in ATAK tap the jet (or
--- open the Video tool) to watch it. Nothing to set for the usual case: start
--- DCS with the "DCS - TGP stream" desktop shortcut, then in the cockpit
--- Ctrl+Shift+D > TGP VIDEO > START STREAM. See docs\tgp-video.md.
+-- Streams the targeting pod picture (the right MFCD / TEDAC; in the OH-58D the
+-- mast mounted sight on the right MFD) with ffmpeg, and puts the stream on the
+-- jet's CoT PPLI: in ATAK tap the jet (or open the Video tool) to watch it.
+-- Nothing to set for the usual case. Full gateway: start DCS with the
+-- "DCS - TGP stream" desktop shortcut. DCS Video Downlink: start DCS as usual
+-- (OH-58D: with the shortcut). Then in the cockpit Ctrl+Shift+D > TGP VIDEO >
+-- START STREAM. See docs\tgp-video.md.
 -- tgp_video = {
 --     enabled = true,                           -- false: no TGP streaming
 --     autostart = false,                        -- true: stream on every spawn, no button
 --     ffmpeg = 'auto',                          -- or 'C:\\ffmpeg\\bin\\ffmpeg.exe'
 --     url = 'udp://239.255.17.40:17400',        -- MPEG-TS multicast on the LAN (one port per jet)
 --     klv = false,                              -- true: KLV metadata (look point) in the stream
---     capture = 'ddagrab',                      -- 'ingame': capture inside DCS, no hidden screen (docs/tgp-video.md)
+--     -- capture = 'ingame',                    -- 'ingame': copied from the display inside DCS, no hidden screen
+--                                               -- (DCS Video Downlink's default). 'ddagrab': from the screen
+--                                               -- (the full gateway's default). See docs\tgp-video.md.
 --     klv_misp_time = false,                    -- true: MISP time in the KLV, not UTC
 --     klv_security = { classification = 'UNCLASSIFIED', classifying_country = 'NATO', object_countries = 'map' },
 --     -- or publish to MediaMTX / a CloudTAK video lease (SRT out, RTSP for viewers):

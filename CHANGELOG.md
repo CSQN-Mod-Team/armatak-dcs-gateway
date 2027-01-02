@@ -8,6 +8,10 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
+- **The pod video can be copied from the cockpit display inside DCS**, with no
+  hidden screen (`tgp_video = { capture = 'ingame' }`, experimental;
+  docs/tgp-video.md). Off in the full gateway, on by default in DCS Video
+  Downlink from 1.1.0.
 - **The jet's direction arrow in ATAK now points from true north.** It was
   measured from DCS's map grid, so it was off by up to about 5 degrees near
   Gudauta (28 December logs, Caucasus). Positions were right. Not yet compared
@@ -48,6 +52,28 @@ release time, rename "Unreleased" to the new version and date.
   the address, the log now says so and names the setting to change. It names
   one address a minute for each port and counts the rest. By default it still takes only this PC and
   private networks; the setup tool now says that too.
+
+## Video Downlink 1.1.0 - 2027-01-02 (prerelease)
+
+- **No hidden screen needed** in the A-10C II, A-10C, F/A-18C, F-16C and AH-64D:
+  the pod picture is copied from the cockpit display inside DCS (experimental),
+  with no virtual screen driver, monitor setup or shortcut. ffmpeg is still
+  needed. The screen is captured as before in the OH-58D, when no picture can be
+  copied, and with `tgp_video = { capture = 'ddagrab' }`.
+  - Checked in DCS 2.9.34, single player: A-10C II, A-10C, F/A-18C and F-16C
+    (Litening), and the AH-64D's TEDAC.
+  - Not tried: a multiplayer server's integrity check, VR, a flown sortie.
+- **Ka-50 and Ka-50 III** (Shkval): added from public information and not
+  tested. They stream only with the capture inside DCS.
+- The jet's direction arrow in ATAK points from true north (it was off by up to
+  about 5 degrees near Gudauta, Caucasus). Not yet compared in ATAK.
+- KLV: each packet is sent once with its sample time, under the mission ID
+  `DCS SIMULATION`, with no made-up pitch, roll or field of view. A security
+  marking (`klv_security`; `object_countries = 'map'` names every country the
+  DCS map shows) and MISP time (`klv_misp_time`) can be set.
+- The release also carries `DCS-Video-Downlink-Setup.cmd` and an Open Mod
+  Manager package (`.ozp`).
+- The live pod zoom listed under Unreleased is in the full gateway only.
 
 ## Video Downlink 1.0.1 - 2027-01-01 (prerelease)
 
