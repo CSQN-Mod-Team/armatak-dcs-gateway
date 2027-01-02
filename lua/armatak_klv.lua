@@ -48,7 +48,8 @@ local CLASSES = { UNCLASSIFIED = 1, RESTRICTED = 2, CONFIDENTIAL = 3, SECRET = 4
 -- for object_countries = 'map'. The whole map is named, not the point looked at.
 M.MAP_COUNTRIES = {
     Caucasus = 'GE', Nevada = 'US', PersianGulf = 'AE;IR;OM', Syria = 'SY;LB;CY;TR;IL;JO',
-    SinaiMap = 'EG;IL;JO;SA;PS', Falklands = 'FK;AR;CL', MarianaIslands = 'GU;MP', Normandy = 'FR;GB',
+    SinaiMap = 'EG;IL;JO;SA;PS', Falklands = 'FK;AR;CL', MarianaIslands = 'GU;MP', MarianaIslandsWWII = 'GU;MP',
+    Normandy = 'FR;GB',
     TheChannel = 'FR;GB', Kola = 'NO;SE;FI;RU', Afghanistan = 'AF', Iraq = 'IQ', GermanyCW = 'DE',
 }
 

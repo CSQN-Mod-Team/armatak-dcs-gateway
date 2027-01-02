@@ -195,7 +195,7 @@ local function of(theatre)
 end
 check('a map with one country', of('Caucasus') == 'GE', of('Caucasus'))
 check('a map with several', of('Kola') == 'NO;SE;FI;RU', of('Kola'))
-for _, t in ipairs({ 'Caucasus', 'Nevada', 'PersianGulf', 'Syria', 'SinaiMap', 'Falklands', 'MarianaIslands', 'Normandy',
+for _, t in ipairs({ 'Caucasus', 'Nevada', 'PersianGulf', 'Syria', 'SinaiMap', 'Falklands', 'MarianaIslands', 'MarianaIslandsWWII', 'Normandy',
                      'TheChannel', 'Kola', 'Afghanistan', 'Iraq', 'GermanyCW' }) do
     check('map has a country list: ' .. t, of(t) ~= nil)
 end
