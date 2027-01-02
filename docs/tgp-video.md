@@ -143,7 +143,8 @@ page is on the right MFCD goes out, so keep the TGP there.
    With the open-source driver the same commands work (`--driver vdd` forces
    it); see the next section for how it differs.
 4. Fly. `Logs\ArmaTAK-SADL.log` shows `video: streaming ...` with the ffmpeg
-   command; ffmpeg's own messages go to `Logs\ArmaTAK-TGP-ffmpeg.log`.
+   command; ffmpeg's own messages go to `Logs\ArmaTAK-TGP-ffmpeg.log`. Stream
+   passwords are taken out of both.
 
 ## The hidden screen's driver
 
@@ -309,9 +310,15 @@ tried with ATAK or in DCS.**
 - **Security marking:** none is sent unless you set all three, with two-letter
   country codes:
 
+  `classifying_country` may also be `NATO`; an object country can't be yet.
+
+  `object_countries = 'map'` names the countries of the mission's DCS map (Georgia
+  for Caucasus, several for Syria or Kola), whatever point the pod looks at. On a
+  map the gateway has no list for, no marking is sent and the log says so.
+
   ```lua
   tgp_video = { klv = true,
-      klv_security = { classification = 'UNCLASSIFIED', classifying_country = 'CA', object_countries = 'CA' } }
+      klv_security = { classification = 'UNCLASSIFIED', classifying_country = 'NATO', object_countries = 'map' } }
   ```
 
 - The stream does not yet meet STANAG 4609.
@@ -353,7 +360,7 @@ MediaMTX server that accepts any path can use `path = 'tgp-{unit}'` instead.
 
 The TGP VIDEO tab has a box for the pilot's own stream address, so a lease
 made for them needs no edit of the settings file. Paste the lease's address
-and press SAVE ADDRESS:
+and press SAVE ADDRESS (Enter in the box, or START STREAM, saves it too):
 
 - `rtsp://[user:pass@]host[:8554]/<lease path>`, as CloudTAK shows it, or
 - `srt://host[:8890]?streamid=publish:<lease path>[:user:pass]`.

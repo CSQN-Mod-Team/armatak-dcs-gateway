@@ -44,15 +44,30 @@ local function heading(v) return umap(v % 360, 0, 360, 2) end
 -- Security marking (ST 0102), only ever what the settings say.
 local CLASSES = { UNCLASSIFIED = 1, RESTRICTED = 2, CONFIDENTIAL = 3, SECRET = 4, ['TOP SECRET'] = 5 }
 
+-- The countries each DCS map covers (ISO 3166), by the mission's theatre name,
+-- for object_countries = 'map'. The whole map is named, not the point looked at.
+M.MAP_COUNTRIES = {
+    Caucasus = 'GE', Nevada = 'US', PersianGulf = 'AE;IR;OM', Syria = 'SY;LB;CY;TR;IL;JO',
+    SinaiMap = 'EG;IL;JO;SA;PS', Falklands = 'FK;AR;CL', MarianaIslands = 'GU;MP', MarianaIslandsWWII = 'GU;MP',
+    Normandy = 'FR;GB',
+    TheChannel = 'FR;GB', Kola = 'NO;SE;FI;RU', Afghanistan = 'AF', Iraq = 'IQ', GermanyCW = 'DE',
+}
+
 -- cfg = { classification, classifying_country, object_countries } with ISO
--- 3166 two-letter codes (several object countries: 'CA;US'). -> a clean copy,
--- or nil when any of the three is missing or wrong: a marking is not guessed.
-function M.security(cfg)
+-- 3166 two-letter codes (several object countries: 'CA;US'); the classifying
+-- country may also be 'NATO', and object_countries may be 'map'. -> a clean
+-- copy, or nil when any of the three is missing or wrong: a marking is not
+-- guessed. nil, 'map' when only the map's countries are not known.
+function M.security(cfg, theatre)
     if type(cfg) ~= 'table' then return nil end
     local class = tostring(cfg.classification or ''):upper()
     local by = tostring(cfg.classifying_country or ''):upper()
     local of = tostring(cfg.object_countries or ''):upper()
-    if not CLASSES[class] or not by:match('^%a%a$') then return nil end
+    if not CLASSES[class] or not (by == 'NATO' or by:match('^%a%a$')) then return nil end
+    if of == 'MAP' then
+        of = M.MAP_COUNTRIES[theatre or '']
+        if not of then return nil, 'map' end
+    end
     for c in (of .. ';'):gmatch('([^;]*);') do
         if not c:match('^%a%a$') then return nil end
     end
@@ -61,10 +76,11 @@ end
 
 local function item(tag, value) return string.char(tag, #value) .. value end
 
--- The local set inside tag 48. Country codes: ISO 3166 two-letter (method 1);
--- the object countries are UTF-16, the rest ASCII; version ST 0102.12.
+-- The local set inside tag 48. Country codes: ISO 3166 two-letter (method 1),
+-- or for a NATO classifying country ISO 3166 mixed (11); the object countries are UTF-16, the rest ASCII; version ST 0102.12.
 local function securitySet(s)
-    return item(1, string.char(CLASSES[s.classification])) .. item(2, '\1') .. item(3, '//' .. s.classifying_country)
+    local method = #s.classifying_country == 4 and '\11' or '\1'
+    return item(1, string.char(CLASSES[s.classification])) .. item(2, method) .. item(3, '//' .. s.classifying_country)
         .. item(12, '\1') .. item(13, (s.object_countries:gsub('.', '\0%0'))) .. item(22, be(12, 2))
 end
 

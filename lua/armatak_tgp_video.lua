@@ -113,6 +113,7 @@ M.DEFAULTS = {
     -- The security marking in the KLV (ST 0102). Nothing is sent without all
     -- three:  { classification = 'UNCLASSIFIED', classifying_country = 'CA',
     --           object_countries = 'CA' }
+    -- object_countries = 'map': the countries the mission's map covers.
     klv_security = nil,
     restart_s = 5,              -- restart a stream that stopped (1 at least; the wait doubles, to a minute, while it stops at once)
     -- A stream that stops sooner is tried again with the next encoder ('auto')
@@ -647,6 +648,10 @@ function M.new(user, native, log, dirs)
                           last_why = nil, on = o.autostart == true }, S)
     self.user_mediamtx = o.mediamtx      -- what the settings say, before any lease
     local d = dirs or {}
+    -- logs from earlier versions, before ffmpeg is started
+    for _, p in ipairs({ o.log_path or '', self:klv_log_path() }) do
+        if M.scrub(p) then self.log('video: took stream passwords out of ' .. p) end
+    end
     self:address_load()
     self:klv_load()
     -- The pilot's own address (a lease path pasted into mediamtx, or a url)
@@ -924,12 +929,12 @@ function S:klv_open(ro)
         self:klv_note('klv: ' .. self.klv_fail)
         return ro
     end
-    local security = K.security(ro.klv_security)
-    if ro.klv_security and not security then
+    local security, why = K.security(ro.klv_security)
+    if ro.klv_security and not security and why ~= 'map' then
         self.log('video: klv_security needs classification, classifying_country and object_countries; no marking is sent')
     end
     self.klv = { id = id, K = K, next = 0, forward = srt and M.forward_command(ro, outPort) or nil,
-                 security = security, core_id = self:klv_core_id() }
+                 marking = ro.klv_security, core_id = self:klv_core_id() }
     self.log('video: KLV metadata on' .. (srt and ', through a second ffmpeg' or (', to ' .. host .. ':' .. port)))
     local r = {}
     for k, v in pairs(ro) do r[k] = v end
@@ -987,6 +992,22 @@ function S:forget_view()
     if self.dirs and self.dirs.apache then self.dirs.apache:forget() end
 end
 
+-- The marking for this sample. With object_countries = 'map' it follows the
+-- mission's theatre (dirs.theatre), so it is worked out each time.
+function S:klv_security()
+    local d, theatre, m = self.dirs or {}, nil, self.klv.marking
+    local onMap = type(m) == 'table' and tostring(m.object_countries):lower() == 'map'
+    if onMap and type(d.theatre) == 'function' then
+        local ok, t = pcall(d.theatre)
+        if ok and type(t) == 'string' then theatre = t end
+    end
+    local security, why = self.klv.K.security(self.klv.marking, theatre)
+    if why == 'map' then
+        self:klv_note('klv: no marking is sent: ' .. (theatre and ('no country list for the map ' .. theatre) or 'the map is not known yet'))
+    end
+    return security
+end
+
 -- Is it time for new metadata?
 function S:klv_due(now) return self.id ~= nil and self.klv ~= nil and now >= self.klv.next end
 
@@ -1003,7 +1024,7 @@ function S:klv_update(now, pos, spi, utc)
     local us = utc and utc * 1000000 or (self.N.utc_us and self.N.utc_us()) or os.time() * 1000000
     local f = {
         time_us = math.floor(us + 0.5),
-        mission_id = K.MISSION_ID, security = self.klv.security, core_id = self.klv.core_id,
+        mission_id = K.MISSION_ID, security = self:klv_security(), core_id = self.klv.core_id,
         platform = self.unit_type, sensor = self.unit_type == 'OH58D' and 'MMS' or 'TGP',
         coordinates = 'Geodetic WGS84',
         platform_heading = pos.heading_deg,
@@ -1280,12 +1301,34 @@ function S:tick(now, unit_type, unit_name)
 end
 
 -- The ffmpeg command as it may be logged: without the publish password
--- (SRT streamid=publish:path:user:pass, or user:pass@host in any URL).
+-- (SRT streamid=publish:path:user:pass, user:pass@host, or ?pass= and the like
+-- in any URL). src\redact.h does the same to what ffmpeg itself prints.
+local SECRET_KEYS = { pass = true, passphrase = true, password = true, pwd = true, token = true }
 function M.redact(cmd)
     cmd = tostring(cmd)
     cmd = cmd:gsub('(streamid=publish:[^:%s"&]*:[^:%s"&]*:)[^%s"&]+', '%1***')
-    cmd = cmd:gsub('(%a[%w+.-]*://[^/%s"@:]*:)[^/%s"@]+@', '%1***@')
+    cmd = cmd:gsub('(%a[%w+.-]*://[^/%s"@:?#]*:)[^/%s"?#]+@', '%1***@')
+    cmd = cmd:gsub('([?&](%a+)=)([^%s"&]+)', function(head, key)
+        if SECRET_KEYS[key:lower()] then return head .. '***' end
+    end)
     return cmd
+end
+
+-- Takes the passwords out of a log that is already on the disk: one written
+-- before ffmpeg's output was filtered holds them in full.
+function M.scrub(path)
+    if type(path) ~= 'string' or path == '' then return false end
+    local f = io.open(path, 'rb')
+    if not f then return false end
+    local text = f:read('*a')
+    f:close()
+    local clean = M.redact(text or '')
+    if clean == (text or '') then return false end
+    f = io.open(path, 'wb')
+    if not f then return false end
+    f:write(clean)
+    f:close()
+    return true
 end
 
 -- Extra CoT detail for the jet's PPLI. spi: the gateway's SPI snapshot (any

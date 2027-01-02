@@ -287,7 +287,7 @@ function Read-Answers([bool]$keepSettings) {
     $shortcutBox = Add-Control CheckBox @{ Name = 'shortcut'; Text = 'Desktop shortcut to start the hub'; Checked = [bool]$Shortcut }
     $autoBox = Add-Control CheckBox @{ Name = 'autostart'; Text = 'Start the hub when I sign in to Windows'; Checked = [bool]$AutoStart }
     $startBox = Add-Control CheckBox @{ Name = 'start'; Text = 'Start the hub now'; Checked = [bool]$Start }
-    Add-Label 'Anyone who can reach TCP 8087 or UDP 17200 can send 9-lines to your jets. To limit who can, see "Who can task the jets" in docs\hub.md.'
+    Add-Label 'Only this PC and private networks can send 9-lines at first. To let JTACs in over the internet, see "Who can task the jets" in docs\hub.md.'
     $buttons = New-Object Windows.Forms.FlowLayoutPanel -Property @{ AutoSize = $true; FlowDirection = 'LeftToRight'; Margin = New-Object Windows.Forms.Padding(0, 10, 0, 0) }
     $ok = New-Object Windows.Forms.Button -Property @{ Text = 'Set up'; DialogResult = 'OK'; AutoSize = $true }
     $cancel = New-Object Windows.Forms.Button -Property @{ Text = 'Cancel'; DialogResult = 'Cancel'; AutoSize = $true }
@@ -464,6 +464,7 @@ try {
     if ($Firewall) { Add-FirewallRules }
     else { [void]$script:todo.Add("Open TCP 17300, TCP 8087 and UDP 17200 in this PC's firewall.") }
     [void]$script:todo.Add('If this PC is behind a router, forward TCP 17300, TCP 8087 and UDP 17200 to it.')
+    [void]$script:todo.Add('If JTACs connect over the internet, list their addresses in sadl-hub.toml. See "Who can task the jets" in docs\hub.md.')
     if ($DcsServer -ne 'later') { [void]$script:todo.Add('For F10 marks to jets without the mod, add net.allow_dostring_in = { "mission" } to the DCS server''s Config\autoexec.cfg.') }
 
     if ($Start) {
