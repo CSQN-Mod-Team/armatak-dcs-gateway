@@ -10,12 +10,15 @@ release time, rename "Unreleased" to the new version and date.
 
 - TGP VIDEO tab: a DISPLAY button picks which of the jet's displays is
   streamed, for cockpits set up differently. Remembered per aircraft and seat.
+  With screen capture, a display your monitor setup does not export is not
+  streamed: the usual one is, and the tab says so.
   The map cone and the KLV follow the pod's zoom on the picked display too
   (not yet tried in DCS).
 - Multicrew: the second crew member of a two-seat aircraft can stream from
   their own PC. Their feed is a contact of its own in ATAK
-  (`<callsign> CPG`, `RIO`, `WSO`), so both can stream at once. Not yet tried
-  with two PCs.
+  (`<callsign> CPG`, `RIO`, `WSO`), so both can stream at once. A 9-line sent
+  to that contact reaches the jet through the first seat's gateway. Not yet
+  tried with two PCs.
 - **The jet's direction arrow in ATAK now points from true north.** It was
   measured from DCS's map grid, so it was off by up to about 5 degrees near
   Gudauta (28 December logs, Caucasus). Positions were right. Not yet compared
