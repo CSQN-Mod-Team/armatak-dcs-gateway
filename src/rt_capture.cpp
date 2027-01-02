@@ -569,7 +569,7 @@ int l_open(lua_State* L) {
     for (int i = 0; i < 4; ++i) w.crop[i] = static_cast<float>(luaL_checknumber(L, 2 + i));
     w.fps = static_cast<int>(luaL_optnumber(L, 6, 25));
     if (w.fps < 1 || w.fps > 60) w.fps = 25;
-    w.under = luaL_optstring(L, 7, "");
+    w.under = luaL_optlstring(L, 7, "", nullptr);
     if (w.under.size() > 120) w.under.clear();
     if (w.names.empty()) return refuse(L, "no display picture name");
     if (g_faulted.load()) return refuse(L, "the capture hit a fault and is off until DCS restarts");
