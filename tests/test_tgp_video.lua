@@ -1000,6 +1000,31 @@ do
     check('ka50 never films the right MFCD instead', #started == 0 and opened == 1, #started)
     s:stop('test')
 
+    -- the F-15E and AV-8B: the targeting pod's own picture, inside DCS only
+    local U = require('armatak_dl_ui')
+    for _, j in ipairs({ { 'F-15ESE', 'mfd2', 'F-15E' }, { 'AV8BNA', 'mfd1', 'AV-8B' } }) do
+        state, started, opened = 'ok', {}, 0
+        s = new({})
+        s:tick(0, j[1])
+        check(j[3] .. ' asks for the pod picture', N_args[1] == j[2] and N_args[7] == '' and #started == 1
+            and has(started[1].cmd, 'pipe:0'), tostring(N_args[1]))
+        local _, _, t = U.tgp_lines(s:status(0, j[1]))
+        check(j[3] .. ' window', has(t, 'Aircraft: ' .. j[3]) and has(t, 'without the display') and not has(t, 'Keep the TGP page'), t)
+        s:stop('test')
+        local sc = TV.new({ autostart = true }, N, function() end, dirs)
+        local _, _, st = U.tgp_lines(sc:status(0, j[1]))
+        check(j[3] .. ' is not offered when the screen is captured', not sc:supports(j[1])
+            and has(st, 'only with the capture inside DCS') and not has(st, 'has no TGP stream'), st)
+        -- a capture that fails has no screen to go to: nothing else is ever filmed
+        state, started = 'failed', {}
+        s = new({})
+        s:tick(0, j[1])
+        local now = s:status(0, j[1])
+        check(j[3] .. ' never films another display', #started == 0 and s.dead and has(now.why, 'no screen area is known')
+            and now.region_why == nil and now.ingame_why ~= nil, now.why)
+        s:stop('test')
+    end
+
     -- an aircraft it is not set up for
     state, started, opened = 'ok', {}, 0
     s = new({})

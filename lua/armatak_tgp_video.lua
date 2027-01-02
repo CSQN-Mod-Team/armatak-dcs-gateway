@@ -47,6 +47,9 @@ M.DEFAULTS = {
         ['FA-18C_hornet'] = { targets = 'RMDI_Bake_SRC,RMDI_Bake' },             -- right DDI
         ['F-16C_50'] = { targets = 'MFD_LCD_F16_RIGHT_SRC,MFD_LCD_F16_RIGHT', under = 'mfd1' },  -- right MFD; mfd1 is its sensor picture
         ['AH-64D_BLK_II'] = { targets = 'TEDAC_LCD_AH64_SRC,TEDAC_LCD_AH64', under = 'mfd1' },   -- the CPG's TEDAC; mfd1 as above
+        -- the targeting pod's own picture: the display's symbols are in no picture found
+        ['F-15ESE'] = { targets = 'mfd2' },
+        ['AV8BNA'] = { targets = 'mfd1' },
         -- not tested, from public sources: the Shkval (mfd1 is the ABRIS map)
         ['Ka-50'] = { targets = 'mfd0' },
         ['Ka-50_3'] = { targets = 'mfd0' },
@@ -75,10 +78,11 @@ M.DEFAULTS = {
     -- The exported viewport that shows the pod (A-10C II, F/A-18C, F-16C:
     -- the right MFCD/DDI/MFD; AH-64D: the CPG's TEDAC, else the right MPD;
     -- OH-58D: the right MFD with the mast mounted sight on it, else the left).
-    -- The Ka-50's right MFCD is its map, so it is never used there.
+    -- The Ka-50's right MFCD is its map, so it is never used there. No screen
+    -- area is known for the F-15E and AV-8B.
     viewport = { default = { 'RIGHT_MFCD' }, ['AH-64D_BLK_II'] = { 'TEDAC', 'RIGHT_MFCD' },
                  OH58D = { 'RIGHT_MFCD', 'LEFT_MFCD' }, ['Ka-50'] = { 'Shkval', 'LEFT_MFCD' },
-                 ['Ka-50_3'] = { 'Shkval', 'LEFT_MFCD' } },
+                 ['Ka-50_3'] = { 'Shkval', 'LEFT_MFCD' }, ['F-15ESE'] = {}, ['AV8BNA'] = {} },
     -- The display's real shape (width / height) where it is not the shape of
     -- the exported rectangle: the OH-58D's MFD is 4:3 and DCS stretches it
     -- over a square export. The stream is scaled back to this shape.
@@ -87,9 +91,10 @@ M.DEFAULTS = {
     sensor_name = { default = 'TGP', OH58D = 'MMS' },
     aircraft = {},              -- fixed region per type, e.g. { ['FA-18C_hornet'] = { x = 1920, y = 0, w = 640, h = 640 } }
     -- Stream only in these aircraft (DCS type names).
-    types = { 'A-10C_2', 'A-10C', 'FA-18C_hornet', 'F-16C_50', 'AH-64D_BLK_II', 'OH58D', 'Ka-50', 'Ka-50_3' },
+    types = { 'A-10C_2', 'A-10C', 'FA-18C_hornet', 'F-16C_50', 'AH-64D_BLK_II', 'OH58D', 'F-15ESE', 'AV8BNA',
+              'Ka-50', 'Ka-50_3' },
     -- of those, the ones streamed only with capture = 'ingame': no screen area is known for them
-    ingame_only = { ['Ka-50'] = true, ['Ka-50_3'] = true },
+    ingame_only = { ['Ka-50'] = true, ['Ka-50_3'] = true, ['F-15ESE'] = true, ['AV8BNA'] = true },
     fps = 25,
     height = 480,               -- output picture height (width keeps the aspect)
     bitrate_k = 1500,
@@ -339,6 +344,7 @@ function M.region_for(o, unit_type, dirs)
     if r == 'auto' or r == nil then
         local vp = o.viewport or {}
         local names = type(vp) == 'string' and { vp } or vp[unit_type] or vp.default or { 'RIGHT_MFCD' }
+        if #names == 0 then return nil, 'no screen area is known for this aircraft' end
         if not dirs or not dirs.writedir then return nil, 'region auto: no Saved Games path' end
         local why
         r, why = M.monitor_viewport(names, dirs.writedir, dirs.installdir, dirs.read)
@@ -1288,6 +1294,11 @@ function S:status(now, unit_type, unit_name)
         return st
     end
     st.ingame_why = self:ingame_type(unit_type) and self.rt_why or nil
+    -- with no screen area for it, there is nothing to set up either
+    if unit_type and (self.o.ingame_only or {})[unit_type] then
+        st.needs_ingame = self.o.capture ~= 'ingame' or nil
+        return st
+    end
     -- A screen to set up is only news for a jet that can stream, and before a
     -- slot only where the screen is what gets captured.
     if (unit_type and not st.supported) or (not unit_type and self.o.capture == 'ingame') then return st end
