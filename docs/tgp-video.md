@@ -200,7 +200,9 @@ e.U.). Then the installer would need no download.
 
 With `capture = 'ingame'` the gateway copies the picture of the A-10C II's MFCDs
 from graphics memory inside DCS, so the stream needs no hidden screen, monitor
-setup or second display. It is a prototype and **not yet proven in DCS**.
+setup or second display. It is a prototype, tried once in single player (DCS
+2.9.34.31370): the TGP page streamed at 25 fps, and DCS ran about 7 % fewer
+frames per second while streaming.
 
 - A-10C II only (`ingame_types`). Other aircraft are filmed from the screen.
 - The TGP must be on the **right** MFCD (`ingame_crop`).
@@ -211,8 +213,8 @@ setup or second display. It is a prototype and **not yet proven in DCS**.
   DCS restarts.
 - Whether a server's integrity check accepts it is **not known**. The gateway
   does nothing to get round one.
-- The picture's name inside DCS (`ingame_targets`) is not yet confirmed.
-  `ingame_probe = true` writes the pictures it finds, and the names DCS asks
+- The picture is `ccMFCD_Bake_SRC` (`ingame_targets`), 1280x640, both MFCDs
+  side by side. `ingame_probe = true` writes the pictures it finds, and the names DCS asks
   for, as pictures to `Saved Games\DCS\Logs\ArmaTAK-TGP-rt` and as lines in the
   gateway log. Those pictures come from DCS: do not share or publish them.
 

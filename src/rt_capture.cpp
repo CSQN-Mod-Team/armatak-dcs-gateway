@@ -304,7 +304,7 @@ void probe(Render& r, const std::string& dir, const std::vector<std::string>& na
     int saved = 0;
     for (const auto& n : names) {
         ComPtr<ID3D11Texture2D> tex;
-        if (const char* why = target(r, api, n.c_str(), tex)) { l16_logf("rt probe: %s: %s", n.c_str(), why); return; }
+        if (const char* why = target(r, api, n.c_str(), tex)) { l16_logf("rt probe: %s: %s", n.c_str(), why); continue; }   // others may still do
         if (!tex) continue;
         D3D11_TEXTURE2D_DESC d{};
         tex->GetDesc(&d);
