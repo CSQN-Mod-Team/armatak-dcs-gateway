@@ -143,7 +143,8 @@ page is on the right MFCD goes out, so keep the TGP there.
    With the open-source driver the same commands work (`--driver vdd` forces
    it); see the next section for how it differs.
 4. Fly. `Logs\ArmaTAK-SADL.log` shows `video: streaming ...` with the ffmpeg
-   command; ffmpeg's own messages go to `Logs\ArmaTAK-TGP-ffmpeg.log`.
+   command; ffmpeg's own messages go to `Logs\ArmaTAK-TGP-ffmpeg.log`. Stream
+   passwords are taken out of both.
 
 ## The hidden screen's driver
 
@@ -218,6 +219,7 @@ e.U.). Then the installer would need no download.
 | `encoder` | `'auto'` | tries `h264_nvenc`, `h264_amf`, `h264_qsv`, `libx264` in turn |
 | `types` | A-10C II, A-10C, F/A-18C, F-16C, AH-64D, OH-58D | aircraft that stream |
 | `sensor`, `sensor_fov` | `true`, `4` | `<sensor>` line of sight while the TGP owns the SPI |
+| `klv` | `false` | put KLV metadata into a `udp://` or `srt://` (video lease) stream; the KLV MARKER button in the window overrides it (below) |
 | `alias` | `'<callsign> TGP'` (OH-58D `MMS`) | name of the feed in ATAK |
 | `mediamtx` | `nil` | publish to a MediaMTX server (below); sets `url` and `advertise_url` |
 | `cloudtak` | `nil` | get a CloudTAK video lease with your own API token when you press START (below) |
@@ -264,6 +266,40 @@ Give each jet on the same network its own port (or path). Multicast over
 Wi-Fi drops packets at higher bitrates; use unicast or RTSP for a phone on
 Wi-Fi.
 
+### KLV metadata (look-point marker)
+
+Press **KLV MARKER** on the TGP VIDEO tab of the composer window (Ctrl+Shift+D).
+The choice is kept for later DCS starts in
+`Saved Games\DCS\Config\ArmaTAK-TGP-klv.txt`, and a running stream restarts
+with or without it. To set it in the settings file instead:
+
+```lua
+tgp_video = { klv = true }
+```
+
+A choice made with the button is used before the settings file. The stream then also carries MISB ST 0601 metadata, five updates a second:
+the time, the jet's position, altitude and heading, and, while the TGP owns
+the SPI (A-10C II), the pod's angles, slant range and the ground point at the
+centre of the picture. ATAK's manual says its video player can mark that
+point on the map and lock on to it, for live **UDP** streams with KLV; a video
+lease is watched over RTSP, so ATAK may not show the marker there. **Not yet
+tried with ATAK or in DCS.**
+
+- `udp://` addresses (the default multicast, or unicast to one EUD) and
+  `srt://` ones (a video lease, MediaMTX). Your own `rtsp://` or `rtmp://`
+  address goes out without it.
+- ffmpeg can't mux live KLV itself, so it sends to a port on this PC and the
+  gateway's DLL adds the metadata and sends the stream on. For SRT a second
+  ffmpeg takes it from the DLL and publishes it without encoding it again
+  (its messages: `Logs\ArmaTAK-TGP-ffmpeg-klv.log`).
+- A MediaMTX server must be new enough to pass KLV on (1.22.1, which
+  CloudTAK's media-infra builds, does).
+- Pitch and roll are sent as 0 and the pod's angles are given from a level
+  jet: the gateway does not read the attitude.
+- The field of view is `sensor_fov`, not the pod's real zoom, and the picture's
+  corners are not sent.
+- Positions are in the same map frame as the jet's CoT.
+
 ### MediaMTX / CloudTAK video server
 
 To reach ATAK, WinTAK and TABTAK users anywhere (and the Arma side through
@@ -300,7 +336,7 @@ MediaMTX server that accepts any path can use `path = 'tgp-{unit}'` instead.
 
 The TGP VIDEO tab has a box for the pilot's own stream address, so a lease
 made for them needs no edit of the settings file. Paste the lease's address
-and press SAVE ADDRESS:
+and press SAVE ADDRESS (Enter in the box, or START STREAM, saves it too):
 
 - `rtsp://[user:pass@]host[:8554]/<lease path>`, as CloudTAK shows it, or
 - `srt://host[:8890]?streamid=publish:<lease path>[:user:pass]`.

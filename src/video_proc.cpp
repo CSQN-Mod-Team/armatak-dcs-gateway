@@ -8,6 +8,11 @@
 //   proc_quit(id [, grace_ms])                   -- presses 'q' (ffmpeg: finish and
 //            exit) and returns at once; a child still there after grace_ms (10000)
 //            is terminated with exit code PROC_KILLED. Poll proc_alive for the end.
+//   id, local_port, port = klv_start(host, port [, ttl [, iface]])  -- the KLV
+//            relay (klv_relay.h): ffmpeg sends to 127.0.0.1:local_port; port 0:
+//            a free port on this PC is chosen and returned
+//   klv_set(id, packet)                          -- the metadata to put in
+//   klv_stop(id)
 //
 // ffmpeg is asked to quit, not killed, because a kill takes its GPU work (the
 // NVENC session and the Desktop Duplication capture) away in the middle: the
@@ -15,7 +20,7 @@
 //
 // Every child goes into one job object with KILL_ON_JOB_CLOSE, so ffmpeg dies
 // with DCS even when DCS crashes. The child inherits only its own stdin (NUL, or
-// the pipe) and stdout/stderr (the log file): not the gateway's sockets.
+// the pipe) and stdout/stderr (a pipe into the log file, or NUL): not the gateway's sockets.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <dxgi.h>
@@ -25,6 +30,8 @@
 #include <string>
 #include <vector>
 #include "../recon/lua51.h"
+#include "klv_relay.h"
+#include "redact.h"
 
 extern "C" __declspec(dllimport) const char* luaL_optlstring(lua_State*, int, const char*, size_t*);
 extern "C" __declspec(dllimport) void lua_rawseti(lua_State*, int, int);
@@ -32,14 +39,19 @@ void l16_logf(const char* fmt, ...);   // armatak_sadl.cpp (the gateway log)
 
 namespace {
 
-struct Child { HANDLE process; DWORD pid; HANDLE keys; };   // keys: our end of its stdin, or null
+// keys: our end of its stdin, or null. drain: the thread that writes its log, or null.
+struct Child { HANDLE process; DWORD pid; HANDLE keys; HANDLE drain; };
 constexpr UINT PROC_KILLED = 1000;
 constexpr DWORD QUIT_GRACE_MS = 10000;
 constexpr DWORD SHUTDOWN_GRACE_MS = 1500;
+constexpr DWORD DRAIN_MS = 500;
 std::mutex g_mx;
 std::map<int, Child> g_children;
 int g_nextId = 1;
 HANDLE g_job = nullptr;
+// Raw pointers on purpose: at process exit without a lua_close the relay
+// threads are already gone, and destroying a joinable std::thread terminates.
+std::map<int, klv::Relay*> g_relays;
 
 std::wstring widen(const char* s) {
     if (!s || !*s) return std::wstring();
@@ -72,6 +84,7 @@ HANDLE inheritable(HANDLE h) {
 
 void closeChild(Child& c) {
     if (c.keys) CloseHandle(c.keys);
+    if (c.drain) CloseHandle(c.drain);     // it ends by itself when the child's pipe closes
     CloseHandle(c.process);
 }
 
@@ -91,6 +104,60 @@ DWORD WINAPI watchQuit(void* arg) {
     CloseHandle(w->process);
     delete w;
     return 0;
+}
+
+// The child prints into a pipe and this thread writes the log, so that a stream
+// password never reaches the disk (redact.h). Whole lines only: a password cut
+// in two by a read would not be seen.
+struct Drain { HANDLE pipe, file; };
+
+void writeLog(HANDLE file, const std::string& text) {
+    const std::string clean = redact::secrets(text);
+    DWORD n = 0;
+    WriteFile(file, clean.data(), static_cast<DWORD>(clean.size()), &n, nullptr);
+}
+
+DWORD WINAPI drainLog(void* arg) {
+    Drain* d = static_cast<Drain*>(arg);
+    std::string held;
+    char buf[4096];
+    DWORD n = 0;
+    while (ReadFile(d->pipe, buf, sizeof buf, &n, nullptr) && n) {
+        held.append(buf, n);
+        size_t cut = held.find_last_of("\r\n");
+        if (cut == std::string::npos && held.size() > 65536) cut = held.size() - 1;
+        if (cut == std::string::npos) continue;
+        writeLog(d->file, held.substr(0, cut + 1));
+        held.erase(0, cut + 1);
+    }
+    if (!held.empty()) writeLog(d->file, held);
+    CloseHandle(d->pipe);
+    CloseHandle(d->file);
+    delete d;
+    return 0;
+}
+
+// The handle a child gets as stdout and stderr to have them logged in logPath,
+// and the thread that does it. NUL (and no thread) without a path, or when any
+// step fails: an unfiltered log is never the fallback.
+HANDLE logTo(const std::wstring& logPath, SECURITY_ATTRIBUTES& sa, HANDLE& drain) {
+    drain = nullptr;
+    HANDLE read = nullptr, write = nullptr;
+    if (!logPath.empty() && CreatePipe(&read, &write, &sa, 0)) {
+        SetHandleInformation(read, HANDLE_FLAG_INHERIT, 0);   // our end stays here
+        HANDLE file = CreateFileW(logPath.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                  OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file != INVALID_HANDLE_VALUE) {
+            Drain* d = new Drain{ read, file };
+            drain = CreateThread(nullptr, 0, drainLog, d, 0, nullptr);
+            if (drain) return write;
+            delete d;
+            CloseHandle(file);
+        }
+        CloseHandle(read);
+        CloseHandle(write);
+    }
+    return CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, nullptr);
 }
 
 int pushErr(lua_State* L, const char* what) {
@@ -117,13 +184,8 @@ int l_proc_start(lua_State* L) {
     if (keysEnd) SetHandleInformation(keysEnd, HANDLE_FLAG_INHERIT, 0);   // our end stays here
     if (in == INVALID_HANDLE_VALUE)
         in = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, nullptr);
-    HANDLE out = INVALID_HANDLE_VALUE;
-    if (!logPath.empty()) {
-        out = CreateFileW(logPath.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
-                          OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    }
-    if (out == INVALID_HANDLE_VALUE)
-        out = CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, nullptr);
+    HANDLE drain = nullptr;
+    HANDLE out = logTo(logPath, sa, drain);
     inheritable(in);
     inheritable(out);
 
@@ -155,8 +217,13 @@ int l_proc_start(lua_State* L) {
     DWORD err = GetLastError();
     if (haveAttrs) DeleteProcThreadAttributeList(attrs);
     CloseHandle(in);
-    CloseHandle(out);
-    if (!ok) { if (keysEnd) CloseHandle(keysEnd); SetLastError(err); return pushErr(L, haveAttrs ? "CreateProcess" : "handle list"); }
+    CloseHandle(out);        // the child holds the only other end, so the thread sees it end
+    if (!ok) {
+        if (keysEnd) CloseHandle(keysEnd);
+        if (drain) CloseHandle(drain);
+        SetLastError(err);
+        return pushErr(L, haveAttrs ? "CreateProcess" : "handle list");
+    }
 
     HANDLE j = job();
     if (!j || !AssignProcessToJobObject(j, pi.hProcess))
@@ -166,7 +233,7 @@ int l_proc_start(lua_State* L) {
 
     std::lock_guard<std::mutex> lk(g_mx);
     int id = g_nextId++;
-    g_children[id] = Child{ pi.hProcess, pi.dwProcessId, keysEnd };
+    g_children[id] = Child{ pi.hProcess, pi.dwProcessId, keysEnd, drain };
     lua_pushinteger(L, id);
     lua_pushinteger(L, static_cast<lua_Integer>(pi.dwProcessId));
     return 2;
@@ -267,6 +334,46 @@ int l_display_outputs(lua_State* L) {
     return 1;
 }
 
+int l_klv_start(lua_State* L) {
+    const char* host = luaL_checklstring(L, 1, nullptr);
+    int port = static_cast<int>(luaL_checknumber(L, 2));
+    const int ttl = static_cast<int>(luaL_optnumber(L, 3, 1));
+    const char* iface = luaL_optlstring(L, 4, "", nullptr);
+    int local = 0;
+    std::string err;
+    klv::Relay* r = klv::open(host, port, ttl, iface, local, err);
+    if (!r) { lua_pushnil(L); lua_pushstring(L, err.c_str()); return 2; }
+    std::lock_guard<std::mutex> lk(g_mx);
+    int id = g_nextId++;
+    g_relays[id] = r;
+    lua_pushinteger(L, id);
+    lua_pushinteger(L, local);
+    lua_pushinteger(L, port);
+    return 3;
+}
+
+int l_klv_set(lua_State* L) {
+    int id = static_cast<int>(luaL_checknumber(L, 1));
+    size_t n = 0;
+    const char* s = luaL_checklstring(L, 2, &n);
+    std::lock_guard<std::mutex> lk(g_mx);
+    auto it = g_relays.find(id);
+    if (it != g_relays.end()) klv::set(it->second, std::string(s, n));
+    lua_pushboolean(L, it != g_relays.end());
+    return 1;
+}
+
+int l_klv_stop(lua_State* L) {
+    int id = static_cast<int>(luaL_checknumber(L, 1));
+    std::lock_guard<std::mutex> lk(g_mx);
+    auto it = g_relays.find(id);
+    if (it == g_relays.end()) { lua_pushboolean(L, 0); return 1; }
+    klv::close(it->second);
+    g_relays.erase(it);
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
 }  // namespace
 
 // Stops every child (gateway shutdown): those that take keys get
@@ -280,15 +387,19 @@ void proc_stop_all() {
         ULONGLONG now = GetTickCount64();
         DWORD left = asked[kv.first] && now < end ? static_cast<DWORD>(end - now) : 0;
         if (WaitForSingleObject(kv.second.process, left) == WAIT_TIMEOUT) TerminateProcess(kv.second.process, 0);
+        if (kv.second.drain) WaitForSingleObject(kv.second.drain, DRAIN_MS);   // its last lines
         closeChild(kv.second);
     }
     g_children.clear();
+    for (auto& kv : g_relays) klv::close(kv.second);
+    g_relays.clear();
 }
 
 void proc_open(lua_State* L) {
     static const luaL_Reg fns[] = {
         {"proc_start", l_proc_start}, {"proc_alive", l_proc_alive}, {"proc_stop", l_proc_stop},
         {"proc_quit", l_proc_quit},
+        {"klv_start", l_klv_start}, {"klv_set", l_klv_set}, {"klv_stop", l_klv_stop},
         {"display_outputs", l_display_outputs},
         {nullptr, nullptr}};
     luaL_register(L, "armatak_sadl", fns);

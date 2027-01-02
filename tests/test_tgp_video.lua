@@ -742,6 +742,25 @@ red = TV.redact('ffmpeg -i x -f rtsp rtsp://rob:s3cret@host:8554/hog11')
 check('URL password redacted', not has(red, 's3cret') and has(red, 'rtsp://rob:***@host:8554/hog11'), red)
 check('nothing to redact', TV.redact('ffmpeg -i x udp://239.1.1.1:5000?pkt_size=1316') == 'ffmpeg -i x udp://239.1.1.1:5000?pkt_size=1316')
 
+red = TV.redact('Error opening output file rtmp://h/p?user=rob&pass=s3cret.')
+check('query password redacted', not has(red, 's3cret') and has(red, 'user=rob&pass=***'), red)
+red = TV.redact('rtsp://rob:s3@cret@host/p')
+check('an @ in a password', red == 'rtsp://rob:***@host/p', red)
+
+-- a log an earlier version wrote, passwords and all
+local logp = os.tmpname()
+local lf = io.open(logp, 'wb')
+lf:write('Error opening output srt://h:8890?streamid=publish:p:rob:s3cret&pkt_size=1316: Input/output error\r\n')
+lf:close()
+check('old log scrubbed', TV.scrub(logp))
+lf = io.open(logp, 'rb')
+red = lf:read('*a')
+lf:close()
+check('old log keeps the rest', red == 'Error opening output srt://h:8890?streamid=publish:p:rob:***&pkt_size=1316: Input/output error\r\n', red)
+check('a clean log is left alone', not TV.scrub(logp))
+os.remove(logp)
+check('no log, nothing to do', not TV.scrub(logp) and not TV.scrub('') and not TV.scrub(nil))
+
 -- ---------------------------------------------------------------- the TGP tab's own stream address
 local m, mw = TV.parse_address('  rtsp://map.example.com:8554/3f2b8c1e-aaaa-bbbb-cccc-0123456789ab \n')
 check('address: plain rtsp', m and m.host == 'map.example.com' and m.rtsp_port == 8554

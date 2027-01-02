@@ -114,6 +114,8 @@ out\lua_host.exe tests\test_format.lua .      # formatter + JSON (DCS's lua.dll)
 out\lua_host.exe tests\test_hook_logic.lua .  # hook logic, mocked DCS
 out\lua_host.exe tests\test_native.lua .      # the real DLL: UDP, safe failures
 out\lua_host.exe tests\test_composer.lua .    # composer: coordinates, messages, chat envelopes
+out\lua_host.exe tests\test_cot_out.lua .     # CoT output: the jet's PPLI and SPI XML, over multicast loopback
+out\lua_host.exe tests\test_geoid.lua .       # EGM96 height conversion
 out\lua_host.exe tests\test_spi.lua .         # SPI reader: conversion, sources, start/move/stop
 out\lua_host.exe tests\test_idm.lua .         # AH-64D IDM: captured formats, 9-line texts, TG slots, mission IDs
 out\lua_host.exe tests\test_l16.lua .         # Link 16 marker: J3.2 text, refresh/expiry, DLL fails cleanly
@@ -128,13 +130,21 @@ out\lua_host.exe tests\test_hub_server.lua .  # DCS server hook: to a hub here, 
 out\lua_host.exe tests\test_hub_server_socket.lua . "D:\DCS World"   # the same hook's plain link over real sockets (DCS's own LuaSocket): no call waits
 out\lua_host.exe tests\test_hub_mode.lua .    # gateway hook in hub mode (mocked DCS and ws transport)
 out\lua_host.exe tests\test_tgp_video.lua .   # TGP video: ffmpeg command, monitor setup, CoT <__video>/<sensor>, START/STOP, ffmpeg search
+out\lua_host.exe tests\test_klv.lua .         # pod video KLV: the ST 0601 packet, the relay's use
+out\test_klv_relay.exe                          # pod video KLV: adding it to the MPEG-TS stream
+out\test_redact.exe                             # stream passwords never reach ffmpeg's log
 out\lua_host.exe tests\test_tgp_lease.lua .   # TGP video: CloudTAK lease by own token (curl) and from the hub, kept/renewed, TGP tab
 out\lua_host.exe tests\test_manual.lua .      # user manual: Markdown to text pages, MANUAL tab
 out\lua_host.exe tests\test_help.lua .        # HELP tab: texts, daily check, the two buttons
 powershell -ExecutionPolicy Bypass -File tests\test_gateway_tools.ps1 -Window   # bug reports (privacy), update, undo, go back
+out\lua_host.exe tests\test_video_hook.lua .  # the video-only edition (DCS Video Downlink): streams, and nothing else
 out\lua_host.exe tests\test_source.lua .      # the Lua source: no top-level local declared twice in a file
 powershell -ExecutionPolicy Bypass -File tests\test_launcher.ps1   # TGP launcher: options.lua edit and restore
 python -m unittest hub\test_hub.py           # gateway hub (needs openssl on PATH for the test cert)
+python -m unittest hub\test_integration.py    # hub with the real server-hook Lua (needs lua5.1, lua-socket, openssl)
+python hub\live_ws_check.py                   # the DLL's WebSocket against a hub on this PC (after build.cmd)
+python tests\test_omm_repo.py                 # Open Mod Manager packaging (pip install xxhash)
+powershell -ExecutionPolicy Bypass -File tests\test_hub_setup.ps1        # hub setup tool (temp folders; needs Python 3.11+, openssl)
 python -m unittest hub\test_tak_server.py    # the hub's TAK Server link, against a stand-in server (needs openssl)
 python -m unittest tests\suite\test_run_suite.py   # the one-command suite (tests\suite\README.md): how it runs the tests above
 powershell -ExecutionPolicy Bypass -File tests\test_install_release.ps1   # release signature check
@@ -637,8 +647,10 @@ Magnetic Model data.
   They are used as-is unless a [map placement](#map-placement) moves them to the
   DCS theatre. The shift is a translation only: check a point near the edge of
   the area before flying.
-- Only the A-10C II is supported, and only single player has been tested.
-  Multiplayer servers with pure-scripts or integrity checks may block or flag a
+- The A-10C II has the full support (9-line text, TAD assignment, WILCO /
+  CANTCO, composer messages). The F/A-18C, F-16C ([Link 16 marker](#link-16-target-marker-fa-18c-f-16c-experimental))
+  and AH-64D ([IDM](#ah-64d-idm-9-line-experimental)) are experimental.
+  Multiplayer has not been tried on a real server. Multiplayer servers with pure-scripts or integrity checks may block or flag a
   client hook DLL. Each client filters to its own unit.
 - The WILCO hook patches code in a packed module (restored on mission end).
   Set `wilco_hook = false` if that is a concern.

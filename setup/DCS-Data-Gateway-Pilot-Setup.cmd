@@ -25,6 +25,7 @@ param(
     [string]$LogPath = '',
     [string]$LatestJson = '',       # use this file instead of downloading latest.json
     [string]$Zip = '',              # use this zip instead of downloading the release
+    [string]$ReleasesJson = '',     # video edition: use this file as GitHub's release list
     [string]$DcsFolder = '',        # with -Quiet: the DCS folder to use
     [string]$DcsExe = '',
     [string]$FormPicture = '',      # save a picture of the window and stop
@@ -40,7 +41,10 @@ $ProgressPreference = 'SilentlyContinue'   # the progress bar makes downloads ve
 
 if ($env:DGS_SELFTEST) { Write-Host 'DCS Data Gateway pilot setup: self test ok'; return 0 }
 
-$title = 'DCS Data Gateway'
+# The copy for DCS Video Downlink releases says 'video' here (tools\make_omm_repo.py --package).
+$edition = 'gateway'
+$video = $edition -eq 'video'
+$title = if ($video) { 'DCS Video Downlink' } else { 'DCS Data Gateway' }
 $repo  = 'CSQN-Mod-Team/armatak-dcs-gateway'
 $utf8  = New-Object Text.UTF8Encoding($false)
 if (-not $LogPath) { $LogPath = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'dcs-data-gateway-pilot-setup.log') }
@@ -104,6 +108,28 @@ function Get-InstalledVersion([string]$savedGames) {
     $f = New-Object IO.FileStream $dll, 'Open', 'Read', 'ReadWrite, Delete'
     try { $text = (New-Object IO.StreamReader $f, ([Text.Encoding]::ASCII)).ReadToEnd() } finally { $f.Dispose() }
     if ($text -match 'armatak_sadl ([0-9]+(\.[0-9]+){1,3})') { $Matches[1] } else { $null }
+}
+
+# DCS Video Downlink is signed under its own name, so neither edition's file passes for the other's.
+$signedAs = if ($video) { 'dcs-video-downlink' } else { $Product }
+$zipName = if ($video) { 'DCS-Video-Downlink' } else { 'ArmaTAK-DCS-gateway' }
+
+# The installed version of this setup's edition, or $null.
+function Get-Installed([string]$dcs) {
+    if (-not $video) { return Get-InstalledVersion $dcs }
+    $dll = Join-Path $dcs 'Mods\tech\ArmaTAK-SADL\bin\armatak_sadl.dll'
+    if (-not (Test-Path -LiteralPath $dll)) { return $null }
+    $f = New-Object IO.FileStream $dll, 'Open', 'Read', 'ReadWrite, Delete'
+    try { $text = (New-Object IO.StreamReader $f, ([Text.Encoding]::ASCII)).ReadToEnd() } finally { $f.Dispose() }
+    if ($text -match 'video_downlink ([0-9]+(\.[0-9]+){1,3})') { $Matches[1] } else { $null }
+}
+# True when parts of the full gateway are there (install.ps1 in the video zip looks at the same).
+function Test-FullGateway([string]$dcs) {
+    foreach ($f in 'Scripts/Hooks/armatak_dl_composer_hook.lua', 'Scripts/Hooks/armatak_hub_server_hook.lua',
+                   'Mods/tech/ArmaTAK-SADL/Gateway-Tools.ps1', 'Mods/tech/ArmaTAK-SADL/Install-Release.ps1') {
+        if ([IO.File]::Exists([IO.Path]::Combine($dcs, $f))) { return $true }
+    }
+    return $false
 }
 
 # ---------------------------------------------------------------- log and windows
@@ -232,7 +258,10 @@ function Test-OmmInstall([string]$dcs, [string]$base, [string[]]$running) {
     if ([IO.File]::Exists([IO.Path]::Combine($dcs, 'Mods/tech/ArmaTAK-SADL/installed-by-omm.txt'))) { return $true }
     # 0.8.1 has no marker: Open Mod Manager keeps a backup entry, named after the package.
     foreach ($c in Find-Channels $dcs $base $running) {
-        if ([IO.Directory]::Exists($c.Backup) -and @([IO.Directory]::GetFileSystemEntries($c.Backup, 'ArmaTAK-DCS-Gateway*')).Count) { return $true }
+        if (-not [IO.Directory]::Exists($c.Backup)) { continue }
+        foreach ($name in 'ArmaTAK-DCS-Gateway*', 'DCS-Video-Downlink*') {
+            if (@([IO.Directory]::GetFileSystemEntries($c.Backup, $name)).Count) { return $true }
+        }
     }
     return $false
 }
@@ -265,9 +294,20 @@ function Invoke-Installer([string]$script, [string[]]$arguments) {
     @{ Code = $p.ExitCode; Text = ($text -join "`n") }
 }
 
+# The newest DCS Video Downlink release, from GitHub's list (tags video-v*). The
+# gateway's releases have other tags, and latest.json is theirs alone.
+function Find-VideoVersion([string]$listFile) {
+    $list = [IO.File]::ReadAllText($listFile) | ConvertFrom-Json
+    $found = foreach ($r in $list) {
+        if (-not $r.draft -and "$($r.tag_name)" -cmatch '\Avideo-v([0-9]+(\.[0-9]+){1,3})\z') { [version]$Matches[1] }
+    }
+    if (-not $found) { Stop-Setup 'No DCS Video Downlink release was found.' }
+    "$($found | Sort-Object -Descending | Select-Object -First 1)"
+}
+
 # ---------------------------------------------------------------- the window
 function Get-StateText([string]$dcs, [string]$latest) {
-    $have = Get-InstalledVersion $dcs
+    $have = Get-Installed $dcs
     if (-not $have) { return "Not installed in this folder. This installs $title $latest." }
     if ([version]$have -lt [version]$latest) { return "Version $have is installed. This updates it to $latest." }
     if ([version]$have -eq [version]$latest) { return "Version $have is installed, the newest release. Install repairs it." }
@@ -303,7 +343,7 @@ function Read-Choices([string[]]$folders, [string]$latest) {
     [void](Add-Label 'The extras come from winget, Windows'' own installer. Windows may ask for permission.')
     $buttons = New-Object Windows.Forms.FlowLayoutPanel -Property @{ AutoSize = $true; FlowDirection = 'LeftToRight'; Margin = New-Object Windows.Forms.Padding(0, 10, 0, 0) }
     $ok = New-Object Windows.Forms.Button -Property @{ Text = 'Install'; DialogResult = 'OK'; AutoSize = $true }
-    $gone = New-Object Windows.Forms.Button -Property @{ Text = 'Remove'; DialogResult = 'Abort'; AutoSize = $true; Enabled = [bool](Get-InstalledVersion $folders[0]) }
+    $gone = New-Object Windows.Forms.Button -Property @{ Text = 'Remove'; DialogResult = 'Abort'; AutoSize = $true; Enabled = [bool](Get-Installed $folders[0]) }
     $cancel = New-Object Windows.Forms.Button -Property @{ Text = 'Cancel'; DialogResult = 'Cancel'; AutoSize = $true }
     $buttons.Controls.AddRange(@($ok, $gone, $cancel))
     $panel.Controls.Add($buttons)
@@ -311,7 +351,7 @@ function Read-Choices([string[]]$folders, [string]$latest) {
     $form.CancelButton = $cancel
     $list.add_SelectedIndexChanged({
         $state.Text = Get-StateText ([string]$list.SelectedItem) $latest
-        $gone.Enabled = [bool](Get-InstalledVersion ([string]$list.SelectedItem))
+        $gone.Enabled = [bool](Get-Installed ([string]$list.SelectedItem))
     })
     try {
         if ($FormPicture) {   # draws the window without showing it
@@ -340,14 +380,25 @@ try {
     $folders = @(Find-DcsFolders $SavedGames)
     if ($folders.Count -eq 0) { Stop-Setup "No DCS folder was found in $SavedGames.`n`nStart DCS once, close it, and run this setup again." }
 
-    # the newest release, as the gateway's own updater reads it
+    # the newest release: the gateway's as its own updater reads it, the video edition's from GitHub's list
     [IO.Directory]::CreateDirectory($work) | Out-Null
     $json = [IO.Path]::Combine($work, 'latest.json')
     Say 'Looking for the newest release ...'
-    if ($LatestJson) { [IO.File]::Copy($LatestJson, $json) }
+    $listed = ''
+    if ($video) {
+        $releases = [IO.Path]::Combine($work, 'releases.json')
+        if ($ReleasesJson) { [IO.File]::Copy($ReleasesJson, $releases) }
+        else { Get-WebFile "https://api.github.com/repos/$repo/releases?per_page=100" $releases }
+        $listed = Find-VideoVersion $releases
+        $from = "https://github.com/$repo/releases/download/video-v$listed/$zipName-v$listed.zip"
+        if ($LatestJson) { [IO.File]::Copy($LatestJson, $json) }
+        else { Get-WebFile "$from.sig.json" $json }
+    }
+    elseif ($LatestJson) { [IO.File]::Copy($LatestJson, $json) }
     else { Get-WebFile "https://raw.githubusercontent.com/$repo/main/latest.json" $json }
-    try { $latest = "$((Read-SignedFile $json $Product $PublicKeys).version)" }
-    catch { Stop-Setup "NOT INSTALLED: the release list is not signed as it should be ($($_.Exception.Message))." }
+    try { $latest = "$((Read-SignedFile $json $signedAs $PublicKeys).version)" }
+    catch { Stop-Setup "NOT INSTALLED: the release is not signed as it should be ($($_.Exception.Message))." }
+    if ($listed -and $latest -ne $listed) { Stop-Setup "NOT INSTALLED: release $listed carries the signature of $latest." }
     Say "Newest release: $latest"
 
     if ($Quiet) {
@@ -372,11 +423,21 @@ try {
 
     $running = @(& $GetProcesses | Where-Object { $_.Name -like 'OpenModMan*' } | ForEach-Object { $_.Path } | Where-Object { $_ })
     if (Test-OmmInstall $dcs ([IO.Path]::Combine($Documents, 'Open Mod Manager')) $running) {
-        Stop-Setup "Open Mod Manager installed the gateway in this DCS folder. Take that copy out first:`n`n1. Open Open Mod Manager.`n2. Local Library tab: select ArmaTAK-DCS-Gateway and press Uninstall.`n3. Close it and run this setup again.`n`nYour settings are kept. This setup has changed nothing."
+        Stop-Setup "Open Mod Manager installed the gateway in this DCS folder. Take that copy out first:`n`n1. Open Open Mod Manager.`n2. Local Library tab: select ArmaTAK-DCS-Gateway (or DCS-Video-Downlink) and press Uninstall.`n3. Close it and run this setup again.`n`nYour settings are kept. This setup has changed nothing."
     }
 
+    if ($video -and $action -eq 'remove' -and -not (Get-Installed $dcs)) {
+        Stop-Setup 'DCS Video Downlink is not in this folder. Nothing was changed.'
+    }
+    $replace = $false
+    if ($video -and $action -eq 'install' -and (Test-FullGateway $dcs)) {
+        if ((Ask "The full DCS Data Gateway is installed here. DCS Video Downlink takes its place: no 9-lines, no JTAC window, no hub. Your video settings are kept.`n`nReplace it?" 'YesNo' 'Warning' -DefaultSecond) -ne 'Yes') {
+            Stop-Setup 'Kept the gateway. Nothing was changed.'
+        }
+        $replace = $true
+    }
     if ($action -eq 'install') {
-        $have = Get-InstalledVersion $dcs
+        $have = Get-Installed $dcs
         if ($have -and [version]$have -gt [version]$latest) {
             if ((Ask "You have $have, which is newer than the latest release, $latest (a test build?).`n`nReplace it with $latest`?" 'YesNo' 'Warning' -DefaultSecond) -ne 'Yes') {
                 Stop-Setup 'Kept the version you have. Nothing was changed.'
@@ -389,9 +450,10 @@ try {
     if ($Zip) { [IO.File]::Copy($Zip, $release) }
     else {
         Say "Downloading $title $latest ..."
-        Get-WebFile "https://github.com/$repo/releases/download/v$latest/ArmaTAK-DCS-gateway-v$latest.zip" $release
+        if ($video) { Get-WebFile "https://github.com/$repo/releases/download/video-v$latest/$zipName-v$latest.zip" $release }
+        else { Get-WebFile "https://github.com/$repo/releases/download/v$latest/$zipName-v$latest.zip" $release }
     }
-    try { [void](Confirm-Release $release $json $Product $PublicKeys) }
+    try { [void](Confirm-Release $release $json $signedAs $PublicKeys) }
     catch { Stop-Setup "NOT INSTALLED: $($_.Exception.Message). Try again later, and report it if it happens again." }
     Say 'Signature checked: genuine.'
     $files = [IO.Path]::Combine($work, 'files')
@@ -405,6 +467,7 @@ try {
         if ($DcsExe) { $arguments += @('-DcsExe', $DcsExe) }
         if ($NoShortcut) { $arguments += '-NoShortcut' }
         $arguments += if ($NoTgp) { '-NoDriver' } else { '-InstallDriver' }
+        if ($replace) { $arguments += '-ReplaceGateway' }
     }
     $r = Invoke-Installer $installer[0].FullName $arguments
     if ($r.Code -ne 0) { Stop-Setup "The installer in the release failed. Close DCS and run setup again.`n`n$(@($r.Text -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 3) -join "`n")" }
@@ -429,7 +492,9 @@ try {
         }
         if ($r.Text -match 'DCS\.exe not found') { $notes += "`n`nDCS.exe was not found, so the pod video shortcut may not start DCS. See the manual, under TGP video." }
         Say "$title $latest is installed."
-        [void](Ask "$title $latest is installed.`n`nStart DCS, and in the cockpit press Ctrl+Shift+D.`n`nTo update later, close DCS and run this setup again.$notes")
+        $start = if ($video) { 'Start DCS with the "DCS - TGP stream" desktop shortcut, and in the cockpit press Ctrl+Shift+D, then START STREAM.' }
+                 else { 'Start DCS, and in the cockpit press Ctrl+Shift+D.' }
+        [void](Ask "$title $latest is installed.`n`n$start`n`nTo update later, close DCS and run this setup again.$notes")
     }
     Log '---- pilot setup finished ----'
     return 0

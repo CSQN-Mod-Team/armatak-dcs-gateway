@@ -687,6 +687,39 @@ class HubTest(HubBase):
         await asyncio.sleep(0.2)
         self.assertEqual(self.hub.stats["rejected_inputs"], before + 2)
 
+    async def test_refused_address_is_logged_once(self):
+        allow = self.hub.cfg["jtac_udp"]["allow"]
+        self.hub.cfg["jtac_udp"]["allow"] = H.LAN_ALLOW
+        before = self.hub.stats["rejected_inputs"]
+        try:
+            with self.assertLogs("sadl-hub", "WARNING") as logs:
+                for i in range(20):
+                    self.hub.on_udp(b"{}", ("203.0.113.%d" % i, 5000))
+        finally:
+            self.hub.cfg["jtac_udp"]["allow"] = allow
+        self.assertEqual(self.hub.stats["rejected_inputs"], before + 20)     # all counted
+        self.assertEqual(len(logs.output), 1)                                # one line, not twenty
+        self.assertIn("203.0.113.0", logs.output[0])
+        self.assertIn("[jtac_udp]", logs.output[0])
+        self.assertIn("replaces the default", logs.output[0])
+        # a minute later: the next one is named, as `allow` needs it, with the count of the rest
+        self.hub.refused_at["jtac_udp"] = (H.time.monotonic() - 61, 19)
+        with self.assertLogs("sadl-hub", "WARNING") as logs:
+            self.hub.refuse_address("jtac_udp", "::ffff:198.51.100.4")
+        self.assertIn("refused 198.51.100.4, not in allow (19 more", logs.output[0])
+
+    async def test_refused_eud_is_logged(self):
+        allow = self.hub.cfg["cot_tcp"]["allow"]
+        self.hub.cfg["cot_tcp"]["allow"] = ["203.0.113.7/32"]
+        try:
+            with self.assertLogs("sadl-hub", "WARNING") as logs:
+                r, w = await asyncio.open_connection("127.0.0.1", self.ports["cot_tcp"])
+                self.open.append(w)
+                self.assertEqual(await asyncio.wait_for(r.read(), 5), b"")   # closed
+        finally:
+            self.hub.cfg["cot_tcp"]["allow"] = allow
+        self.assertIn("cot_tcp: refused 127.0.0.1", logs.output[0])
+
     async def test_idle_eud_is_closed(self):
         self.hub.cfg["cot_tcp"]["idle_timeout_s"] = 0.3
         r, w = await asyncio.open_connection("127.0.0.1", self.ports["cot_tcp"])

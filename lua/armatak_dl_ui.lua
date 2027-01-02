@@ -4,7 +4,8 @@
 -- the work through the handlers passed to create().
 --
 -- handlers: on_send(form), on_map_centre(), on_refresh(), on_hide(),
--- on_tgp_toggle() (TGP tab: start / stop the pod video), on_tab(name),
+-- on_tgp_toggle() (TGP tab: start / stop the pod video), on_tgp_klv() (TGP
+-- tab: KLV marker on / off), on_tab(name),
 -- on_tgp_address(text, viewer_login) -> ok, note and on_tgp_address_clear()
 -- -> ok, note (TGP tab: the pilot's own stream address),
 -- on_manual() -> pages, chapters | nil, why (armatak_manual), on_manual_pdf(),
@@ -82,6 +83,11 @@ function M.tgp_lines(st)
         else
             add('Stream address: your own, from Config\\ArmaTAK-SADL.lua. One saved here is used instead.')
         end
+    end
+    if type(st.klv) == 'table' and st.klv.on then
+        if st.klv.why then add('KLV marker: on, but not sent: ' .. tostring(st.klv.why) .. '.')
+        else add('KLV marker: on. The pod\'s look point goes with the video, for a marker in ATAK'
+            .. ' (a video lease may not show it).') end
     end
     if st.on and (st.dead or st.retrying) and st.why then add('Problem: ' .. tostring(st.why)) end
     if type(st.lease) == 'table' then
@@ -173,12 +179,12 @@ local function req(name) return require(name) end
 
 -- A small note at the top centre. It takes no mouse (no cursor) and no
 -- keyboard (no hotkeys, no edit boxes). -> { window, lines, shown, hide() }
-function M.welcome(hotkey)
+function M.welcome(hotkey, title, ready)
     local Window, Panel, Static, Skin = req('Window'), req('Panel'), req('Static'), req('Skin')
     local WW, WH = 360, 52
     local ok, screen = pcall(function() return (req('dxgui').GetWindowSize()) end)
     if not ok or type(screen) ~= 'number' or screen < WW then screen = 1920 end
-    local win = Window.new(math.floor((screen - WW) / 2), 40, WW, WH + TAB_H, 'DCS DATA GATEWAY')
+    local win = Window.new(math.floor((screen - WW) / 2), 40, WW, WH + TAB_H, title or 'DCS DATA GATEWAY')
     win:setSkin(Skin.windowSkin())
     win:setDraggable(false)
     win:setResizable(false)
@@ -188,6 +194,7 @@ function M.welcome(hotkey)
     panel:setBounds(0, 0, WW, WH)
     win:insertWidget(panel)
     local note = { window = win, lines = { M.welcome_lines(hotkey) }, shown = true }
+    if ready then note.lines[1] = ready end
     for i, text in ipairs(note.lines) do
         local s = Static.new(text)
         s:setSkin(Skin.staticSkin())
@@ -221,7 +228,9 @@ function M.create(handlers, opts)
 
     local ui = { kind = 'nine_line', mark = 2, format = 'J3.5', recipients = {}, rcpt = 1, hidden = true, tab = 'datalink' }
     local x0, y0 = opts.x or 120, opts.y or 120
-    local win = Window.new(x0, y0, W, H + TAB_H, 'DCS DATA GATEWAY')
+    -- video_only: DCS Video Downlink, the edition with the TGP VIDEO tab alone
+    local video = opts.video_only == true
+    local win = Window.new(x0, y0, W, H + TAB_H, video and 'DCS VIDEO DOWNLINK' or 'DCS DATA GATEWAY')
     win:setSkin(skins.window)
     win:setDraggable(true)
     win:setResizable(false)
@@ -301,13 +310,24 @@ function M.create(handlers, opts)
     ui.tabManual = button('MANUAL', 276, 3, 130, 24, function() ui.set_tab('manual') end, tabs)
     ui.tabHelp = button('HELP', 410, 3, 130, 24, function() ui.set_tab('help') end, tabs)
     ui.helpLabel = 'HELP'
+    if video then
+        for _, b in ipairs({ ui.tabDatalink, ui.tabManual, ui.tabHelp }) do b:setVisible(false) end
+    end
 
     -- TGP VIDEO tab: the pilot starts / stops the pod video to ATAK
     static('TARGETING POD VIDEO TO ATAK (ROVER-STYLE)', 8, 8, W - 16, 22, tgpPanel)
+    -- (saveTyped is defined with the address boxes below)
+    local saveTyped
     ui.tgpBtn = button('START STREAM', 8, 38, 260, 44, function()
+        -- an address still in the box is saved first; one that cannot be used
+        -- stops the start, so the video does not quietly go somewhere else
+        if ui.tgpShown and ui.tgpShown.button == 'START STREAM' and not saveTyped() then return end
         if handlers.on_tgp_toggle then handlers.on_tgp_toggle() end
     end, tgpPanel)
-    ui.tgpState = static('', 284, 48, W - 292, 24, tgpPanel)
+    ui.tgpState = static('', 284, 36, W - 292, 20, tgpPanel)
+    ui.tgpKlv = button('KLV MARKER: OFF', 284, 58, W - 292, 24, function()
+        if handlers.on_tgp_klv then handlers.on_tgp_klv() end
+    end, tgpPanel)
     -- the pilot's own stream address (a CloudTAK lease made for them)
     static('YOUR OWN STREAM ADDRESS (optional): paste the rtsp:// address of your video lease', 8, 92, W - 16, 20, tgpPanel)
     local function tgpEdit(x, y, w)
@@ -335,13 +355,28 @@ function M.create(handlers, opts)
         self.lines[2]:setText(rest)
     end
     function ui.tgpAddrNote:getText() return self.note end
-    ui.tgpSave = button('SAVE ADDRESS', 8, 170, 130, 26, function()
-        if not handlers.on_tgp_address then return end
+    local function saveAddress()
+        if not handlers.on_tgp_address then return true end
         local ok, note = handlers.on_tgp_address(ui.tgpAddr:getText() or '', ui.tgpViewer:getText() or '')
         ui.tgpAddrNote:setText(note or '')
         -- a saved address may hold a password: do not leave it on screen
         if ok then ui.tgpAddr:setText(''); ui.tgpViewer:setText('') end
-    end, tgpPanel)
+        return ok
+    end
+    -- Saves what is in the address box; an empty box keeps the saved address.
+    saveTyped = function()
+        if not (ui.tgpAddr:getText() or ''):find('%S') then return true end
+        return saveAddress()
+    end
+    -- Enter in the address or viewer login box saves too.
+    for _, e in ipairs({ ui.tgpAddr, ui.tgpViewer }) do
+        e:addKeyDownCallback(function(_, key)
+            if key ~= 'return' and key ~= 'num enter' then return end
+            local ok, err = pcall(saveTyped)
+            if not ok then ui.status('UI error: ' .. tostring(err)) end
+        end)
+    end
+    ui.tgpSave = button('SAVE ADDRESS', 8, 170, 130, 26, saveAddress, tgpPanel)
     ui.tgpClear = button('CLEAR', 8 + 138, 170, 130, 26, function()
         if not handlers.on_tgp_address_clear then return end
         local _, note = handlers.on_tgp_address_clear()
@@ -540,6 +575,8 @@ function M.create(handlers, opts)
         local live = not (type(st) ~= 'table' or st.enabled == false)
         ui.tgpBtn:setEnabled(live)
         ui.tgpSave:setEnabled(live)
+        ui.tgpKlv:setEnabled(live)
+        ui.tgpKlv:setText('KLV MARKER: ' .. (live and type(st.klv) == 'table' and st.klv.on and 'ON' or 'OFF'))
         ui.tgpClear:setEnabled(live and type(st.address) == 'table' and st.address.from == 'window')
         ui.tgpState:setText(state)
         ui.tgpBox:setText(body)
@@ -548,6 +585,7 @@ function M.create(handlers, opts)
 
     function ui.set_tab(name)
         ui.tab = (name == 'tgp' or name == 'manual' or name == 'help') and name or 'datalink'
+        if video then ui.tab = 'tgp' end
         ui.tabDatalink:setText((ui.tab == 'datalink' and '> ' or '') .. 'DATALINK')
         ui.tabTgp:setText((ui.tab == 'tgp' and '> ' or '') .. 'TGP VIDEO')
         ui.tabManual:setText((ui.tab == 'manual' and '> ' or '') .. 'MANUAL')

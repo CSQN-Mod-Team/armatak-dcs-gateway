@@ -13,6 +13,47 @@ release time, rename "Unreleased" to the new version and date.
   newest release, checks its signature and installs, updates or removes the
   gateway. It will not install over a copy that Open Mod Manager put there.
   Not yet tried by a pilot.
+- Each release, of the gateway and of DCS Video Downlink, now also carries an
+  Open Mod Manager package (`.ozp`) and a setup file, to download from the
+  release page (docs/omm.md).
+- Security: ffmpeg's log could hold the stream password when the video server
+  did not answer. It is now taken out before the log is written, and out of the
+  logs already on your PC when DCS next loads the gateway. Delete any copy of
+  that log you have shared, or change the password.
+- `install.ps1 -Uninstall` now removes the saved stream address, the lease and
+  ffmpeg's logs. Installing over an old version keeps them.
+- TGP VIDEO tab: pressing Enter in the stream address box saves it, and
+  START STREAM saves a pasted address first. If that address cannot be used,
+  the tab says why and the stream does not start.
+- **A setup tool for hub hosts on Windows**, `hub\Setup-Hub.cmd` in the
+  release zip: double-click it, answer where the DCS server is and what address
+  people connect to, and it installs the hub, writes its settings with a new
+  token, makes the certificate and a start shortcut, and can open Windows
+  Firewall (docs/hub.md). Not yet used with a real dedicated server.
+- Hub: when it refuses a 9-line sender or an ATAK/WinTAK connection because of
+  the address, the log now says so and names the setting to change. It names
+  one address a minute for each port and counts the rest. By default it still takes only this PC and
+  private networks; the setup tool now says that too.
+
+## Video Downlink 1.0.1 - 2027-01-01 (prerelease)
+
+- The stream password, uninstall and Enter / START STREAM changes listed under
+  Unreleased.
+- Releases can be checked with `Check-Download.ps1` (video/README.md).
+
+## Video Downlink 1.0.0 - 2027-01-01 (prerelease)
+
+- **DCS Video Downlink**, a video-only edition with its own releases: the pod
+  video to ATAK and nothing else. Nothing is written into the jet, and it takes
+  no messages (video/README.md).
+
+## 0.9.1 - 2026-12-27 (prerelease)
+
+- Pod video: a KLV MARKER button on the TGP VIDEO tab (or `tgp_video = { klv =
+  true }`) puts KLV metadata (MISB 0601) into a `udp://` stream or a video lease
+  (`srt://`), so that ATAK can mark the point the pod looks at. Off at first.
+  Tested off Windows with ffmpeg, a MediaMTX server and a separate KLV reader;
+  not yet in DCS or ATAK.
 - A setup file for pilots, `setup\DCS-Data-Gateway-Setup.cmd`: double-click it
   and it gets Open Mod Manager ready with your DCS folder and the gateway's
   download address, so that you only press Download and Install (docs/omm.md).

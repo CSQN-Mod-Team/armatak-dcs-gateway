@@ -151,6 +151,47 @@ param([string]$SavedGames, [string]$DcsExe, [switch]$NoShortcut, [switch]$NoDriv
     $r = Run (New-Pc 'fails') @{ Zip = $failZip; LatestJson = $failJson }
     Check 'the installer fails' ($r.Code -eq 10 -and $r.Log -like '*installer in the release failed*') $r.Log
 
+    # DCS Video Downlink: the same file saying 'video', its own signed name and release tags
+    $videoSetup = [scriptblock]::Create($setup.ToString().Replace("`$edition = 'gateway'", "`$edition = 'video'"))
+    $vrel = Join $temp 'video/DCS-Video-Downlink-v1.1.0'
+    Put (Join $vrel 'install.ps1') @'
+param([string]$SavedGames, [string]$DcsExe, [switch]$NoShortcut, [switch]$NoDriver, [switch]$InstallDriver, [switch]$Uninstall, [switch]$ReplaceGateway)
+[IO.File]::WriteAllText((Join-Path $SavedGames 'ran.txt'), "uninstall=$Uninstall replace=$ReplaceGateway")
+'@
+    $vzip = Join $temp 'video.zip'; $vjson = Join $temp 'video.json'; $list = Join $temp 'releases.json'
+    [IO.Compression.ZipFile]::CreateFromDirectory((Join $temp 'video'), $vzip)
+    function Sign-Video([string]$version, [string]$to) {
+        $size = (Get-Item -LiteralPath $vzip).Length
+        $sha = (Get-FileHash -LiteralPath $vzip -Algorithm SHA256).Hash.ToLowerInvariant()
+        $signed = "product=dcs-video-downlink`nversion=$version`nsize=$size`nsha256=$sha`n"
+        $sig = $key.SignData([Text.Encoding]::UTF8.GetBytes($signed), [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
+        Put $to ([ordered]@{ product = 'dcs-video-downlink'; version = $version; size = $size; sha256 = $sha; signature = [Convert]::ToBase64String($sig) } | ConvertTo-Json)
+    }
+    Sign-Video '1.10.0' $vjson
+    Put $list '[{"tag_name":"v9.0.0","draft":false},{"tag_name":"video-v1.9.0","draft":false},{"tag_name":"video-v1.10.0","draft":false},{"tag_name":"video-v2.0.0","draft":true}]'
+    $v = @{ Zip = $vzip; LatestJson = $vjson; ReleasesJson = $list }
+    $pc = New-Pc 'video'
+    $r = Run $pc $v $videoSetup
+    Check 'video: the newest video release, not a draft or the gateway' ($r.Code -eq 0 -and $r.Log -like '*Newest release: 1.10.0*' -and $r.Ran -ceq 'uninstall=False replace=False') $r.Log
+    $r = Run $pc ($v + @{ Remove = $true }) $videoSetup
+    Check 'video: nothing to remove' ($r.Code -eq 10 -and -not $r.Ran)
+    Put (Join $pc.Dcs 'Mods/tech/ArmaTAK-SADL/bin/armatak_sadl.dll') 'stand-in video_downlink 1.9.0'
+    $r = Run $pc ($v + @{ Remove = $true }) $videoSetup
+    Check 'video: remove' ($r.Code -eq 0 -and $r.Ran -like 'uninstall=True*') $r.Log
+    Put (Join $pc.Dcs 'Scripts/Hooks/armatak_dl_composer_hook.lua') 'full'
+    $r = Run $pc $v $videoSetup
+    Check 'video: the full gateway is kept' ($r.Code -eq 10 -and -not $r.Ran -and $r.Log -like '*Kept the gateway*')
+    $r = Run $pc ($v + @{ Answers = @('Yes') }) $videoSetup
+    Check 'video: or replaced on a Yes' ($r.Code -eq 0 -and $r.Ran -ceq 'uninstall=False replace=True') $r.Log
+    $r = Run (New-Pc 'crossed') @{ Zip = $vzip; LatestJson = $vjson }
+    Check 'the gateway setup refuses a video release' ($r.Code -eq 10 -and -not $r.Ran -and $r.Log -like "*for 'dcs-video-downlink'*")
+    $r = Run (New-Pc 'crossed2') @{ ReleasesJson = $list } $videoSetup
+    Check 'the video setup refuses a gateway release' ($r.Code -eq 10 -and -not $r.Ran) $r.Log
+    Sign-Video '1.0.0' (Join $temp 'old.json')
+    $v.LatestJson = Join $temp 'old.json'
+    $r = Run (New-Pc 'relabelled') $v $videoSetup
+    Check 'video: an old signature under a new tag' ($r.Code -eq 10 -and -not $r.Ran -and $r.Log -like '*carries the signature of*')
+
     if ($onWindows) {
         # the file as a double-click runs it, as far as the self test
         $env:DGS_SELFTEST = '1'
