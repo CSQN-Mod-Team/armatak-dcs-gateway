@@ -981,6 +981,25 @@ do
     check('ingame Hornet asks for its right DDI', N_args[1] == 'RMDI_Bake_SRC,RMDI_Bake' and N_args[2] == 0 and N_args[4] == 1,
         tostring(N_args[1]))
 
+    -- the Ka-50: its Shkval, with the capture inside DCS only
+    state, started, opened = 'ok', {}, 0
+    s = new({})
+    check('ka50 streams with the capture inside DCS', s:supports('Ka-50') and s:supports('Ka-50_3'))
+    s:tick(0, 'Ka-50')
+    check('ka50 asks for the Shkval', N_args[1] == 'mfd0' and N_args[7] == '' and #started == 1, tostring(N_args[1]))
+    local _, _, ka = require('armatak_dl_ui').tgp_lines(s:status(0, 'Ka-50'))
+    check('ka50 window names the Shkval', has(ka, 'Aircraft: Ka-50') and has(ka, 'ATAK sees the Shkval')
+        and not has(ka, 'right MFCD'), ka)
+    s:stop('test')
+    check('ka50 not offered when the screen is captured',
+        not TV.new({ enabled = true }, N, function() end, dirs):supports('Ka-50'))
+    -- no picture, and the right MFCD is on a screen: that is the Ka-50's map, so it waits
+    state, started, opened = 'waiting', {}, 0
+    s = new({})
+    s:tick(0, 'Ka-50_3'); s:tick(16, 'Ka-50_3')
+    check('ka50 never films the right MFCD instead', #started == 0 and opened == 1, #started)
+    s:stop('test')
+
     -- an aircraft it is not set up for
     state, started, opened = 'ok', {}, 0
     s = new({})

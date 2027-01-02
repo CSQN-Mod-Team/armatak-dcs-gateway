@@ -47,6 +47,9 @@ M.DEFAULTS = {
         ['FA-18C_hornet'] = { targets = 'RMDI_Bake_SRC,RMDI_Bake' },             -- right DDI
         ['F-16C_50'] = { targets = 'MFD_LCD_F16_RIGHT_SRC,MFD_LCD_F16_RIGHT', under = 'mfd1' },  -- right MFD; mfd1 is its sensor picture
         ['AH-64D_BLK_II'] = { targets = 'TEDAC_LCD_AH64_SRC,TEDAC_LCD_AH64', under = 'mfd1' },   -- the CPG's TEDAC; mfd1 as above
+        -- not tested, from public sources: the Shkval (mfd1 is the ABRIS map)
+        ['Ka-50'] = { targets = 'mfd0' },
+        ['Ka-50_3'] = { targets = 'mfd0' },
     },
     ingame_wait_s = 15,             -- no picture by then: the fallback
     ingame_fallback = 'ddagrab',
@@ -72,8 +75,10 @@ M.DEFAULTS = {
     -- The exported viewport that shows the pod (A-10C II, F/A-18C, F-16C:
     -- the right MFCD/DDI/MFD; AH-64D: the CPG's TEDAC, else the right MPD;
     -- OH-58D: the right MFD with the mast mounted sight on it, else the left).
+    -- The Ka-50's right MFCD is its map, so it is never used there.
     viewport = { default = { 'RIGHT_MFCD' }, ['AH-64D_BLK_II'] = { 'TEDAC', 'RIGHT_MFCD' },
-                 OH58D = { 'RIGHT_MFCD', 'LEFT_MFCD' } },
+                 OH58D = { 'RIGHT_MFCD', 'LEFT_MFCD' }, ['Ka-50'] = { 'Shkval', 'LEFT_MFCD' },
+                 ['Ka-50_3'] = { 'Shkval', 'LEFT_MFCD' } },
     -- The display's real shape (width / height) where it is not the shape of
     -- the exported rectangle: the OH-58D's MFD is 4:3 and DCS stretches it
     -- over a square export. The stream is scaled back to this shape.
@@ -82,7 +87,9 @@ M.DEFAULTS = {
     sensor_name = { default = 'TGP', OH58D = 'MMS' },
     aircraft = {},              -- fixed region per type, e.g. { ['FA-18C_hornet'] = { x = 1920, y = 0, w = 640, h = 640 } }
     -- Stream only in these aircraft (DCS type names).
-    types = { 'A-10C_2', 'A-10C', 'FA-18C_hornet', 'F-16C_50', 'AH-64D_BLK_II', 'OH58D' },
+    types = { 'A-10C_2', 'A-10C', 'FA-18C_hornet', 'F-16C_50', 'AH-64D_BLK_II', 'OH58D', 'Ka-50', 'Ka-50_3' },
+    -- of those, the ones streamed only with capture = 'ingame': no screen area is known for them
+    ingame_only = { ['Ka-50'] = true, ['Ka-50_3'] = true },
     fps = 25,
     height = 480,               -- output picture height (width keeps the aspect)
     bitrate_k = 1500,
@@ -1177,6 +1184,7 @@ end
 -- Can this aircraft stream at all (enabled, and a listed type)?
 function S:supports(unit_type)
     if not self.o.enabled or not unit_type then return false end
+    if self.o.capture ~= 'ingame' and (self.o.ingame_only or {})[unit_type] then return false end
     for _, t in ipairs(self.o.types or {}) do if t == unit_type then return true end end
     return false
 end

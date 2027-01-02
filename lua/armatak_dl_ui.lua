@@ -20,7 +20,8 @@ local LABEL_W = 92
 
 M.TGP_TYPES = 'A-10C II, A-10C, F/A-18C, F-16C, AH-64D, OH-58D'
 local TYPE_NAMES = { ['A-10C_2'] = 'A-10C II', ['A-10C'] = 'A-10C', ['FA-18C_hornet'] = 'F/A-18C',
-                     ['F-16C_50'] = 'F-16C', ['AH-64D_BLK_II'] = 'AH-64D', OH58D = 'OH-58D' }
+                     ['F-16C_50'] = 'F-16C', ['AH-64D_BLK_II'] = 'AH-64D', OH58D = 'OH-58D',
+                     ['Ka-50'] = 'Ka-50', ['Ka-50_3'] = 'Ka-50 III' }
 
 -- A note the window shows as plain text. A Static shows one line and cuts off
 -- what does not fit, so a long note goes over two lines. Seen in DCS: 45
@@ -133,7 +134,11 @@ function M.tgp_lines(st)
         add(f)
     end
     add('')
-    add('Keep the TGP page on the right MFCD / DDI / MFD (AH-64D: the CPG TEDAC; OH-58D: the MMS on the right MFD): that display is what ATAK sees.')
+    if st.aircraft == 'Ka-50' or st.aircraft == 'Ka-50_3' then
+        add('Ka-50: ATAK sees the Shkval picture. Not tested yet in this aircraft.')
+    else
+        add('Keep the TGP page on the right MFCD / DDI / MFD (AH-64D: the CPG TEDAC; OH-58D: the MMS on the right MFD): that display is what ATAK sees.')
+    end
     return st.on and 'STOP STREAM' or 'START STREAM', state, table.concat(L, '\n')
 end
 
