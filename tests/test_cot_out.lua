@@ -47,10 +47,13 @@ check('no spi', CO.spi(pos, nil, 0) == nil)
 local tr = LI.new()
 check('own ppli is no 9-line request', tr:cot(xml, 'self', 1, 'Player') == nil and tr.points['DCS-Hog_1-1'] ~= nil)
 
--- real sockets: multicast with send_to, received by listen()
+-- real sockets: multicast with send_to, received by listen(). Loopback only:
+-- a listener on every interface makes Windows Firewall ask about lua_host.exe.
 N.open_log(root .. '\\out\\test_cot_out.log')
-check('listen', (N.listen('cot', '0.0.0.0', 17394, '239.2.3.98', '')))
-local n, err = N.send_to('239.2.3.98', 17394, xml, '', 1)
+local heard, info = N.listen('cot', '127.0.0.1', 17394, '239.2.3.98', '127.0.0.1')
+check('listen', heard, info)
+check('listens on this PC only', heard and info:find('^127%.0%.0%.1:') ~= nil, info)
+local n, err = N.send_to('239.2.3.98', 17394, xml, '127.0.0.1', 1)
 check('send_to multicast', n and n >= 1, err)
 local u = N.send_to('127.0.0.1', 17394, 'unicast')
 check('send_to unicast', u == 1)
