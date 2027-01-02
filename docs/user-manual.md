@@ -118,7 +118,7 @@ Remove the gateway the old way before you change. OMM treats any gateway files i
 - **To OMM:** close DCS, run the setup file and press **Remove**. Then install in OMM.
 - **From OMM:** close DCS, press Uninstall on OMM’s Local Library tab and close OMM. Then run the setup file.
 
-Your settings file stays either way. After a change to OMM, run `Start-DCS-TGP.cmd` once to get the “DCS - TGP stream” shortcut back; see Set up once under Targeting pod video.
+Your settings file stays either way. In releases after 0.9.1, removing the gateway also deletes the stream address that you saved in the window, so paste it again. After a change to OMM, run `Start-DCS-TGP.cmd` once to get the “DCS - TGP stream” shortcut back; see Set up once under Targeting pod video.
 
 ### Install from the release zip
 
