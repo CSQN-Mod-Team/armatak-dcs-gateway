@@ -67,6 +67,7 @@ void l16_unhook();
 #endif
 void proc_open(lua_State* L);    // video_proc.cpp
 void proc_stop_all();
+void rt_register(lua_State* L);  // rt_capture.cpp
 
 // ------------------------------------------------------------------ UDP
 // One shared queue. The gateway socket (start/stop) tags its datagrams
@@ -1087,6 +1088,7 @@ extern "C" __declspec(dllexport) int luaopen_armatak_sadl(lua_State* L) {
     l16_open(L);   // adds the l16_* functions to the same table
 #endif
     proc_open(L);  // proc_* (the TGP video streamer's ffmpeg)
+    rt_register(L);   // rt_* (in-game capture of a cockpit display, prototype)
     // Sentinel: lua_close collects it and stops the threads (see shutdown).
     lua_newuserdata(L, 1);
     lua_createtable(L, 0, 1);

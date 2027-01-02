@@ -196,6 +196,39 @@ stays valid) in the mod zip, as long as its copyright and licence notice
 holds for nefcon (MIT, Copyright (c) 2022-2025 Nefarius Software Solutions
 e.U.). Then the installer would need no download.
 
+## Capture inside DCS (experimental, off by default)
+
+With `capture = 'ingame'` the gateway copies the picture of the A-10C II's MFCDs
+from graphics memory inside DCS, so the stream needs no hidden screen, monitor
+setup or second display. It is a prototype and **not yet proven in DCS**.
+
+- A-10C II only (`ingame_types`). Other aircraft are filmed from the screen.
+- The TGP must be on the **right** MFCD (`ingame_crop`).
+- If the picture cannot be had, or stops, the gateway uses the screen
+  (`ingame_fallback`, `ddagrab`) and the TGP tab says why.
+- It uses parts of DCS that are not documented, so a DCS update can end it. If a
+  check fails it turns itself off; after a crash inside it, it stays off until
+  DCS restarts.
+- Whether a server's integrity check accepts it is **not known**. The gateway
+  does nothing to get round one.
+- The picture's name inside DCS (`ingame_targets`) is not yet confirmed.
+  `ingame_probe = true` writes the pictures it finds, and the names DCS asks
+  for, as pictures to `Saved Games\DCS\Logs\ArmaTAK-TGP-rt` and as lines in the
+  gateway log. Those pictures come from DCS: do not share or publish them.
+
+| Key | Default | |
+|---|---|---|
+| `ingame_types` | `{ 'A-10C_2' }` | aircraft types to try it in |
+| `ingame_targets` | `'ccMFCD_Bake_SRC'` | picture names tried, comma separated |
+| `ingame_crop` | `{ 0.5, 0, 1, 1 }` | part of the picture: x0, y0, x1, y1 from 0 to 1 (right half) |
+| `ingame_wait_s` | `15` | how long to wait for a first picture before using the screen |
+| `ingame_fallback` | `'ddagrab'` | screen capture used instead |
+| `ingame_probe` | `false` | `true`: look for the pictures and log them (diagnostics) |
+| `ingame_probe_s` | `15` | seconds after the spawn at which the probe runs |
+
+The way to the picture comes from DCS Advanced Recording System (MIT, see
+[THIRD-PARTY.md](../THIRD-PARTY.md)).
+
 ## Settings (`tgp_video`)
 
 | Key | Default | |

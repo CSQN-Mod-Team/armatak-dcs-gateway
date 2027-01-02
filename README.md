@@ -627,6 +627,8 @@ licence on with it. It comes with no warranty.
 
 Not covered by that licence, because they are other people's work:
 
+- The code listed in [THIRD-PARTY.md](THIRD-PARTY.md), which keeps its own
+  (MIT) notice.
 - DCS World and its files. None of them are in this repo or in a release.
 - The display drivers and ffmpeg that the installer can fetch. They come from
   their own publishers, under their own licences.

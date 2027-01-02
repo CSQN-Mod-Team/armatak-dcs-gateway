@@ -8,6 +8,9 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
+- **Experimental, off by default:** the TGP stream can copy the A-10C II's MFCD
+  picture inside DCS instead of filming a hidden screen (`capture = 'ingame'`,
+  docs/tgp-video.md). Not yet proven in DCS.
 - Security: ffmpeg's log could hold the stream password when the video server
   did not answer. It is now taken out before the log is written, and out of the
   logs already on your PC when DCS next loads the gateway. Delete any copy of

@@ -874,5 +874,84 @@ local sn2 = TV.new({ autostart = true }, native, log, adirs({ address_write = fu
 local okN, whyN = sn2:set_address('rtsp://map.example.com/abc')
 check('address: not saved to disk is said', okN == true and has(whyN, 'could not be saved'), whyN)
 
+-- ---------------------------------------------------------------- in-game capture
+do
+    local o = TV.options({ capture = 'ingame' })
+    o.frame_w, o.frame_h, o.keys = 1024, 1024, true
+    local c = TV.command(o, 'A-10C_2', 'libx264', {})
+    check('ingame cmd input', has(c, '-f rawvideo -pix_fmt bgr0 -video_size 1024x1024 -framerate 25') and has(c, '-i pipe:0'), c)
+    check('ingame cmd never reads keys', has(c, '-nostdin'), c)
+    check('ingame cmd no screen capture', not has(c, 'ddagrab') and not has(c, 'gdigrab'), c)
+    o.frame_w = nil
+    c = TV.command(o, 'A-10C_2', 'libx264', {})
+    check('ingame cmd needs a size', c == nil)
+
+    local state, opened, closed, started, logs = 'waiting', 0, 0, {}, {}
+    local N = {
+        rt_open = function(...) opened = opened + 1; N_args = { ... }; return true end,
+        rt_status = function() if state == 'ok' then return 'ok', 'x', 1024, 1024, 1 end return state, 'because', 0, 0, 0 end,
+        rt_close = function() closed = closed + 1 end,
+        proc_start = function(cmd, _, _, keys, fps) started[#started + 1] = { cmd = cmd, keys = keys, fps = fps }; return #started, 100 end,
+        proc_alive = function() return true end, proc_stop = function() end, proc_quit = function() return false end,
+    }
+    local function new(user)
+        user.capture, user.encoder, user.ffmpeg, user.autostart = 'ingame', 'libx264', 'ffmpeg', true
+        return TV.new(user, N, function(m) logs[#logs + 1] = m end, dirs)
+    end
+    local s = new({})
+    s:tick(0, 'A-10C_2')
+    check('ingame waits for a picture', opened == 1 and #started == 0)
+    check('ingame asks for the right half', N_args[1] == 'ccMFCD_Bake_SRC' and N_args[2] == 0.5 and N_args[4] == 1 and N_args[6] == 25)
+    check('ingame status', s:status(0, 'A-10C_2').ingame == true and s:status(0, 'A-10C_2').region == nil)
+    state = 'ok'
+    s:tick(1, 'A-10C_2')
+    check('ingame starts fed with pictures', #started == 1 and started[1].keys == 'frames' and started[1].fps == 25
+        and has(started[1].cmd, 'pipe:0'), started[1] and started[1].cmd)
+    s:stop('test')
+    check('ingame closes with the stream', closed == 1)
+
+    -- DCS changed: the screen, at once
+    state, started, opened = 'failed', {}, 0
+    s = new({})
+    s:tick(0, 'A-10C_2')
+    check('ingame failure falls back', #started == 1 and has(started[1].cmd, 'ddagrab') and started[1].keys == true,
+        started[1] and started[1].cmd)
+    local st = s:status(0, 'A-10C_2')
+    check('ingame failure is shown', st.ingame == nil and st.ingame_why == 'because')
+    s:stop('test')
+    s:tick(1, 'A-10C_2')
+    check('ingame not retried by itself', opened == 1)
+    s:set_on(false); s:set_on(true)
+    s:tick(20, 'A-10C_2')
+    check('ingame retried on START', opened == 2)
+
+    -- no picture for too long
+    state, started = 'waiting', {}
+    s = new({})
+    s:tick(0, 'A-10C_2'); s:tick(10, 'A-10C_2')
+    check('ingame still waiting', #started == 0)
+    s:tick(16, 'A-10C_2')
+    check('ingame timeout falls back', #started == 1 and has(started[1].cmd, 'ddagrab'))
+
+    -- an aircraft it is not set up for
+    state, started, opened = 'ok', {}, 0
+    s = new({})
+    s:tick(0, 'FA-18C_hornet')
+    check('ingame other aircraft use the screen', opened == 0 and #started == 1 and has(started[1].cmd, 'ddagrab'))
+
+    -- an older DLL
+    started = {}
+    local old = { proc_start = N.proc_start, proc_alive = N.proc_alive, proc_stop = N.proc_stop }
+    s = TV.new({ capture = 'ingame', encoder = 'libx264', ffmpeg = 'ffmpeg', autostart = true }, old, function() end, dirs)
+    s:tick(0, 'A-10C_2')
+    check('ingame old dll uses the screen', #started == 1 and has(started[1].cmd, 'ddagrab'))
+
+    -- off by default
+    opened, started = 0, {}
+    s = TV.new({ encoder = 'libx264', ffmpeg = 'ffmpeg', autostart = true }, N, function() end, dirs)
+    s:tick(0, 'A-10C_2')
+    check('ingame off by default', opened == 0 and has(started[1].cmd, 'ddagrab'))
+end
+
 print(string.format('tgp_video: %d passed, %d failed', passed, failed))
 if failed > 0 then os.exit(1) end

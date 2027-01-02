@@ -34,7 +34,22 @@ M.DEFAULTS = {
     -- 'gfxcapture' (Windows.Graphics.Capture of the DCS window itself, ffmpeg
     -- 8.1+; a part of the window past the screen edge comes out black), or 'gdigrab'
     -- (any ffmpeg; Windows display scaling must be 100%).
+    -- 'ingame' (PROTOTYPE, A-10C II only): the gateway's DLL copies the MFCD's
+    -- picture inside DCS, so no hidden screen and no monitor setup. Where it
+    -- cannot (another aircraft, a DCS update) ingame_fallback is used.
     capture = 'ddagrab',
+    ingame_types = { 'A-10C_2' },
+    -- DCS's names for the picture (the first that exists) and the part of it,
+    -- as fractions x0, y0, x1, y1. The A-10C II draws both MFCDs into one
+    -- picture, the right MFCD in the right half.
+    ingame_targets = 'ccMFCD_Bake_SRC',
+    ingame_crop = { 0.5, 0, 1, 1 },
+    ingame_wait_s = 15,             -- no picture by then: the fallback
+    ingame_fallback = 'ddagrab',
+    -- true: log the names DCS asks its renderer for and, every ingame_probe_s,
+    -- save the candidate pictures to Logs\ArmaTAK-TGP-rt\ (costs a few frames).
+    ingame_probe = false,
+    ingame_probe_s = 15,
     window_exe = 'DCS.exe',     -- gfxcapture: the window to capture (regex on the exe name)
     priority = 'normal',        -- ffmpeg's process priority ('below_normal' starved it on a busy PC)
     -- ddagrab: 'auto' finds the monitor that holds the region (any adapter,
@@ -351,7 +366,14 @@ end
 
 -- The ffmpeg command line for one encoder. -> string | nil, why
 function M.command(o, unit_type, encoder, dirs)
-    local r, rwhy = M.region_for(o, unit_type, dirs)
+    local r, rwhy
+    if o.capture == 'ingame' then
+        -- frame_w / frame_h: the size the DLL is copying (S:ingame)
+        if not o.frame_w or not o.frame_h then return nil, 'no picture size from the in-game capture' end
+        r = { x = 0, y = 0, w = o.frame_w, h = o.frame_h }
+    else
+        r, rwhy = M.region_for(o, unit_type, dirs)
+    end
     if not r then return nil, rwhy end
     if r.w < 16 or r.h < 16 then return nil, 'capture region too small' end
     local proto, host, port = M.parse_url(o.url)
@@ -367,8 +389,12 @@ function M.command(o, unit_type, encoder, dirs)
     local ff = o.ffmpeg
     if ff == nil or ff == '' or ff == 'auto' then ff = 'ffmpeg' end
     -- o.keys: ffmpeg's stdin is a pipe and a 'q' in it ends the stream (S:stop)
-    local args = { q(ff), '-hide_banner -loglevel warning' .. (o.keys and '' or ' -nostdin') }
-    if o.capture == 'gdigrab' then
+    local args = { q(ff), '-hide_banner -loglevel warning' .. ((o.keys and o.capture ~= 'ingame') and '' or ' -nostdin') }
+    if o.capture == 'ingame' then
+        args[#args + 1] = string.format('-f rawvideo -pix_fmt bgr0 -video_size %dx%d -framerate %d -use_wallclock_as_timestamps 1 -i pipe:0',
+            r.w, r.h, fps)
+        args[#args + 1] = '-vf ' .. q(scale) .. ' -r ' .. fps
+    elseif o.capture == 'gdigrab' then
         args[#args + 1] = string.format('-f gdigrab -framerate %d -draw_mouse 0 -offset_x %d -offset_y %d -video_size %dx%d -i desktop',
             fps, r.x, r.y, r.w, r.h)
         args[#args + 1] = '-vf ' .. q(scale)
@@ -803,6 +829,83 @@ end
 
 function S:running() return self.id ~= nil end
 
+-- ---------------------------------------------------------------- in-game capture
+-- capture = 'ingame' and this aircraft is one it is set up for.
+function S:ingame_type(unit_type)
+    if self.o.capture ~= 'ingame' then return false end
+    for _, t in ipairs(self.o.ingame_types or {}) do if t == unit_type then return true end end
+    return false
+end
+
+function S:ingame_close()
+    if self.rt_since then pcall(self.N.rt_close) end
+    self.rt_since = nil
+end
+
+function S:ingame_failed(why)
+    self:ingame_close()
+    self.rt_why = tostring(why)
+    self.log('video: capture inside DCS is not working (' .. self.rt_why .. '); capturing the screen instead')
+end
+
+-- The options for this try, with the capture it can use.
+-- -> options | nil (still waiting for the first picture)
+function S:ingame(now, unit_type, ro)
+    if ro.capture ~= 'ingame' then return ro end
+    local function screen()
+        ro.capture = self.o.ingame_fallback or 'ddagrab'
+        return ro
+    end
+    if not self:ingame_type(unit_type) or self.rt_why then return screen() end
+    if not (self.N.rt_open and self.N.rt_status and self.N.rt_close) then
+        self:ingame_failed('the installed armatak_sadl.dll is too old')
+        return screen()
+    end
+    if not self.rt_since then
+        local c = self.o.ingame_crop or {}
+        local ok, done, why = pcall(self.N.rt_open, tostring(self.o.ingame_targets), tonumber(c[1]) or 0,
+            tonumber(c[2]) or 0, tonumber(c[3]) or 1, tonumber(c[4]) or 1, tonumber(self.o.fps) or 25)
+        if not ok or not done then
+            self:ingame_failed(ok and why or done)
+            return screen()
+        end
+        self.rt_since = now
+    end
+    local ok, state, why, w, h = pcall(self.N.rt_status)
+    if ok and state == 'ok' and w and w > 0 then
+        ro.frame_w, ro.frame_h = w, h
+        return ro
+    end
+    if not ok or state == 'failed' or state == 'off' or now - self.rt_since > (tonumber(self.o.ingame_wait_s) or 15) then
+        self:ingame_failed(ok and why or state)
+        return screen()
+    end
+    return nil
+end
+
+-- ingame_probe: watch for the renderer's names (from the menu on, before a
+-- cockpit loads) and save the candidate pictures now and then while in the jet.
+local PROBE_NAMES = { 'ccMFCD_Bake_SRC', 'ccMFCD_Bake', 'mfd0', 'mfd1', 'mfd2', 'mfd3', 'mfd4', 'mfd5', 'mfd6', 'mfd7',
+    'mfd8', 'mfd9', 'render_target_0', 'render_target_1', 'render_target_2', 'render_target_3', 'render_target_4',
+    'render_target_5', 'render_target_6', 'render_target_7', 'render_target_8', 'render_target_9', 'render_target_10',
+    'render_target_11', 'render_target_12' }
+
+function S:ingame_probe(now, unit_type)
+    if not self.o.ingame_probe or not self.o.enabled then return end
+    if not self.rt_watching and self.N.rt_watch and now >= (self.next_watch or 0) then
+        local ok, done = pcall(self.N.rt_watch)
+        self.rt_watching = ok and done and true or nil
+        self.next_watch = now + 5
+    end
+    local d = self.dirs or {}
+    if not (self:supports(unit_type) and self.N.rt_probe and d.writedir) then self.next_probe = nil; return end
+    local every = tonumber(self.o.ingame_probe_s) or 15
+    self.next_probe = self.next_probe or now + every
+    if now < self.next_probe then return end
+    self.next_probe = now + every
+    pcall(self.N.rt_probe, d.writedir .. 'Logs\\ArmaTAK-TGP-rt', table.concat(PROBE_NAMES, ','))
+end
+
 -- ---------------------------------------------------------------- KLV
 -- The KLV button of the TGP tab keeps its choice in its own small file, which
 -- comes before tgp_video.klv; the pilot's settings file is never rewritten.
@@ -1006,6 +1109,11 @@ function S:status(now, unit_type, unit_name)
         if self.id then st.klv.why = self.klv == nil and self.klv_fail or nil
         else st.klv.why = self:klv_cannot(ro) end
     end
+    if self:ingame_type(unit_type) and not self.rt_why then
+        st.ingame = true          -- no screen to report on
+        return st
+    end
+    st.ingame_why = self:ingame_type(unit_type) and self.rt_why or nil
     local d = self:display(now, unit_type)
     st.region, st.region_why, st.output, st.hidden = d.region, d.region_why, d.output, d.hidden
     return st
@@ -1024,7 +1132,8 @@ function S:display(now, unit_type)
     local r, rwhy = M.region_for(self.o, unit_type or 'default', self.dirs)
     if r then
         d.region = r
-        if self.o.capture == 'ddagrab' or self.o.capture == nil then
+        local capture = self.o.capture == 'ingame' and (self.o.ingame_fallback or 'ddagrab') or self.o.capture
+        if capture == 'ddagrab' or capture == nil then
             local out = M.pick_output(self.dirs and self.dirs.outputs, r.x, r.y, r.w, r.h)
             if out then
                 d.output = out
@@ -1062,6 +1171,7 @@ function S:stop(reason)
     end
     if self.fwd then self.closing_fwd = self:quit(self.fwd) or self.closing_fwd end
     self:klv_close()
+    self:ingame_close()
     self.id, self.fwd, self.started = nil, nil, nil
 end
 
@@ -1082,6 +1192,7 @@ end
 function S:fresh(encoders)
     self.dead, self.next_try, self.last_why, self.fails = false, 0, nil, 0
     self.kept_display = nil
+    self.rt_why = nil          -- try the in-game capture again
     if encoders then self.ei, self.proven = 1, false end
 end
 
@@ -1097,12 +1208,13 @@ function S:tick(now, unit_type, unit_name)
         end
     end
     if unit_type ~= self.unit_type or unit_name ~= self.unit_name then
-        if self.id then self:stop('aircraft ' .. tostring(unit_type) .. ' ' .. tostring(unit_name)) end
+        if self.id or self.rt_since then self:stop('aircraft ' .. tostring(unit_type) .. ' ' .. tostring(unit_name)) end
         self.unit_type, self.unit_name = unit_type, unit_name
         self:fresh()
     end
+    self:ingame_probe(now, unit_type)
     if not self:wanted(unit_type) then
-        if self.id then self:stop('not wanted') end
+        if self.id or self.rt_since then self:stop('not wanted') end
         return
     end
     if self.id then
@@ -1120,6 +1232,8 @@ function S:tick(now, unit_type, unit_name)
         if self.fwd and falive then self.closing_fwd = self:quit(self.fwd) end
         self.id, self.fwd, self.started = nil, nil, nil
         self:klv_close()
+        -- the picture may have gone (the input ended): wait for it afresh
+        self:ingame_close()
         self.log(string.format('video: ffmpeg (%s) exited with %s after %.1f s; see %s',
             who, tostring(code), age, tostring(path)))
         local base = tonumber(self.o.restart_s) or 5
@@ -1158,6 +1272,8 @@ function S:tick(now, unit_type, unit_name)
     if not ro then self.dead = true; self:note('off: ' .. tostring(rwhy)); return end
     ro.ffmpeg = self:ffmpeg()
     ro.keys = self.N.proc_quit ~= nil
+    ro = self:ingame(now, unit_type, ro)
+    if not ro then return end
     ro = self:klv_open(ro)
     local cmd, why = M.command(ro, unit_type, self.encs[self.ei], self.dirs)
     if not cmd then self.dead = true; self:klv_close(); self:note('off for ' .. tostring(unit_type) .. ': ' .. tostring(why)); return end
@@ -1174,7 +1290,16 @@ function S:tick(now, unit_type, unit_name)
         self.fwd = fid
         self.log('video: KLV to the server (pid ' .. tostring(finfo) .. '): ' .. M.redact(forward))
     end
-    local id, info = self.N.proc_start(cmd, self.o.log_path or '', self.o.priority or 'normal', ro.keys)
+    local feed = ro.capture == 'ingame'
+    local id, info = self.N.proc_start(cmd, self.o.log_path or '', self.o.priority or 'normal',
+        feed and 'frames' or ro.keys, feed and (tonumber(ro.fps) or 25) or nil)
+    if not id and feed then
+        -- the picture stopped between the two calls, or ffmpeg: either way the screen
+        if self.fwd then self.closing_fwd, self.fwd = self:quit(self.fwd), nil end
+        self:klv_close()
+        self:ingame_failed(info)
+        return
+    end
     if not id then
         self.dead = true
         if self.fwd then self.closing_fwd, self.fwd = self:quit(self.fwd), nil end

@@ -3,6 +3,9 @@
 //   id, pid = proc_start(cmdline [, log_path [, priority [, keys]]])  -- hidden, no console;
 //            priority 'normal' (default), 'below_normal', 'above_normal', 'idle';
 //            keys true: stdin is a pipe, so proc_quit can press a key in the child
+//            keys 'frames' (then a fifth argument fps): stdin is fed with the
+//            in-game capture's pictures (rt_capture.h) at fps; proc_quit ends
+//            them, and the child finishes at the end of its input
 //   alive, exit_code = proc_alive(id)
 //   proc_stop(id)                                -- TerminateProcess, at once
 //   proc_quit(id [, grace_ms])                   -- presses 'q' (ffmpeg: finish and
@@ -24,14 +27,17 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <dxgi.h>
+#include <atomic>
 #include <cstdio>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
 #include "../recon/lua51.h"
 #include "klv_relay.h"
 #include "redact.h"
+#include "rt_capture.h"
 
 extern "C" __declspec(dllimport) const char* luaL_optlstring(lua_State*, int, const char*, size_t*);
 extern "C" __declspec(dllimport) void lua_rawseti(lua_State*, int, int);
@@ -40,7 +46,8 @@ void l16_logf(const char* fmt, ...);   // armatak_sadl.cpp (the gateway log)
 namespace {
 
 // keys: our end of its stdin, or null. drain: the thread that writes its log, or null.
-struct Child { HANDLE process; DWORD pid; HANDLE keys; HANDLE drain; };
+// frames: set to end the picture writer, which owns the stdin pipe instead of keys.
+struct Child { HANDLE process; DWORD pid; HANDLE keys; HANDLE drain; std::shared_ptr<std::atomic<bool>> frames; };
 constexpr UINT PROC_KILLED = 1000;
 constexpr DWORD QUIT_GRACE_MS = 10000;
 constexpr DWORD SHUTDOWN_GRACE_MS = 1500;
@@ -82,14 +89,47 @@ HANDLE inheritable(HANDLE h) {
     return h;
 }
 
+// Writes the in-game capture's pictures into a child's stdin at a steady rate.
+// It ends the input when told to, when the pictures stop or change size, or
+// when the child has gone.
+struct Feed { HANDLE pipe; unsigned w, h, fps; std::shared_ptr<std::atomic<bool>> stop; };
+constexpr DWORD FRAME_STALE_MS = 5000;
+
+DWORD WINAPI feedFrames(void* arg) {
+    std::unique_ptr<Feed> f(static_cast<Feed*>(arg));
+    LARGE_INTEGER freq, now;
+    QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&now);
+    const LONGLONG step = freq.QuadPart / f->fps;
+    LONGLONG due = now.QuadPart;
+    std::vector<uint8_t> frame;
+    while (!f->stop->load()) {
+        if (!rt::latest(frame, f->w, f->h, FRAME_STALE_MS)) break;
+        size_t at = 0;
+        DWORD n = 0;
+        while (at < frame.size() && WriteFile(f->pipe, frame.data() + at, static_cast<DWORD>(frame.size() - at), &n, nullptr) && n)
+            at += n;
+        if (at < frame.size()) break;
+        due += step;
+        QueryPerformanceCounter(&now);
+        if (now.QuadPart - due > freq.QuadPart) due = now.QuadPart;   // far behind: do not catch up in a burst
+        else if (due > now.QuadPart) Sleep(static_cast<DWORD>((due - now.QuadPart) * 1000 / freq.QuadPart));
+    }
+    CloseHandle(f->pipe);
+    return 0;
+}
+
 void closeChild(Child& c) {
+    if (c.frames) c.frames->store(true);
     if (c.keys) CloseHandle(c.keys);
     if (c.drain) CloseHandle(c.drain);     // it ends by itself when the child's pipe closes
     CloseHandle(c.process);
 }
 
-// One byte into an empty pipe: never waits.
-bool pressQuit(const Child& c) {
+// One byte into an empty pipe: never waits. A child fed with pictures is asked
+// by ending its input, which its writer thread does.
+bool askQuit(const Child& c) {
+    if (c.frames) { c.frames->store(true); return true; }
     DWORD n = 0;
     return c.keys && WriteFile(c.keys, "q", 1, &n, nullptr) && n == 1;
 }
@@ -175,12 +215,19 @@ int l_proc_start(lua_State* L) {
     DWORD prioClass = prio == "below_normal" ? BELOW_NORMAL_PRIORITY_CLASS
                     : prio == "above_normal" ? ABOVE_NORMAL_PRIORITY_CLASS
                     : prio == "idle" ? IDLE_PRIORITY_CLASS : NORMAL_PRIORITY_CLASS;
+    const bool frames = lua_type(L, 4) == 4 /* LUA_TSTRING */ && std::string(lua_tolstring(L, 4, nullptr)) == "frames";
     bool keys = lua_toboolean(L, 4) != 0;
     if (cmd.empty()) { lua_pushnil(L); lua_pushstring(L, "empty command line"); return 2; }
+    unsigned fw = 0, fh = 0, fps = 25;
+    if (frames) {
+        fps = static_cast<unsigned>(luaL_optnumber(L, 5, 25));
+        if (fps < 1 || fps > 60) fps = 25;
+        if (!rt::frameSize(fw, fh)) { lua_pushnil(L); lua_pushstring(L, "no picture from the in-game capture"); return 2; }
+    }
 
     SECURITY_ATTRIBUTES sa{ sizeof sa, nullptr, TRUE };
     HANDLE in = INVALID_HANDLE_VALUE, keysEnd = nullptr;
-    if (keys && !CreatePipe(&in, &keysEnd, &sa, 0)) { in = INVALID_HANDLE_VALUE; keysEnd = nullptr; }
+    if (keys && !CreatePipe(&in, &keysEnd, &sa, frames ? fw * fh * 4 : 0)) { in = INVALID_HANDLE_VALUE; keysEnd = nullptr; }
     if (keysEnd) SetHandleInformation(keysEnd, HANDLE_FLAG_INHERIT, 0);   // our end stays here
     if (in == INVALID_HANDLE_VALUE)
         in = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, nullptr);
@@ -231,9 +278,31 @@ int l_proc_start(lua_State* L) {
     ResumeThread(pi.hThread);
     CloseHandle(pi.hThread);
 
+    std::shared_ptr<std::atomic<bool>> feeding;
+    if (frames) {
+        HANDLE th = nullptr;
+        if (keysEnd) {
+            feeding = std::make_shared<std::atomic<bool>>(false);
+            Feed* f = new Feed{ keysEnd, fw, fh, fps, feeding };
+            th = CreateThread(nullptr, 0, feedFrames, f, 0, nullptr);
+            if (!th) delete f;
+        }
+        if (!th) {   // nothing to feed it with
+            TerminateProcess(pi.hProcess, 0);
+            CloseHandle(pi.hProcess);
+            if (keysEnd) CloseHandle(keysEnd);
+            if (drain) CloseHandle(drain);
+            lua_pushnil(L);
+            lua_pushstring(L, "could not start the picture writer");
+            return 2;
+        }
+        CloseHandle(th);
+        keysEnd = nullptr;   // the writer's now
+    }
+
     std::lock_guard<std::mutex> lk(g_mx);
     int id = g_nextId++;
-    g_children[id] = Child{ pi.hProcess, pi.dwProcessId, keysEnd, drain };
+    g_children[id] = Child{ pi.hProcess, pi.dwProcessId, keysEnd, drain, feeding };
     lua_pushinteger(L, id);
     lua_pushinteger(L, static_cast<lua_Integer>(pi.dwProcessId));
     return 2;
@@ -276,7 +345,7 @@ int l_proc_quit(lua_State* L) {
     DWORD grace = g >= 1 && g <= 60000 ? static_cast<DWORD>(g) : QUIT_GRACE_MS;
     std::lock_guard<std::mutex> lk(g_mx);
     auto it = g_children.find(id);
-    if (it == g_children.end() || !pressQuit(it->second)) { lua_pushboolean(L, 0); return 1; }
+    if (it == g_children.end() || !askQuit(it->second)) { lua_pushboolean(L, 0); return 1; }
     HANDLE dup = nullptr, th = nullptr;
     if (DuplicateHandle(GetCurrentProcess(), it->second.process, GetCurrentProcess(), &dup, 0, FALSE,
                         DUPLICATE_SAME_ACCESS)) {
@@ -381,7 +450,7 @@ int l_klv_stop(lua_State* L) {
 void proc_stop_all() {
     std::lock_guard<std::mutex> lk(g_mx);
     std::map<int, bool> asked;
-    for (auto& kv : g_children) asked[kv.first] = pressQuit(kv.second);
+    for (auto& kv : g_children) asked[kv.first] = askQuit(kv.second);
     const ULONGLONG end = GetTickCount64() + SHUTDOWN_GRACE_MS;
     for (auto& kv : g_children) {
         ULONGLONG now = GetTickCount64();
