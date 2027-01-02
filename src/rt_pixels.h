@@ -55,37 +55,60 @@ inline float smallFloat(unsigned v, int mant) {
 }
 inline float half(uint16_t h) { return (h & 0x8000) ? 0.0f : smallFloat(h, 10); }
 
+// The float formats' values as bytes, worked out once: the sum is too slow to do
+// for every pixel of a large display 25 times a second.
+struct Tables {
+    uint8_t f11[2048], f10[1024], f16[32768];
+    Tables() {
+        for (unsigned v = 0; v < 2048; ++v) f11[v] = unit8(smallFloat(v, 6));
+        for (unsigned v = 0; v < 1024; ++v) f10[v] = unit8(smallFloat(v, 5));
+        for (unsigned v = 0; v < 32768; ++v) f16[v] = unit8(smallFloat(v, 10));
+    }
+    uint8_t half16(uint16_t v) const { return (v & 0x8000) ? 0 : f16[v]; }
+};
+inline const Tables& tables() {
+    static const Tables t;
+    return t;
+}
+
 // One row of `n` pixels -> B, G, R, 0.
 inline void rowToBgr0(const uint8_t* src, uint8_t* dst, size_t n, Fmt f) {
-    for (size_t i = 0; i < n; ++i, dst += 4) {
-        dst[3] = 0;
-        switch (f) {
-            case Fmt::bgra8: dst[0] = src[i * 4]; dst[1] = src[i * 4 + 1]; dst[2] = src[i * 4 + 2]; break;
-            case Fmt::rgba8: dst[0] = src[i * 4 + 2]; dst[1] = src[i * 4 + 1]; dst[2] = src[i * 4]; break;
-            case Fmt::rgb10a2: {
-                uint32_t v;
-                std::memcpy(&v, src + i * 4, 4);
-                dst[2] = static_cast<uint8_t>((v & 1023) >> 2);
-                dst[1] = static_cast<uint8_t>(((v >> 10) & 1023) >> 2);
-                dst[0] = static_cast<uint8_t>(((v >> 20) & 1023) >> 2);
-                break;
-            }
-            case Fmt::rgba16f: {
+    // each case turns a pixel into 0x00RRGGBB, which is B, G, R, 0 in memory
+    auto row = [&](auto pixel) {
+        for (size_t i = 0; i < n; ++i) {
+            const uint32_t v = pixel(i);
+            std::memcpy(dst + i * 4, &v, 4);
+        }
+    };
+    auto word = [&](size_t i) {
+        uint32_t v;
+        std::memcpy(&v, src + i * 4, 4);
+        return v;
+    };
+    auto rgb = [](uint32_t r, uint32_t g, uint32_t b) { return b | (g << 8) | (r << 16); };
+    switch (f) {
+        case Fmt::bgra8: row([&](size_t i) { return word(i) & 0x00FFFFFFu; }); break;
+        case Fmt::rgba8:
+            row([&](size_t i) { const uint32_t v = word(i); return rgb(v & 255, (v >> 8) & 255, (v >> 16) & 255); });
+            break;
+        case Fmt::rgb10a2:
+            row([&](size_t i) { const uint32_t v = word(i); return rgb((v >> 2) & 255, (v >> 12) & 255, (v >> 22) & 255); });
+            break;
+        case Fmt::rgba16f: {
+            const Tables& t = tables();
+            row([&](size_t i) {
                 uint16_t c[3];
                 std::memcpy(c, src + i * 8, 6);
-                dst[2] = unit8(half(c[0])); dst[1] = unit8(half(c[1])); dst[0] = unit8(half(c[2]));
-                break;
-            }
-            case Fmt::r11g11b10f: {
-                uint32_t v;
-                std::memcpy(&v, src + i * 4, 4);
-                dst[2] = unit8(smallFloat(v & 2047, 6));
-                dst[1] = unit8(smallFloat((v >> 11) & 2047, 6));
-                dst[0] = unit8(smallFloat(v >> 22, 5));
-                break;
-            }
-            case Fmt::none: dst[0] = dst[1] = dst[2] = 0; break;
+                return rgb(t.half16(c[0]), t.half16(c[1]), t.half16(c[2]));
+            });
+            break;
         }
+        case Fmt::r11g11b10f: {
+            const Tables& t = tables();
+            row([&](size_t i) { const uint32_t v = word(i); return rgb(t.f11[v & 2047], t.f11[(v >> 11) & 2047], t.f10[v >> 22]); });
+            break;
+        }
+        case Fmt::none: row([](size_t) { return 0u; }); break;
     }
 }
 
@@ -94,15 +117,41 @@ inline void rowToBgr0(const uint8_t* src, uint8_t* dst, size_t n, Fmt f) {
 // black in the symbol picture lets the sensor picture through.
 inline void under(uint8_t* top, unsigned w, unsigned h, const uint8_t* pic, unsigned uw, unsigned uh) {
     if (!w || !h || !uw || !uh) return;
+    std::vector<size_t> col(w);   // the byte of each column of `top` in a row of `pic`
+    for (unsigned x = 0; x < w; ++x) col[x] = static_cast<size_t>(static_cast<uint64_t>(x) * uw / w) * 4;
     for (unsigned y = 0; y < h; ++y) {
         const uint8_t* row = pic + static_cast<size_t>(static_cast<uint64_t>(y) * uh / h) * uw * 4;
         uint8_t* d = top + static_cast<size_t>(y) * w * 4;
         for (unsigned x = 0; x < w; ++x, d += 4) {
-            const uint8_t* s = row + static_cast<size_t>(static_cast<uint64_t>(x) * uw / w) * 4;
-            for (int c = 0; c < 3; ++c)
-                if (s[c] > d[c]) d[c] = s[c];
+            const uint8_t* s = row + col[x];
+            d[0] = s[0] > d[0] ? s[0] : d[0];
+            d[1] = s[1] > d[1] ? s[1] : d[1];
+            d[2] = s[2] > d[2] ? s[2] : d[2];
         }
     }
+}
+
+// A display picture as the GPU hands it over: h rows of w pixels, no padding.
+struct Picture {
+    std::vector<uint8_t> px;
+    unsigned w = 0, h = 0;   // 0 x 0: none
+    Fmt fmt = Fmt::none;
+};
+
+inline void toBgr0(const Picture& p, std::vector<uint8_t>& out) {
+    out.resize(static_cast<size_t>(p.w) * p.h * 4);
+    const size_t line = static_cast<size_t>(p.w) * bytesPerPixel(p.fmt);
+    for (unsigned y = 0; y < p.h; ++y)
+        rowToBgr0(p.px.data() + y * line, out.data() + static_cast<size_t>(y) * p.w * 4, p.w, p.fmt);
+}
+
+// The frame for the stream: `top`, with `low` (if there is one) beneath its
+// symbols. `scratch` holds low's pixels, so that it is not made afresh each time.
+inline void compose(const Picture& top, const Picture& low, std::vector<uint8_t>& out, std::vector<uint8_t>& scratch) {
+    toBgr0(top, out);
+    if (!low.w || !low.h) return;
+    toBgr0(low, scratch);
+    under(out.data(), top.w, top.h, scratch.data(), low.w, low.h);
 }
 
 // A 32-bit top-down BMP file of a BGR0 picture.
