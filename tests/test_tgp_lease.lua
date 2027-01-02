@@ -81,6 +81,21 @@ end
 
 -- ---------------------------------------------------------------- settings problems
 local function bad(o) return LS.new(o, deps):get(0, {}) end
+do  -- two pilots with no name of their own get two labels
+    local names = {}
+    for i, who in ipairs({ '', 'New callsign' }) do
+        local asked
+        local l = LS.new({ url = 'https://map.example.com', token = 'etl.x' }, {
+            native = { proc_start = function() return 1 end, proc_alive = function() return true end },
+            decode = function() return {} end, encode = function(t) asked = t.name; return '{}' end,
+            write = function() return true end, read = function() return nil end, remove = function() end,
+            time = function() return 1000 + i end })
+        l:get(0, { player = who })
+        names[i] = asked
+    end
+    check('unnamed pilots', names[1]:match('^DCS TGP pilot%-%x%x%x%x$') and names[2]:match('^DCS TGP pilot%-%x%x%x%x$')
+        and names[1] ~= names[2], tostring(names[1]) .. ' / ' .. tostring(names[2]))
+end
 check('needs url', has(select(2, bad({ token = 'etl.x' })), 'cloudtak.url'))
 check('needs token', has(select(2, bad({ url = 'https://map.example.com' })), 'cloudtak.token'))
 check('token with a quote', has(select(2, bad({ url = 'https://map.example.com', token = 'a"b' })), 'space or quote'))
@@ -219,6 +234,26 @@ m, why = l7:get(72, {})
 check('curl missing', has(why, 'curl did not start') and files[CFG] == nil, why)
 procs.fail_start = nil
 
+-- ---------------------------------------------------------------- files that hold secrets
+do
+    local OUT, ST = 'W\\Logs\\ArmaTAK-TGP-lease-reply.json', 'W\\Logs\\ArmaTAK-TGP-lease-status.txt'
+    files[CFG], files[OUT], files[ST] = 'token', 'passwords', 'HTTP 200'
+    local la = LS.new({ url = 'https://map.example.com', token = 'etl.x' }, deps)
+    check('left by an ended run: removed at load', files[CFG] == nil and files[OUT] == nil and files[ST] == nil)
+    server, files[LEASE] = nil, nil
+    la:get(80, {})
+    local busy = nextId - 1
+    files[OUT] = 'half an answer'
+    la:abandon()
+    check('abandon: curl stopped, files gone', procs[busy].stopped and files[CFG] == nil and files[OUT] == nil
+        and la:status().state == 'idle')
+    la:abandon()
+    la:get(81, {})
+    check('and it asks again later', nextId == busy + 2 and la:status().state == 'busy')
+    la:abandon()
+end
+hung = nextId - 1
+
 -- ---------------------------------------------------------------- the streamer waits for the lease
 files[LEASE] = nil
 server = nil
@@ -242,6 +277,15 @@ st = s:status(1, 'A-10C_2', 'Hog11')
 local btn, state, body = U.tgp_lines(st)
 check('tab while asking', btn == 'STOP STREAM' and state == 'GETTING LEASE' and has(body, 'asking CloudTAK for a video lease'), state .. ' / ' .. body)
 check('not dead while asking', not s.dead)
+s:set_on(false)
+check('STOP while asking drops the request', procs[nextId - 1].stopped and files[CFG] == nil and s.lease:status().state == 'idle')
+s:set_on(true)
+s:tick(1, 'A-10C_2', 'Hog11')
+req = procs[nextId - 1]
+s:tick(1.5, 'F-5E-3', 'Tiger1')
+check('a jet without a pod drops it too', req.stopped and files[CFG] == nil)
+s:tick(1.6, 'A-10C_2', 'Hog11')
+req = procs[nextId - 1]
 server = function() return 0, 200, lease_json() end
 s:tick(2, 'A-10C_2', 'Hog11')
 check('stream starts on the lease', s:running() and has(procs[s.id].cmd,

@@ -21,7 +21,7 @@ if exist src\armatak_sadl.cpp (
 rem DCS Video Downlink: the same DLL without the code that writes to the jet.
 if exist src\armatak_sadl.cpp (
   if not exist out\video mkdir out\video
-  cl /nologo /std:c++20 /O2 /MD /EHa /W4 /wd4505 /LD /DARMATAK_VIDEO_ONLY src\armatak_sadl.cpp src\video_proc.cpp src\klv_relay.cpp out\lua.lib ws2_32.lib bcrypt.lib dxgi.lib /Fo:out\video\ /Fe:out\video\armatak_sadl.dll || exit /b 1
+  cl /nologo /std:c++20 /O2 /MD /EHa /W4 /wd4505 /LD /DARMATAK_VIDEO_ONLY src\armatak_sadl.cpp src\video_proc.cpp src\klv_relay.cpp src\tak_stream.cpp out\lua.lib ws2_32.lib bcrypt.lib dxgi.lib secur32.lib crypt32.lib ncrypt.lib /Fo:out\video\ /Fe:out\video\armatak_sadl.dll || exit /b 1
 )
 cl /nologo /std:c++20 /O2 /MD /EHsc /W4 tests\test_klv_relay.cpp src\klv_relay.cpp ws2_32.lib /Fo:out\ /Fe:out\test_klv_relay.exe >nul || exit /b 1
 cl /nologo /std:c++20 /O2 /MD /EHsc /W4 tests\test_redact.cpp /Fo:out\ /Fe:out\test_redact.exe >nul || exit /b 1

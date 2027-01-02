@@ -84,6 +84,7 @@ function M.tgp_lines(st)
             add('Stream address: your own, from Config\\ArmaTAK-SADL.lua. One saved here is used instead.')
         end
     end
+    if st.tak then add('TAK Server: ' .. tostring(st.tak) .. '.') end
     if type(st.klv) == 'table' and st.klv.on then
         if st.klv.why then add('KLV marker: on, but not sent: ' .. tostring(st.klv.why) .. '.')
         else add('KLV marker: on. The pod\'s look point goes with the video, for a marker in ATAK'

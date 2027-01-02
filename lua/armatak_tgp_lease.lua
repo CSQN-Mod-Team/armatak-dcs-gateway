@@ -152,6 +152,8 @@ function M.new(user, deps)
         tmp = dir .. 'Logs\\ArmaTAK-TGP-lease',
         state = 'idle', lease = nil, checked = false, why = nil, next_try = 0,
     }, L)
+    -- left by a run that ended while asking (a crash, say): the token and passwords
+    for _, ext in ipairs({ '-curl.cfg', '-reply.json', '-status.txt' }) do pcall(self.remove, self.tmp .. ext) end
     self.base, self.host = M.server(o.url)
     if not self.base then self.bad = self.host
     elseif trim(o.token) == '' then self.bad = 'cloudtak.token is not set (CloudTAK > Settings > API Tokens)'
@@ -242,6 +244,11 @@ end
 
 function L:create(now, vars)
     local player = trim((vars or {}).player):gsub('[%c"\\]', '')
+    -- a pilot with no name of their own: no two leases under one label
+    if player == '' or player == 'New callsign' then
+        player = string.format('pilot-%04x', (self.time() + math.floor(os.clock() * 1000)
+                                              + (tonumber((tostring({}):match('(%x+)$')), 16) or 0)) % 65536)
+    end
     local name = trim(tostring(self.o.name or 'DCS TGP {player}'):gsub('{player}', function() return player end))
     if name == '' then name = 'DCS TGP' end
     local hours = tonumber(self.o.hours) or 24
@@ -293,6 +300,22 @@ function L:finish(code, now, vars)
     return self:mediamtx()
 end
 
+-- Ends a request that is still waiting, and removes its files: one holds the
+-- token, the answer holds the stream's passwords.
+function L:drop()
+    if not self.files then return end
+    pcall(self.N.proc_stop, self.proc)
+    for _, path in pairs(self.files) do pcall(self.remove, path) end
+    self.proc, self.files, self.kind = nil, nil, nil
+end
+
+-- STOP or mission end: the request in flight is not waited for.
+function L:abandon()
+    if self.state ~= 'busy' then return end
+    self:drop()
+    self.state, self.why = 'idle', nil
+end
+
 -- Each frame while a stream is wanted. now: any steady clock in seconds.
 -- -> mediamtx table | nil, why (why says whether it is waiting or failed)
 function L:get(now, vars)
@@ -301,10 +324,7 @@ function L:get(now, vars)
         local ok, alive, code = pcall(self.N.proc_alive, self.proc)
         if ok and alive then
             if now - self.started > (tonumber(self.o.timeout_s) or 20) + 10 then
-                pcall(self.N.proc_stop, self.proc)
-                local f = self.files
-                pcall(self.remove, f.cfg)
-                self.proc, self.files, self.kind = nil, nil, nil
+                self:drop()
                 return self:fail('CloudTAK did not answer', now)
             end
             return nil, self.why

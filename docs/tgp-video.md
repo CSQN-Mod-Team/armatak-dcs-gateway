@@ -52,8 +52,10 @@ Every time:
    (STREAMING and how long), the address ATAK opens, where the MFCD is drawn
    (a hidden screen, or your main screen) and what to fix when something is
    missing. **STOP STREAM** stops it; the choice holds for the rest of the
-   DCS session. Optional: `composer = { tgp_hotkey = 'Ctrl+Shift+V' }` in
-   `Config\ArmaTAK-SADL.lua` toggles the stream without opening the window.
+   DCS session. The stream runs only while you are in the jet: not in the
+   menus after a mission, on the slot screen or as a spectator. Optional:
+   `composer = { tgp_hotkey = 'Ctrl+Shift+V' }` in `Config\ArmaTAK-SADL.lua`
+   toggles the stream without opening the window.
 4. In ATAK, tap the jet and pick its video, or open the **Video** tool, where
    the feed is listed as `<callsign> TGP`.
 

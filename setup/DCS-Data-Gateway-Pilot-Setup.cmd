@@ -410,7 +410,7 @@ try {
         $action = $choice.Action
         $DcsFolder = $choice.Folder; $NoShortcut = $choice.NoShortcut; $NoTgp = $choice.NoTgp
         if (-not $action) { Stop-Setup 'Cancelled. Nothing was changed.' }
-        if ($action -eq 'remove' -and (Ask "Remove $title from this folder? Your settings are kept.`n`n$DcsFolder" 'YesNo' 'Question' -DefaultSecond) -ne 'Yes') {
+        if ($action -eq 'remove' -and (Ask "Remove $title from this folder? Your settings are kept. A TAK Server set-up with its certificate, or a CloudTAK login file, that you added to Config is deleted.`n`n$DcsFolder" 'YesNo' 'Question' -DefaultSecond) -ne 'Yes') {
             Stop-Setup 'Cancelled. Nothing was changed.'
         }
     }
@@ -474,7 +474,7 @@ try {
 
     if ($action -eq 'remove') {
         Say "$title is removed."
-        [void](Ask "$title is removed from`n$dcs`n`nYour settings in its Config folder are kept.")
+        [void](Ask "$title is removed from`n$dcs`n`nYour settings in its Config folder are kept. A TAK Server set-up with its certificate, or a CloudTAK login file, that you added there is deleted.")
     } else {
         $notes = ''
         if (-not $NoTgp) {

@@ -33,9 +33,12 @@ package.preload['lfs'] = function()
     return { writedir = function() return root .. '/tests/no_writedir/' end, currentdir = function() return '' end,
              attributes = function() return nil end, dir = function() return function() return nil end end }
 end
-package.preload['log'] = function() return { INFO = 1, ERROR = 2, WARNING = 3, write = function() end } end
+local dcsLog = {}       -- dcs.log
+package.preload['log'] = function()
+    return { INFO = 1, ERROR = 2, WARNING = 3, write = function(...) dcsLog[#dcsLog + 1] = tostring(select('#', ...) > 0 and select(-1, ...)) end }
+end
 
-local native = { out = {}, procs = {}, logs = {}, theatre = 'Caucasus' }
+local native = { out = {}, procs = {}, logs = {}, theatre = 'Caucasus', tak = { starts = 0, stops = 0 } }
 package.preload['armatak_sadl'] = function()
     local t = {
         open_log = function() return true end,
@@ -51,6 +54,10 @@ package.preload['armatak_sadl'] = function()
         klv_start = function() return 1, 50123, 17400 end, klv_set = function(_, b) native.klv = b; return true end,
         utc_us = function() return 1798405201500000 end, uuid = function() return string.rep('\17', 16) end, klv_stop = function() return true end,
         display_outputs = function() return { { idx = 0, x = 0, y = 0, w = 1920, h = 1080 } } end,
+        tak_start = function(h, p) native.tak.starts = native.tak.starts + 1; native.tak.server = h .. ':' .. p; return true end,
+        tak_send = function(x) native.tak[#native.tak + 1] = x; return true end,
+        tak_state = function() return 'open', '' end,
+        tak_stop = function() native.tak.stops = native.tak.stops + 1 end,
     }
     return setmetatable(t, { __index = function(_, k) error('not in the video DLL: ' .. tostring(k)) end })
 end
@@ -74,7 +81,18 @@ Export = {
 -- a fixed capture region, so that no monitor setup file is needed
 local realOpen = io.open
 io.open = function(path, mode)
+    if type(path) == 'string' and path:find('ArmaTAK-TGP-cloudtak.lua', 1, true) then
+        if not native.cloudtak then return nil end
+        return { read = function() return native.cloudtak end, close = function() end }
+    end
+    -- a TAK Server is set up, with its certificate files
+    if type(path) == 'string' and path:find('ArmaTAK-TAK', 1, true) then
+        if path:find('password.txt', 1, true) then return nil end
+        local src = "tak_server = { host = 'tak.example.com' }"
+        return { read = function() return src end, close = function() end }
+    end
     if type(path) == 'string' and path:find('ArmaTAK-SADL.lua', 1, true) then
+        if native.sadl then return { read = function() return native.sadl end, close = function() end } end
         local src = "tgp_video = { klv_security = { classification = 'UNCLASSIFIED', classifying_country = 'NATO', object_countries = 'map' }, region = { x = 0, y = 0, w = 600, h = 600 }, monitor = 0, ffmpeg = 'ffmpeg.exe', encoder = 'libx264' }"
         return { read = function() return src end, close = function() end }
     end
@@ -116,6 +134,8 @@ check('pod line of sight', last and last.data:find('<sensor', 1, true))
 local spiEvents = 0
 for _, o in ipairs(native.out) do if o.data:find('b-m-p-s-p-i', 1, true) then spiEvents = spiEvents + 1 end end
 check('no SPI marker of its own', spiEvents == 0)
+check('TAK Server gets the jet with its video', native.tak.starts == 1 and #native.tak >= 2
+    and native.tak[#native.tak]:find('__video', 1, true) and native.tak.server == 'tak.example.com:8089', #native.tak)
 -- the course in the PPLI is from true north, through both export routes
 local function course() local d = native.out[#native.out].data; return d:match('<track course="([%d%.]+)"') end
 check('no map north: the old course', course() == '0.0', course())
@@ -151,9 +171,10 @@ check('a missing map north is logged once in the whole run', said == 1, said)
 Export = direct
 find('STOP STREAM').click()
 run(1)
-local sent = #native.out
+check('TAK Server connection closed at STOP', native.tak.stops == 1, native.tak.stops)
+local sent, takSent = #native.out, #native.tak
 run(5)
-check('nothing sent after STOP', #native.out == sent)
+check('nothing sent after STOP', #native.out == sent and #native.tak == takSent)
 -- a pasted address: Enter saves it, START STREAM saves it first
 local boxes = {}
 for _, w in ipairs(widgets) do if w.kind == 'EditBox' and rawget(w, 'key') then boxes[#boxes + 1] = w end end
@@ -178,12 +199,64 @@ find('START STREAM').click()
 run(3)
 check('START saves first', addr:getText() == '' and (native.procs[#native.procs] or ''):find('publish:def', 1, true),
       native.procs[#native.procs])
+
+-- The stream must stop when the pilot is no longer in the jet, although DCS
+-- still names it: it would send whatever is on the screen in the menus.
+do
+    local function live()
+        local n = 0
+        for id = 1, #native.procs do
+            if not (native.ended or {})[id] then n = n + 1 end
+        end
+        return n
+    end
+    local function started(since) return #native.procs - since end
+    check('streaming in the mission', live() == 1, live())
+    local sent = #native.procs
+    callbacks.onSimulationStop()
+    run(10)
+    check('no stream after the mission ends', started(sent) == 0 and live() == 0, started(sent))
+    callbacks.onSimulationStart()
+    run(3)
+    check('the same jet streams in the next mission without a new START', started(sent) == 1 and live() == 1, started(sent))
+
+    -- multiplayer: spectators and the slot screen
+    local info, me = net.get_player_info, { side = 2, slot = '16777472', name = 'Rob' }
+    net.get_player_info = function(_, attr) return me[attr] end
+    DCS.isMultiplayer = function() return true end
+    run(3)
+    check('in a slot on a server: still streaming', live() == 1, live())
+    sent = #native.procs
+    me.side, me.slot = 0, ''
+    run(10)
+    check('no stream for a spectator', started(sent) == 0 and live() == 0, started(sent))
+    me.side, me.slot = 2, '16777472'
+    run(3)
+    check('back in the jet: streaming again', started(sent) == 1 and live() == 1, started(sent))
+
+    -- the server restarts the mission or changes map: back to the slot screen
+    sent = #native.procs
+    callbacks.onSimulationStop()
+    me.side, me.slot = 0, ''
+    run(5)
+    callbacks.onSimulationStart()
+    run(10)
+    check('server restart: no stream on the slot screen', started(sent) == 0 and live() == 0, started(sent))
+    me.side, me.slot = 2, '16777472'
+    run(3)
+    check('server restart: streaming once in a jet', started(sent) == 1 and live() == 1, started(sent))
+    net.get_player_info, DCS.isMultiplayer = info, nil
+    hotkeys['Ctrl+Shift+D']()   -- a mission end hides the window: open it for STOP below
+    run(1)
+end
+
 find('STOP STREAM').click()
 run(1)
 callbacks.onSimulationStop()
 for _, s in ipairs(native.logs) do if s:find('error', 1, true) then check('no errors logged', false, s) end end
 
 -- the KLV carries the DLL's clock, with its fraction of a second
+callbacks.onSimulationStart()
 find('KLV MARKER: OFF').click()
 if find('START STREAM') then find('START STREAM').click() end
 run(8)
@@ -200,6 +273,93 @@ run(8)
 if find('START STREAM') then find('START STREAM').click() end
 run(8)
 check('map country of the next mission', native.klv and native.klv:find('\13\4\0U\0S', 1, true))
+callbacks.onSimulationStop()
+
+-- a CloudTAK login handed out as its own file: START asks CloudTAK for a lease
+native.cloudtak = "cloudtak = { url = 'https://map.example.com', token = 'etl.not-a-token' }"
+local before = #native.logs
+widgets, hotkeys = {}, {}
+dofile(root .. '/lua/armatak_video_hook.lua')
+callbacks.onSimulationStart()
+run(3)
+hotkeys['Ctrl+Shift+D']()
+run(1)
+find('START STREAM').click()
+run(3)
+local leased, leaked = false, false
+for i = before + 1, #native.logs do
+    if native.logs[i]:find('video: lease', 1, true) then leased = true end
+    if native.logs[i]:find('etl.not-a-token', 1, true) then leaked = true end
+end
+check('the cloudtak file is used', leased)
+check('the token is not logged', not leaked)
+callbacks.onSimulationStop()
+
+-- the same login to publish and to watch, typed into both addresses: the TAK
+-- Server gets the link without it
+native.cloudtak = nil
+native.sadl = "tgp_video = { region = { x = 0, y = 0, w = 600, h = 600 }, monitor = 0, ffmpeg = 'ffmpeg.exe', encoder = 'libx264', "
+    .. "url = 'rtsp://pub:s3cretpub@media.example.com:8554/jet', advertise_url = 'rtsp://pub:s3cretpub@media.example.com:8554/jet' }"
+widgets, hotkeys = {}, {}
+dofile(root .. '/lua/armatak_video_hook.lua')
+callbacks.onSimulationStart()
+run(3)
+hotkeys['Ctrl+Shift+D']()
+run(1)
+local first = #native.tak + 1
+find('START STREAM').click()
+run(4)
+local told, secret = false, false
+for i = first, #native.tak do
+    if native.tak[i]:find('__video', 1, true) then told = true end
+    if native.tak[i]:find('s3cretpub', 1, true) then secret = true end
+end
+check('TAK Server: the video link without the publishing password', told and not secret, #native.tak - first + 1)
+find('STOP STREAM').click()
+run(1)
+callbacks.onSimulationStop()
+
+-- a publishing login written in the streamid, or written another way: still
+-- not for the TAK Server
+for _, t in ipairs({
+    { 'in the streamid', 'srt://media.example.com:8890?streamid=publish:live/jet:pub:s3cretpub',
+      'rtsp://pub:s3cretpub@media.example.com:8554/live/jet' },
+    { 'percent-encoded', 'rtsp://pub:s3cret%70ub@media.example.com:8554/jet',
+      'rtsp://pub:s3cretpub@media.example.com:8554/jet' },
+}) do
+    native.sadl = "tgp_video = { region = { x = 0, y = 0, w = 600, h = 600 }, monitor = 0, ffmpeg = 'ffmpeg.exe', "
+        .. "encoder = 'libx264', url = '" .. t[2] .. "', advertise_url = '" .. t[3] .. "' }"
+    widgets, hotkeys = {}, {}
+    dofile(root .. '/lua/armatak_video_hook.lua')
+    callbacks.onSimulationStart()
+    run(3)
+    hotkeys['Ctrl+Shift+D']()
+    run(1)
+    first = #native.tak + 1
+    find('START STREAM').click()
+    run(4)
+    told, secret = false, false
+    for i = first, #native.tak do
+        if native.tak[i]:find('__video', 1, true) then told = true end
+        if native.tak[i]:find('s3cretpub', 1, true) then secret = true end
+    end
+    check('TAK Server: publishing password ' .. t[1] .. ' left out', told and not secret, #native.tak - first + 1)
+    find('STOP STREAM').click()
+    run(1)
+    callbacks.onSimulationStop()
+end
+
+-- a mistake in the settings file: its line, which may hold a token, is not logged
+native.sadl = "tgp_video = { cloudtak = { token = 'etl.in-the-settings }"
+before = #dcsLog
+widgets, hotkeys = {}, {}
+dofile(root .. '/lua/armatak_video_hook.lua')
+local said, quoted = false, false
+for i = before + 1, #dcsLog do
+    if dcsLog[i]:find('config not loaded', 1, true) then said = true end
+    if dcsLog[i]:find('etl.in-the-settings', 1, true) then quoted = true end
+end
+check('a settings mistake is said without quoting it', said and not quoted)
 
 print(string.format('%d passed, %d failed', passed, failed))
 os.exit(failed == 0 and 0 or 1)

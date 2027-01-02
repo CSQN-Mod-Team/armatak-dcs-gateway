@@ -202,6 +202,10 @@ check('video detail', has(vd, '<__video uid="DCS-Hog_1-1.TGP" url="udp://239.255
 vd = TV.video_detail('rtsp://10.0.0.5:8554/hog/tgp', 'x', 'y')
 check('video detail rtsp', has(vd, 'protocol="rtsp" address="10.0.0.5" port="8554" path="/hog/tgp" roverPort="-1" rtspReliable="1"'), vd)
 
+vd = TV.video_detail('rtsp://read7:a1b2@video.example.com:8554/abc', 'x', 'y')
+check('viewer login where ATAK reads it', has(vd, 'address="read7:a1b2@video.example.com" port="8554" path="/abc"')
+    and has(vd, 'url="rtsp://read7:a1b2@video.example.com:8554/abc"'), vd)
+
 local pos = { unit = 'Hog 1-1', callsign = 'Hog 1-1', lat = 42.0, lon = 42.0, alt_m = 6000 }
 local az, el, rng = TV.look(pos, { lat = 42.0 + 0.09, lon = 42.0, alt_m = 0 })   -- ~10 km north, 6 km below
 check('look north', math.abs(az) < 0.01 or math.abs(az - 360) < 0.01, az)

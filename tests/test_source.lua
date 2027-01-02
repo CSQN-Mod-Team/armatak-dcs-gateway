@@ -19,6 +19,7 @@ local FILES = {
     'armatak_hub_link', 'armatak_hub_server', 'armatak_hub_server_hook', 'armatak_idm', 'armatak_jtac_marks', 'armatak_klv', 'armatak_l16',
     'armatak_link_in', 'armatak_manual', 'armatak_placement', 'armatak_pod_fov', 'armatak_sadl_format', 'armatak_sadl_hook', 'armatak_spi',
     'armatak_tgp_lease', 'armatak_tgp_video', 'armatak_video_hook', 'armatak_wmm', 'armatak_wmm_data',
+    'ArmaTAK-TAK-server.example', 'armatak_tak_server',
 }
 
 -- The names a file declares with `local` at its top level, in order, as

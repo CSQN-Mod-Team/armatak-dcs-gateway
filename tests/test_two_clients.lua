@@ -530,6 +530,40 @@ check('CLEAR removes it and stops that stream', tgpObj.ui_address == nil and n1.
 check("CLEAR's answer leaves nothing of the note before it", #noteLines == 2 and n2.text == '' and pui.tgpAddr.text == '', n2.text)
 press(pui.tgpBtn)
 frames(2)
+
+-- The stream must not run in the menus after a mission, although DCS still
+-- names the jet there, nor for a spectator on a server.
+do
+    local function alive()
+        local n = 0
+        for _, p in ipairs(pilot.native.procs) do if p.alive then n = n + 1 end end
+        return n
+    end
+    local function pilotCall(fn) for _, cb in ipairs(pilot.callbacks) do if cb[fn] then cb[fn]() end end end
+    press(pui.tgpBtn)
+    frames(4)
+    check('streaming again after START', alive() == 1, alive())
+    local sent = #pilot.native.procs
+    pilotCall('onSimulationStop')
+    frames(40)
+    check('gateway: no stream after the mission ends', #pilot.native.procs == sent and alive() == 0, #pilot.native.procs - sent)
+    pilotCall('onSimulationStart')
+    frames(4)
+    check('gateway: the next mission streams again', #pilot.native.procs == sent + 1 and alive() == 1, #pilot.native.procs - sent)
+    local D, me = pilot.env.DCS, players[2]
+    local slot, side, unit = me.slot, me.side, D.getPlayerUnit
+    D.isMultiplayer, D.getPlayerUnit = function() return true end, function() return slot end
+    me.side, me.slot = 0, ''
+    frames(40)
+    check('gateway: no stream for a spectator', #pilot.native.procs == sent + 1 and alive() == 0, alive())
+    me.side, me.slot = side, slot
+    frames(4)
+    check('gateway: back in the jet, streaming', alive() == 1, alive())
+    D.isMultiplayer, D.getPlayerUnit = nil, unit
+    press(pui.tgpBtn)
+    frames(2)
+end
+
 pui.set_tab('datalink')
 check('back to DATALINK', pui.tab == 'datalink')
 -- a client without the gateway's TGP support says why

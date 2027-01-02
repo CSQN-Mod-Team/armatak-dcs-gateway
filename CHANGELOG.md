@@ -8,6 +8,23 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
+- Security: a stream stopped while the video lease was still being asked for
+  could leave your CloudTAK token and the stream passwords in files in `Logs`.
+  They are now removed, and `install.ps1 -Uninstall` removes them too.
+- A mistake in `ArmaTAK-SADL.lua` no longer puts that line, which can hold a
+  token, into DCS Video Downlink's log.
+- A pilot with no name of their own now gets a video lease label of their own.
+- A video lease with a login for watching should now open in ATAK from the jet
+  without typing it: the login is in the address ATAK plays, not only in the
+  link. Checked with ffmpeg, not yet in ATAK.
+- DCS Video Downlink also reads a CloudTAK login from its own file,
+  `Config\ArmaTAK-TGP-cloudtak.lua`, so a unit can hand it to pilots without
+  changing their settings.
+- DCS Video Downlink can send your jet, with its video link, to a TAK Server
+  (TLS with your own certificate), so that people in your group on it can tap the
+  jet and watch. Off until you set it up: `Config\ArmaTAK-TAK-server.lua`, see the
+  edition's README. `install.ps1 -Uninstall` removes its files. Not yet tried in
+  DCS, with a real TAK Server or in ATAK.
 - **The jet's direction arrow in ATAK now points from true north.** It was
   measured from DCS's map grid, so it was off by up to about 5 degrees near
   Gudauta (28 December logs, Caucasus). Positions were right. Not yet compared
@@ -48,6 +65,11 @@ release time, rename "Unreleased" to the new version and date.
   the address, the log now says so and names the setting to change. It names
   one address a minute for each port and counts the rest. By default it still takes only this PC and
   private networks; the setup tool now says that too.
+- **Security: the pod stream now stops when you leave a mission.** It started
+  again a few seconds after the mission ended and kept sending from the menus,
+  whatever was on that part of the screen, until DCS closed. It also stops on
+  the slot screen and for spectators. With an earlier version, press STOP
+  STREAM before you leave a mission.
 
 ## Video Downlink 1.0.1 - 2027-01-01 (prerelease)
 

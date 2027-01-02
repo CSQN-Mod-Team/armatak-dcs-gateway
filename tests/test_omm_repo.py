@@ -58,7 +58,7 @@ class Repository(unittest.TestCase):
                 self.assertIn(parent + '/', inside[:i], n)
         # every gateway module that install.ps1 copies for a pilot is there
         for lua in (ROOT / 'lua').glob('armatak_*.lua'):
-            if lua.name == 'armatak_video_hook.lua':   # DCS Video Downlink's
+            if lua.name in ('armatak_video_hook.lua', 'armatak_tak_server.lua'):   # DCS Video Downlink's
                 continue
             where = 'Scripts/Hooks/' if lua.name.endswith('_hook.lua') else 'Mods/tech/ArmaTAK-SADL/lua/'
             self.assertIn(where + lua.name, files)

@@ -190,6 +190,9 @@ def video_files(release, top):
     for n in names:
         if re.fullmatch(r'lua/armatak_\w+\.lua', n) and n != 'lua/armatak_video_hook.lua':
             files[f'{MOD}/{n}'] = read(n)
+    for extra in ('lua/ArmaTAK-TAK-server.example.lua',):
+        if extra in names:   # releases that can send to a TAK Server
+            files[f'{MOD}/{extra[4:]}'] = read(extra)
     if 'THIRD-PARTY.md' in names:
         files[f'{MOD}/THIRD-PARTY.md'] = read('THIRD-PARTY.md')
     return files

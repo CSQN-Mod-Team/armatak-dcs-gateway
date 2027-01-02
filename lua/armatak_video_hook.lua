@@ -8,7 +8,7 @@
 --   * the only thing it reads from the cockpit is the A-10C II's SPI, for the
 --     pod's field of view on the map and the KLV marker;
 --   * it sends the jet's CoT position, which carries the video link, only
---     while a stream is running.
+--     while a stream is running; to a TAK Server too, when one is set up.
 -- The DLL of this edition is built without the code that writes into the jet.
 local lfs = require('lfs')
 local log = require('log')
@@ -37,11 +37,13 @@ local function loadConfig()
     fh:close()
     if src:sub(1, 3) == '\239\187\191' then src = src:sub(4) end
     local chunk, lerr = loadstring(src, '@' .. path)
-    if not chunk then L(log.ERROR, 'config not loaded: ' .. tostring(lerr)); return end
+    -- Lua's message quotes the line, which may hold a token: only its number is logged
+    local function where(e) return 'line ' .. (tostring(e):match(':(%d+):') or '?') end
+    if not chunk then L(log.ERROR, 'config not loaded: Config\\ArmaTAK-SADL.lua has a mistake at ' .. where(lerr)); return end
     local env = setmetatable({}, { __index = { math = math, string = string, tonumber = tonumber } })
     setfenv(chunk, env)
     local ok, err = pcall(chunk)
-    if not ok then L(log.ERROR, 'config not loaded: ' .. tostring(err)); return end
+    if not ok then L(log.ERROR, 'config not loaded: Config\\ArmaTAK-SADL.lua failed at ' .. where(err)); return end
     if env.enabled == false then cfg.enabled = false end
     for _, k in ipairs({ 'tgp_video', 'cot_output', 'composer' }) do
         if type(env[k]) == 'table' then
@@ -50,6 +52,26 @@ local function loadConfig()
     end
 end
 loadConfig()
+-- A CloudTAK login handed to a pilot as a file of its own (a unit's package):
+-- cloudtak = { url = '...', token = '...' }. Settings in ArmaTAK-SADL.lua win.
+local function loadCloudTak()
+    local path = WD .. 'Config\\ArmaTAK-TGP-cloudtak.lua'
+    local fh = io.open(path, 'rb')
+    if not fh then return end
+    local src = fh:read('*a')
+    fh:close()
+    if src:sub(1, 3) == '\239\187\191' then src = src:sub(4) end
+    local chunk = loadstring(src, '=ArmaTAK-TGP-cloudtak.lua')
+    local env = {}
+    if chunk then setfenv(chunk, env) end
+    -- no error text: it could quote the token
+    if not chunk or not pcall(chunk) or type(env.cloudtak) ~= 'table' then
+        L(log.ERROR, 'Config\\ArmaTAK-TGP-cloudtak.lua not loaded: it must set cloudtak = { url = ..., token = ... }')
+        return
+    end
+    if cfg.tgp_video.cloudtak == nil then cfg.tgp_video.cloudtak = env.cloudtak end
+end
+loadCloudTak()
 if not cfg.enabled then L(log.INFO, 'disabled in config'); return end
 
 -- ---------------------------------------------------------------- modules
@@ -57,13 +79,14 @@ package.path = package.path .. ';' .. MODDIR .. 'lua\\?.lua'
 package.cpath = package.cpath .. ';' .. MODDIR .. 'bin\\?.dll'
 local mods = {}
 for _, name in ipairs({ 'armatak_sadl', 'armatak_tgp_video', 'armatak_cot_out', 'armatak_spi',
-                        'armatak_sadl_format', 'armatak_dl_ui' }) do
+                        'armatak_sadl_format', 'armatak_dl_ui', 'armatak_tak_server' }) do
     local ok, m = pcall(require, name)
     if not ok then L(log.ERROR, 'load failed: ' .. name .. ': ' .. tostring(m)); return end
     mods[name] = m
 end
 local N, TV, CO = mods.armatak_sadl, mods.armatak_tgp_video, mods.armatak_cot_out
 local SPI, F, U = mods.armatak_spi, mods.armatak_sadl_format, mods.armatak_dl_ui
+local TS = mods.armatak_tak_server
 
 pcall(F.rotate_log, cfg.log_file)
 N.open_log(cfg.log_file)
@@ -187,6 +210,30 @@ else
     N.log('video: ready (' .. (tgp.on and 'autostart' or 'start it from the window') .. ')')
 end
 
+-- ---------------------------------------------------------------- TAK Server
+local tak, takWhy
+do
+    local c, why = TS.load(WD)
+    if c then tak = TS.new(c, N, N.log); N.log('TAK Server: set up, connects while you stream')
+    elseif why then takWhy = 'not used: ' .. why; N.log('TAK Server: ' .. takWhy) end
+end
+
+-- What must not reach the server: the passwords for publishing.
+local function publishSecrets()
+    local o = tgp.o
+    -- every password in the publishing address, wherever the link to watch comes from
+    local t = TS.passwords(o.url)
+    local p = type(o.mediamtx) == 'table' and o.mediamtx.publish_pass
+    if p then t[#t + 1] = tostring(p) end
+    if type(o.url) == 'string' then
+        -- RTMP publishes with a key that ends its path: with no address of its
+        -- own to watch, that path is what the link would show
+        local path = o.url:gsub('%?.*$', ''):match('^%s*rtmps?://[^/]+/(.*)$')
+        if path and (o.advertise_url == nil or o.advertise_url == '') then t[#t + 1] = path:match('([^/]+)/*%s*$') end
+    end
+    return t
+end
+
 -- ---------------------------------------------------------------- position, SPI, KLV
 local spi, spiConv, nextSpi = nil, nil, 0
 local nextOut, outErr = 0, nil
@@ -199,8 +246,15 @@ local function readSpi(now)
 end
 
 -- The jet's CoT with the video link, once a second while a stream runs.
+local lastRun = 0
 local function sendPosition(now)
-    if not tgp:running() or now < nextOut then return end
+    if tak and not tgp.on then tak:stop() end
+    if not tgp:running() then
+        if tak and now - lastRun > 30 then tak:stop() end
+        return
+    end
+    lastRun = now
+    if now < nextOut then return end
     local co = cfg.cot_output
     nextOut = now + (co.interval or 1)
     local pos = ownShip()
@@ -211,6 +265,7 @@ local function sendPosition(now)
     if not xml then return end
     local ok, err = N.send_to(co.host, co.port, xml, co.iface or '', co.ttl or 1)
     if not ok and err ~= outErr then outErr = err; N.log('position not sent: ' .. tostring(err)) end
+    if tak then tak:send(xml, publishSecrets()) end
 end
 
 local function sendKlv(now)
@@ -239,7 +294,9 @@ end
 
 local function status()
     if not tgp then return { enabled = false, why = tgpWhy } end
-    return tgp:status(DCS.getRealTime(), playerUnitType(), playerUnitName())
+    local st = tgp:status(DCS.getRealTime(), playerUnitType(), playerUnitName())
+    st.tak = tak and tak:status() or takWhy
+    return st
 end
 
 local function refresh()
@@ -309,6 +366,7 @@ end
 
 -- ---------------------------------------------------------------- callbacks
 local cb = {}
+local inMission = true   -- false from the end of a mission to the next one
 local nextTick, nextRefresh, lastErr = 0, 0, nil
 
 -- Each part on its own: one that fails must not stop the others.
@@ -321,6 +379,7 @@ local function step(name, fn, now)
 end
 
 function cb.onSimulationStart()
+    inMission = true
     spi, nextSpi, nextOut, theatre = nil, 0, 0, nil
 end
 
@@ -338,7 +397,11 @@ function cb.onSimulationFrame()
     nextTick = now + 0.1
     if tgp then
         if tgp.on then step('SPI', readSpi, now) end
-        step('video', function() tgp:tick(now, playerUnitType(), playerUnitName()) end, now)
+        step('video', function()
+            -- out of the jet, tick is given no aircraft, so the stream stops
+            if TV.flying(DCS, net, inMission) then tgp:tick(now, playerUnitType(), playerUnitName())
+            else tgp:tick(now) end
+        end, now)
         step('position', sendPosition, now)
         step('KLV', sendKlv, now)
     end
@@ -347,9 +410,11 @@ function cb.onSimulationFrame()
 end
 
 function cb.onSimulationStop()
+    inMission = false
     lockKeyboard(false)
     endWelcome()
     if tgp then pcall(tgp.reset, tgp, 'mission stop') end
+    if tak then pcall(tak.stop, tak) end
     if ui then pcall(ui.hide) end
 end
 

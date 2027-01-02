@@ -150,9 +150,15 @@ if ($Uninstall) {
     # What the gateway saved on its own that can hold a stream password. An
     # install over an old one, or a swap between editions, keeps these.
     foreach ($f in 'Config\ArmaTAK-TGP-address.txt', 'Config\ArmaTAK-TGP-lease.json',
-                   'Logs\ArmaTAK-TGP-ffmpeg.log', 'Logs\ArmaTAK-TGP-ffmpeg-klv.log') {
+                   'Logs\ArmaTAK-TGP-ffmpeg.log', 'Logs\ArmaTAK-TGP-ffmpeg-klv.log',
+                   'Logs\ArmaTAK-TGP-lease-curl.cfg', 'Logs\ArmaTAK-TGP-lease-reply.json', 'Logs\ArmaTAK-TGP-lease-status.txt') {
         $p = Join-Path $SavedGames $f
         if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force; Write-Host "Removed $p" }
+    }
+    # The TAK Server set-up and a CloudTAK login file: whoever has them can connect as this pilot.
+    foreach ($f in 'Config\ArmaTAK-TAK-server.lua', 'Config\ArmaTAK-TAK', 'Config\ArmaTAK-TGP-cloudtak.lua') {
+        $p = Join-Path $SavedGames $f
+        if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force; Write-Host "Removed $p" }
     }
     Write-Host "Removed $product from $SavedGames"
     foreach ($f in 'Config\ArmaTAK-SADL.lua', 'Config\ArmaTAK-SADL-hub.lua') {
@@ -170,7 +176,7 @@ $fullParts = @($composerHook, $hubHook, (Join-Path $mod 'Gateway-Tools.ps1'), (J
                (Join-Path $mod 'Install-Release.ps1'), (Join-Path $mod 'installed-by-omm.txt'))
 if ($video) {
     if (Test-Path (Join-Path $mod 'installed-by-omm.txt')) {
-        throw 'The full gateway here was installed with Open Mod Manager: uninstall it there first.'
+        throw 'Open Mod Manager installed DCS Video Downlink or the full gateway here: uninstall it there first.'
     }
     if (-not $ReplaceGateway -and @($fullParts | Where-Object { Test-Path $_ }).Count) {
         throw 'The full DCS Data Gateway is installed here, and DCS Video Downlink would replace it. Run again with -ReplaceGateway to do that.'
@@ -229,10 +235,10 @@ if ($video) {
             }
         }
     }
-    foreach ($m in 'armatak_sadl_format.lua', 'armatak_dl_ui.lua', 'armatak_cot_out.lua', 'armatak_spi.lua', 'armatak_tgp_video.lua', 'armatak_tgp_lease.lua', 'armatak_klv.lua', 'armatak_geoid.lua', 'armatak_geoid_data.lua') {
+    foreach ($m in 'armatak_sadl_format.lua', 'armatak_dl_ui.lua', 'armatak_cot_out.lua', 'armatak_spi.lua', 'armatak_tgp_video.lua', 'armatak_tgp_lease.lua', 'armatak_klv.lua', 'armatak_geoid.lua', 'armatak_geoid_data.lua', 'armatak_tak_server.lua') {
         Copy-Item (Join-Path $here "lua\$m") (Join-Path $mod 'lua') -Force
     }
-    Copy-Item (Join-Path $here 'README.md') $mod -Force
+    Copy-Item (Join-Path $here 'README.md'), (Join-Path $here 'lua\ArmaTAK-TAK-server.example.lua') $mod -Force
     # Under the full gateway's hook name: installing that later replaces it.
     Copy-Item (Join-Path $here 'lua\armatak_video_hook.lua') $hook -Force
 } else {
