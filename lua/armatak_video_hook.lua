@@ -72,11 +72,23 @@ N.log(N.version() .. ' loaded')
 
 -- ---------------------------------------------------------------- DCS reads
 local function try(fn, ...) local ok, a = pcall(fn, ...); if ok then return a end end
+-- This PC's aircraft as its own export sees it; nil when it is in none.
+local function selfType()
+    local t = try(function()
+        if type(Export) == 'table' and Export.LoGetSelfData then return (Export.LoGetSelfData() or {}).Name end
+        return net.dostring_in('export', "local s = LoGetSelfData() return s and s.Name or ''")
+    end)
+    if t ~= '' then return t end
+end
 -- The unit and seat the player is in (2: the other crew member of a two-seater).
 local function crew()
     local id = try(DCS.getPlayerUnit)
     local slot = try(function() return net.get_player_info(net.get_my_player_id(), 'slot') end)
-    return TV.crew(id, slot)
+    local unit, seat = TV.crew(id, slot)
+    -- the slot '<unit>_2' alone does not say the jet is there: not while the
+    -- cockpit loads, nor after a death
+    if unit and tostring(id or '') == '' and not selfType() then return nil, 1 end
+    return unit, seat
 end
 local function playerUnit(prop)
     return try(function()
@@ -90,13 +102,7 @@ local function playerUnitType()
     local id, seat = crew()
     if not id then return nil end
     local t = try(DCS.getUnitType, id)
-    if (not t or t == '') and seat > 1 then
-        -- the jet as this PC's export sees it
-        t = try(function()
-            if type(Export) == 'table' and Export.LoGetSelfData then return (Export.LoGetSelfData() or {}).Name end
-            return net.dostring_in('export', "local s = LoGetSelfData() return s and s.Name or ''")
-        end)
-    end
+    if (not t or t == '') and seat > 1 then t = selfType() end   -- the jet as this PC's export sees it
     if t == '' then return nil end
     return t
 end

@@ -226,5 +226,34 @@ if find('START STREAM') then find('START STREAM').click() end
 run(8)
 check('map country of the next mission', native.klv and native.klv:find('\13\4\0U\0S', 1, true))
 
+-- no player unit (the cockpit still loading, or after a death): the slot
+-- '<unit>_2' alone counts only while this PC's export has an aircraft
+callbacks.onSimulationStop()
+DCS.getPlayerUnit = function() return '' end
+net.get_player_info = function(_, what) if what == 'slot' then return '16777472_2' end return 'Rob' end
+Export = { LoGetSelfData = function() return nil end, LoGetVectorVelocity = direct.LoGetVectorVelocity }
+local procs = #native.procs
+callbacks.onSimulationStart()
+hotkeys['Ctrl+Shift+D']()                  -- the window shows whether the stream is on
+if find('START STREAM') then find('START STREAM').click() end
+run(5)
+check('second seat, no jet yet: no stream', #native.procs == procs and find('STOP STREAM'), #native.procs - procs)
+Export = { LoGetSelfData = function() local s = direct.LoGetSelfData(); s.Name = 'AH-64D_BLK_II'; return s end,
+           LoGetVectorVelocity = direct.LoGetVectorVelocity }
+run(3)
+check('second seat, the jet is there: it streams', #native.procs > procs, #native.procs - procs)
+-- the same where the hook has no Export table: the export state is asked
+callbacks.onSimulationStop()
+local inJet = ''
+Export = nil
+net.dostring_in = function(_, code) if code:find('s.Name or', 1, true) then return inJet end return '' end
+procs = #native.procs
+callbacks.onSimulationStart()
+run(5)
+check('export state, no jet yet: no stream', #native.procs == procs, #native.procs - procs)
+inJet = 'AH-64D_BLK_II'
+run(3)
+check('export state, the jet is there: it streams', #native.procs > procs, #native.procs - procs)
+
 print(string.format('%d passed, %d failed', passed, failed))
 os.exit(failed == 0 and 0 or 1)
