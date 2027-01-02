@@ -242,7 +242,7 @@ if ($video) {
     # Under the full gateway's hook name: installing that later replaces it.
     Copy-Item (Join-Path $here 'lua\armatak_video_hook.lua') $hook -Force
 } else {
-foreach ($m in 'armatak_sadl_format.lua', 'armatak_dl_link.lua', 'armatak_dl_compose.lua', 'armatak_dl_ui.lua', 'armatak_link_in.lua', 'armatak_cot_out.lua', 'armatak_spi.lua', 'armatak_jtac_marks.lua', 'armatak_eplrs.lua', 'armatak_eplrs_proxy.lua', 'armatak_l16.lua', 'armatak_idm.lua', 'armatak_hub_link.lua', 'armatak_hub_server.lua', 'armatak_tgp_video.lua', 'armatak_tgp_lease.lua', 'armatak_klv.lua', 'armatak_manual.lua', 'armatak_wmm.lua', 'armatak_wmm_data.lua', 'armatak_placement.lua', 'armatak_geoid.lua', 'armatak_geoid_data.lua') {
+foreach ($m in 'armatak_sadl_format.lua', 'armatak_dl_link.lua', 'armatak_dl_compose.lua', 'armatak_dl_ui.lua', 'armatak_link_in.lua', 'armatak_cot_out.lua', 'armatak_spi.lua', 'armatak_jtac_marks.lua', 'armatak_eplrs.lua', 'armatak_eplrs_proxy.lua', 'armatak_l16.lua', 'armatak_idm.lua', 'armatak_hub_link.lua', 'armatak_hub_server.lua', 'armatak_tgp_video.lua', 'armatak_tgp_lease.lua', 'armatak_klv.lua', 'armatak_pod_fov.lua', 'armatak_manual.lua', 'armatak_wmm.lua', 'armatak_wmm_data.lua', 'armatak_placement.lua', 'armatak_geoid.lua', 'armatak_geoid_data.lua') {
     Copy-Item (Join-Path $here "lua\$m") (Join-Path $mod 'lua') -Force
 }
 # Checks and installs the next release zip (its key is trusted because it came with this install).

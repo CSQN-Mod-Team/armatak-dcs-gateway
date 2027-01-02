@@ -25,6 +25,20 @@ release time, rename "Unreleased" to the new version and date.
   jet and watch. Off until you set it up: `Config\ArmaTAK-TAK-server.lua`, see the
   edition's README. `install.ps1 -Uninstall` removes its files. Not yet tried in
   DCS, with a real TAK Server or in ATAK.
+- **The jet's direction arrow in ATAK now points from true north.** It was
+  measured from DCS's map grid, so it was off by up to about 5 degrees near
+  Gudauta (28 December logs, Caucasus). Positions were right. Not yet compared
+  in ATAK.
+- **Pod video KLV is closer to STANAG 4609 / MISB ST 0601** (not compliant
+  yet). Each packet is sent once with the time it was sampled, and carries a
+  `DCS SIMULATION` mission ID and an identifier for the install. A security
+  marking (`klv_security`, whose object countries can follow the DCS map) and MISP time (`klv_misp_time`) can be set. Pitch,
+  roll and the field of view are no longer sent as made-up values.
+- **The map cone and the KLV follow the pod's zoom** in the A-10C, F/A-18C and
+  F-16C, with the pod page on the right display, instead of a fixed 4 degrees.
+  In the AH-64D front seat they follow the TADS view after the first press of
+  the field of view switch. The KLV also gets the target width. Not yet
+  checked in flight.
 - A new setup file for pilots that needs no Open Mod Manager,
   `setup\DCS-Data-Gateway-Pilot-Setup.cmd`: double-click it and it downloads the
   newest release, checks its signature and installs, updates or removes the

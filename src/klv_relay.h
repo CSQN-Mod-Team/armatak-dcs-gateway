@@ -1,8 +1,9 @@
 // Puts KLV metadata (MISB ST 0601) into ffmpeg's live MPEG-TS. ffmpeg can't
 // do it itself: a data input on its command line is muxed as unmarked private
 // data, which players don't read. So ffmpeg sends to a port on this PC, and
-// the relay adds a 'KLVA' stream to the program map, slips the latest packet
-// in beside the pictures (stamped with their clock) and sends it all on.
+// the relay adds a 'KLVA' stream to the program map, slips each packet in once
+// beside the pictures (asynchronous KLV: no time stamp of the stream's on the
+// wire; see Injector) and sends it all on.
 // No Lua and no DCS here, so it builds and is tested on its own.
 #pragma once
 #include <cstddef>
@@ -16,7 +17,10 @@ constexpr uint16_t KLV_PID = 0x01F0;
 
 class Injector {
 public:
-    // The packet to repeat; empty: none.
+    // stamp: give each packet the picture's PTS. Only for a second ffmpeg: with
+    // -c copy it holds the video back without one, and takes it off again.
+    explicit Injector(bool stamp = false) : stamp_(stamp) {}
+    // The packet to send once, at the next picture; empty: none.
     void set(const std::string& packet) { klv_ = packet; }
     // One datagram of whole 188-byte TS packets -> the same with the metadata
     // added. Anything that is not whole TS packets comes back unchanged.
@@ -25,12 +29,11 @@ public:
 private:
     void readPat(const uint8_t* p);
     bool rewritePmt(const uint8_t* p, std::vector<uint8_t>& out);
-    void addKlv(uint64_t pts, std::vector<uint8_t>& out);
+    void addKlv(const uint8_t* pts, std::vector<uint8_t>& out);
+    bool stamp_ = false;
     std::string klv_;
     int pmtPid_ = -1, videoPid_ = -1;
     bool announced_ = false;     // a program map with the KLV stream has gone out
-    bool haveLast_ = false;
-    uint64_t lastPts_ = 0;
     uint8_t cc_ = 0;
 };
 
