@@ -10,6 +10,8 @@ release time, rename "Unreleased" to the new version and date.
 
 - TGP VIDEO tab: a DISPLAY button picks which of the jet's displays is
   streamed, for cockpits set up differently. Remembered per aircraft and seat.
+  The map cone and the KLV follow the pod's zoom on the picked display too
+  (not yet tried in DCS).
 - Multicrew: the second crew member of a two-seat aircraft can stream from
   their own PC. Their feed is a contact of its own in ATAK
   (`<callsign> CPG`, `RIO`, `WSO`), so both can stream at once. Not yet tried
