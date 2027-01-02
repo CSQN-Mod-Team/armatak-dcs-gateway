@@ -221,11 +221,11 @@ end
 -- What must not reach the server: the passwords for publishing.
 local function publishSecrets()
     local o = tgp.o
-    local t = {}
-    if type(o.mediamtx) == 'table' then t[#t + 1] = o.mediamtx.publish_pass end
+    -- every password in the publishing address, wherever the link to watch comes from
+    local t = TS.passwords(o.url)
+    local p = type(o.mediamtx) == 'table' and o.mediamtx.publish_pass
+    if p then t[#t + 1] = tostring(p) end
     if type(o.url) == 'string' then
-        -- the login in the publishing address, wherever the link to watch comes from
-        t[#t + 1] = o.url:match('://[^/@:]*:([^/]*)@')
         -- RTMP publishes with a key that ends its path: with no address of its
         -- own to watch, that path is what the link would show
         local path = o.url:gsub('%?.*$', ''):match('^%s*rtmps?://[^/]+/(.*)$')

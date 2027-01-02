@@ -103,7 +103,8 @@ What is sent, and who sees it:
   `send_viewer_login = false` keeps the login out of what the TAK Server gets;
   the copy sent on your own network (multicast) still has it. The password for
   publishing is never sent to the TAK Server: if your video server uses one
-  login for both, the login is left out.
+  login for both, the login is left out. If a login cannot be taken out of your
+  address for certain, no video link is sent to the TAK Server.
 - The connection is TLS with your certificate, out only. Anyone with
   `client.p12` and its password can connect as you, so keep them on your PC.
   While you stream, Windows holds the certificate's key in your user account;

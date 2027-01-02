@@ -319,6 +319,36 @@ find('STOP STREAM').click()
 run(1)
 callbacks.onSimulationStop()
 
+-- a publishing login written in the streamid, or written another way: still
+-- not for the TAK Server
+for _, t in ipairs({
+    { 'in the streamid', 'srt://media.example.com:8890?streamid=publish:live/jet:pub:s3cretpub',
+      'rtsp://pub:s3cretpub@media.example.com:8554/live/jet' },
+    { 'percent-encoded', 'rtsp://pub:s3cret%70ub@media.example.com:8554/jet',
+      'rtsp://pub:s3cretpub@media.example.com:8554/jet' },
+}) do
+    native.sadl = "tgp_video = { region = { x = 0, y = 0, w = 600, h = 600 }, monitor = 0, ffmpeg = 'ffmpeg.exe', "
+        .. "encoder = 'libx264', url = '" .. t[2] .. "', advertise_url = '" .. t[3] .. "' }"
+    widgets, hotkeys = {}, {}
+    dofile(root .. '/lua/armatak_video_hook.lua')
+    callbacks.onSimulationStart()
+    run(3)
+    hotkeys['Ctrl+Shift+D']()
+    run(1)
+    first = #native.tak + 1
+    find('START STREAM').click()
+    run(4)
+    told, secret = false, false
+    for i = first, #native.tak do
+        if native.tak[i]:find('__video', 1, true) then told = true end
+        if native.tak[i]:find('s3cretpub', 1, true) then secret = true end
+    end
+    check('TAK Server: publishing password ' .. t[1] .. ' left out', told and not secret, #native.tak - first + 1)
+    find('STOP STREAM').click()
+    run(1)
+    callbacks.onSimulationStop()
+end
+
 -- a mistake in the settings file: its line, which may hold a token, is not logged
 native.sadl = "tgp_video = { cloudtak = { token = 'etl.in-the-settings }"
 before = #dcsLog

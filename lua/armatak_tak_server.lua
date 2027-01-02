@@ -75,24 +75,103 @@ end
 local function escaped(s)
     return (s:gsub('&', '&amp;'):gsub('"', '&quot;'):gsub('<', '&lt;'):gsub('>', '&gt;'))
 end
+local function unescaped(s)
+    return (s:gsub('&quot;', '"'):gsub('&apos;', "'"):gsub('&lt;', '<'):gsub('&gt;', '>'):gsub('&amp;', '&'))
+end
+local function unpct(s)
+    return (s:gsub('%%(%x%x)', function(h) return string.char(tonumber(h, 16)) end))
+end
+
+-- Names in a query that carry a login. The user names are not passwords.
+local LOGIN = { user = true, username = true, pass = true, password = true, passwd = true, pwd = true,
+                passphrase = true, token = true, auth = true, key = true }
+local NAMES = { user = true, username = true }
+
+-- 'a=1&b=2' -> for each pair: its name (decoded, lower case), value and text
+local function params(query)
+    local pairs_ = query:gmatch('[^&]+')
+    return function()
+        local part = pairs_()
+        if not part then return nil end
+        local name, value = part:match('^([^=]*)=?(.*)$')
+        return unpct(name):lower(), value, part
+    end
+end
+
+-- The passwords in a publishing address, in whichever form it takes them:
+-- user:pass@host, ?pass= and the like, or an SRT streamid
+-- (publish:path:user:pass, or #!::u=user,s=pass).
+function M.passwords(url)
+    local out = {}
+    local function add(p) if p and p ~= '' then out[#out + 1] = p end end
+    if type(url) ~= 'string' then return out end
+    add(url:match('://[^/@:]*:([^/]*)@'))
+    for name, value in params(url:match('%?(.*)$') or '') do
+        if name == 'streamid' then
+            local sid = unpct(value)
+            add(sid:match('^publish:[^:]*:[^:]*:([^:]*)'))
+            if sid:find('#!::', 1, true) then add(sid:match('[:,]s=([^,]*)')) end
+        elseif LOGIN[name] and not NAMES[name] then
+            add(unpct(value))
+        end
+    end
+    return out
+end
+
+-- The address without any login in it, or nil when that cannot be told for sure.
+local function without_login(url)
+    local scheme, rest = url:match('^(%s*%a[%w+.-]*://)(.*)$')
+    if not scheme then return nil end
+    local auth, tail = rest:match('^([^/?#]*)(.*)$')
+    -- an @ further on: a login with / ? or # in it, or one in the query
+    if tail:find('@', 1, true) then return nil end
+    local path, query = tail:match('^([^?#]*)%??(.*)$')
+    local kept = {}
+    for name, value, part in params(query) do
+        if name == 'streamid' then
+            local sid = unpct(value)
+            if sid:find('#!::', 1, true) then
+                if sid:find('[:,][us]=') then return nil end
+            else
+                local action, stream = sid:match('^([^:]*):([^:]*):')
+                if action then part = 'streamid=' .. action .. ':' .. stream end
+            end
+        end
+        if not LOGIN[name] then kept[#kept + 1] = part end
+    end
+    return scheme .. auth:gsub('^.*@', '') .. path .. (#kept > 0 and '?' .. table.concat(kept, '&') or '')
+end
 
 -- The event as the server gets it. secrets: publish passwords, which must never
 -- go there. send_viewer_login false: no login in the video link either.
 function M.for_server(xml, send_viewer_login, secrets)
-    local leak = false
-    local function holds(x)
-        for _, s in ipairs(secrets or {}) do
-            if type(s) == 'string' and s ~= '' and x:find(escaped(s), 1, true) then return true end
-        end
-        return false
-    end
     -- only the video link is looked at: a short password may well be in a callsign
     return (xml:gsub('<__video.-</__video>', function(v)
-        leak = holds(v) or v:find('streamid=publish', 1, true) ~= nil
-        if leak or not send_viewer_login then
-            v = v:gsub('(url="%a[%w+.-]*://)[^"]*@', '%1'):gsub('( address=")[^"]*@', '%1')
+        local function must_not_go()
+            local raw = unescaped(v)
+            local plain = unpct(raw)
+            -- an address that publishes is not one to watch
+            if plain:find('streamid=publish', 1, true) or (plain:find('#!::', 1, true) and plain:find('m=publish', 1, true)) then
+                return true
+            end
+            for _, s in ipairs(secrets or {}) do
+                if type(s) == 'string' and s ~= '' then
+                    for _, x in ipairs({ s, unpct(s) }) do
+                        if raw:find(x, 1, true) or plain:find(x, 1, true) then return true end
+                    end
+                end
+            end
+            return false
         end
-        if holds(v) or v:find('streamid=publish', 1, true) then return '' end
+        if must_not_go() or not send_viewer_login then
+            local sure = true
+            v = v:gsub('( url=")([^"]*)(")', function(head, url, quote)
+                local clean = without_login(unescaped(url))
+                if not clean then sure = false; return head .. quote end
+                return head .. escaped(clean) .. quote
+            end):gsub('( address=")[^"]*@', '%1')
+            if not sure or must_not_go() then return '' end
+        end
         return v
     end))
 end
