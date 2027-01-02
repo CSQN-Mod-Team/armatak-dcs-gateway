@@ -339,7 +339,7 @@ function Read-Choices([string[]]$folders, [string]$latest) {
     $list.SelectedIndex = 0
     $state = Add-Label (Get-StateText $folders[0] $latest)
     $shortcutBox = Add-Control CheckBox @{ Text = 'Desktop and Start menu shortcuts'; Checked = -not $NoShortcut; Margin = New-Object Windows.Forms.Padding(3, 12, 3, 2) }
-    $tgpBox = Add-Control CheckBox @{ Text = 'Get ready for targeting pod video (ffmpeg and a hidden screen driver)'; Checked = -not $NoTgp }
+    $tgpBox = Add-Control CheckBox @{ Text = $(if ($video) { 'Get ready for targeting pod video (ffmpeg)' } else { 'Get ready for targeting pod video (ffmpeg and a hidden screen driver)' }); Checked = -not $NoTgp }
     [void](Add-Label 'The extras come from winget, Windows'' own installer. Windows may ask for permission.')
     $buttons = New-Object Windows.Forms.FlowLayoutPanel -Property @{ AutoSize = $true; FlowDirection = 'LeftToRight'; Margin = New-Object Windows.Forms.Padding(0, 10, 0, 0) }
     $ok = New-Object Windows.Forms.Button -Property @{ Text = 'Install'; DialogResult = 'OK'; AutoSize = $true }
@@ -466,7 +466,9 @@ try {
     else {
         if ($DcsExe) { $arguments += @('-DcsExe', $DcsExe) }
         if ($NoShortcut) { $arguments += '-NoShortcut' }
-        $arguments += if ($NoTgp) { '-NoDriver' } else { '-InstallDriver' }
+        # DCS Video Downlink copies the picture inside DCS: its "DCS - TGP stream" shortcut offers the
+        # hidden screen driver to the pilot who needs it.
+        $arguments += if ($NoTgp -or $video) { '-NoDriver' } else { '-InstallDriver' }
         if ($replace) { $arguments += '-ReplaceGateway' }
     }
     $r = Invoke-Installer $installer[0].FullName $arguments
@@ -477,6 +479,7 @@ try {
         [void](Ask "$title is removed from`n$dcs`n`nYour settings in its Config folder are kept.")
     } else {
         $notes = ''
+        $manualAt = if ($video) { 'README.md in Mods\tech\ArmaTAK-SADL' } else { 'the manual, under TGP video' }
         if (-not $NoTgp) {
             if ($r.Text -match 'ffmpeg not found') {
                 $winget = Get-Command winget -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -486,13 +489,13 @@ try {
                     $code = (Start-Process -FilePath $winget.Source -ArgumentList 'install --id Gyan.FFmpeg -e --accept-source-agreements --accept-package-agreements' -NoNewWindow -Wait -PassThru).ExitCode
                     Log "winget Gyan.FFmpeg ended with $code"
                 }
-                if ($code -ne 0) { $notes += "`n`nffmpeg is not installed, so pod video will not work yet. See the manual, under TGP video." }
+                if ($code -ne 0) { $notes += "`n`nffmpeg is not installed, so pod video will not work yet. See $manualAt." }
             }
             if ($r.Text -match 'cannot be hidden|did not show up') { $notes += "`n`nThe hidden screen for pod video is not ready. Restart Windows and run this setup again." }
         }
-        if ($r.Text -match 'DCS\.exe not found') { $notes += "`n`nDCS.exe was not found, so the pod video shortcut may not start DCS. See the manual, under TGP video." }
+        if ($r.Text -match 'DCS\.exe not found') { $notes += "`n`nDCS.exe was not found, so the pod video shortcut may not start DCS. See $manualAt." }
         Say "$title $latest is installed."
-        $start = if ($video) { 'Start DCS with the "DCS - TGP stream" desktop shortcut, and in the cockpit press Ctrl+Shift+D, then START STREAM.' }
+        $start = if ($video) { 'Start DCS, and in the cockpit press Ctrl+Shift+D, then START STREAM. In the OH-58D, start DCS with the "DCS - TGP stream" desktop shortcut.' }
                  else { 'Start DCS, and in the cockpit press Ctrl+Shift+D.' }
         [void](Ask "$title $latest is installed.`n`n$start`n`nTo update later, close DCS and run this setup again.$notes")
     }
