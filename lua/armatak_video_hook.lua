@@ -29,11 +29,12 @@ local cfg = {
     composer = { hotkey = 'Ctrl+Shift+D', tgp_hotkey = nil, window_x = 120, window_y = 120, welcome = true },
 }
 
-local cfgError   -- why the settings file was not used, for the window
+local cfgError   -- where the settings file went wrong, for the window
+-- Lua's message quotes the line, which may hold a token: only its number is kept.
 local function badConfig(why)
-    L(log.ERROR, 'config not loaded: ' .. tostring(why))
-    local line, what = tostring(why):match(':(%d+): (.*)$')
-    cfgError = line and ('line ' .. line .. ', ' .. what) or tostring(why)
+    local line = tostring(why):match(':(%d+):')
+    cfgError = line and ('line ' .. line) or 'it does not run'
+    L(log.ERROR, 'config not loaded: Config\\ArmaTAK-SADL.lua has a mistake (' .. cfgError .. ')')
 end
 
 local function loadConfig()

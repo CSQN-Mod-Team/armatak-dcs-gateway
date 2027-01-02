@@ -18,6 +18,7 @@ local function widget(kind, text)
     return setmetatable(w, { __index = function(_, k)
         if k == 'setText' then return function(s, v) s.text = v end end
         if k == 'getText' then return function(s) return type(s.text) == 'string' and s.text or '' end end
+        if k == 'setFocused' then return function(s, v) s.focused = v end end
         if k == 'setVisible' then return function(s, v) s.visible = v end end
         if k == 'addHotKeyCallback' then return function(_, key, fn) hotkeys[key] = fn end end
         if k == 'addChangeCallback' then return function(s, fn) s.click = fn end end
@@ -33,7 +34,10 @@ package.preload['lfs'] = function()
     return { writedir = function() return root .. '/tests/no_writedir/' end, currentdir = function() return '' end,
              attributes = function() return nil end, dir = function() return function() return nil end end }
 end
-package.preload['log'] = function() return { INFO = 1, ERROR = 2, WARNING = 3, write = function() end } end
+local dcslog = {}
+package.preload['log'] = function()
+    return { INFO = 1, ERROR = 2, WARNING = 3, write = function(_, _, msg) dcslog[#dcslog + 1] = tostring(msg) end }
+end
 
 local native = { out = {}, procs = {}, logs = {}, theatre = 'Caucasus' }
 package.preload['armatak_sadl'] = function()
@@ -193,6 +197,14 @@ viewer.key(viewer, 'return')
 check('a viewer login on its own is said not to be saved', shown('Viewer login not saved'))
 check('and it stays in the box', viewer:getText() == 'viewer:secret', viewer:getText())
 viewer:setText('')
+
+-- closing the window takes the keys off its boxes: none may go on into a hidden one
+boxes[1].focused, boxes[2].focused = true, true
+hotkeys['Ctrl+Shift+D']()
+check('a closed window holds no keys', boxes[1].focused == false and boxes[2].focused == false,
+    tostring(boxes[1].focused) .. ' ' .. tostring(boxes[2].focused))
+hotkeys['Ctrl+Shift+D']()
+run(1)
 
 -- The stream must stop when the pilot is no longer in the jet, although DCS
 -- still names it: it would send whatever is on the screen in the menus.
@@ -393,7 +405,31 @@ local body
 for _, w in ipairs(widgets) do
     if type(w.text) == 'string' and w.text:find('Aircraft: ', 1, true) then body = w.text end
 end
-check('a mistake in the settings file is shown in the window', body and body:find('ArmaTAK-SADL.lua has a mistake (line 1, ', 1, true), body)
+check('a mistake in the settings file is shown in the window', body and body:find('ArmaTAK-SADL.lua has a mistake (line 1)', 1, true), body)
+
+-- A mistake in the settings file may be on the line that holds a token. Lua's message quotes that
+-- line: neither the window nor dcs.log may.
+do
+    local seen, logged = #widgets, #native.logs
+    dcslog = {}
+    settings = "tgp_video = {\n  cloudtak = { url = 'https://map.example.com', token = 'etl.SECRET123 } }\n}"
+    native.procs, native.rt, callbacks, widgets, hotkeys = {}, nil, nil, {}, {}
+    seen = 0
+    dofile(root .. '/lua/armatak_video_hook.lua')
+    callbacks.onSimulationStart()
+    run(3)
+    hotkeys['Ctrl+Shift+D']()
+    run(2)
+    local window = {}
+    for i = seen + 1, #widgets do
+        if type(widgets[i].text) == 'string' then window[#window + 1] = widgets[i].text end
+    end
+    window = table.concat(window, '\n')
+    local logs = table.concat(dcslog, '\n') .. table.concat(native.logs, '\n', logged + 1)
+    check('a settings mistake is shown by its line', window:find('(line 2)', 1, true), window)
+    check('and the line itself is not repeated', not window:find('SECRET123', 1, true)
+        and not logs:find('SECRET123', 1, true), logs)
+end
 
 print(string.format('%d passed, %d failed', passed, failed))
 os.exit(failed == 0 and 0 or 1)

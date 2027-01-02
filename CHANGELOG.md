@@ -19,6 +19,8 @@ release time, rename "Unreleased" to the new version and date.
   (`<callsign> CPG`, `RIO`, `WSO`), so both can stream at once. A 9-line sent
   to that contact reaches the jet through the first seat's gateway. Not yet
   tried with two PCs.
+- The gateway now carries the Microsoft Visual C++ runtime it needs, so a
+  missing or old one on your PC cannot stop it loading.
 - **The pod video can be copied from the cockpit display inside DCS**, with no
   hidden screen (`tgp_video = { capture = 'ingame' }`, experimental;
   docs/tgp-video.md). Off in the full gateway, on by default in DCS Video
@@ -83,10 +85,16 @@ release time, rename "Unreleased" to the new version and date.
   - Checked in DCS 2.9.34, single player: A-10C II, A-10C, F/A-18C and F-16C
     (Litening), and the AH-64D's TEDAC.
   - Not tried: a multiplayer server's integrity check, VR, a flown sortie.
+- The TGP VIDEO tab says when ffmpeg is not installed, instead of pointing at
+  the monitor setup.
 - **Ka-50 and Ka-50 III** (Shkval): added from public information and not
   tested. They stream only with the capture inside DCS.
-- The jet's direction arrow in ATAK points from true north (it was off by up to
-  about 5 degrees near Gudauta, Caucasus). Not yet compared in ATAK.
+- Closing the window takes the keyboard off the stream address boxes, and a
+  CloudTAK lease of an hour or less is used, not asked for again at once.
+- The mod now carries the Microsoft Visual C++ runtime it needs, so a missing
+  or old one on your PC cannot stop it loading.
+- Known issue: the jet's direction arrow in ATAK can be off by up to about 5
+  degrees (near Gudauta, Caucasus). Positions are right.
 - KLV: each packet is sent once with its sample time, under the mission ID
   `DCS SIMULATION`, with no made-up pitch, roll or field of view. A security
   marking (`klv_security`; `object_countries = 'map'` names every country the

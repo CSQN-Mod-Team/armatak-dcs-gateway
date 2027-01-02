@@ -1000,6 +1000,31 @@ do
     check('ka50 never films the right MFCD instead', #started == 0 and opened == 1, #started)
     s:stop('test')
 
+    -- the F-15E and AV-8B: the targeting pod's own picture, inside DCS only
+    local U = require('armatak_dl_ui')
+    for _, j in ipairs({ { 'F-15ESE', 'mfd2', 'F-15E' }, { 'AV8BNA', 'mfd1', 'AV-8B' } }) do
+        state, started, opened = 'ok', {}, 0
+        s = new({})
+        s:tick(0, j[1])
+        check(j[3] .. ' asks for the pod picture', N_args[1] == j[2] and N_args[7] == '' and #started == 1
+            and has(started[1].cmd, 'pipe:0'), tostring(N_args[1]))
+        local _, _, t = U.tgp_lines(s:status(0, j[1]))
+        check(j[3] .. ' window', has(t, 'Aircraft: ' .. j[3]) and has(t, 'without the display') and not has(t, 'Keep the TGP page'), t)
+        s:stop('test')
+        local sc = TV.new({ autostart = true }, N, function() end, dirs)
+        local _, _, st = U.tgp_lines(sc:status(0, j[1]))
+        check(j[3] .. ' is not offered when the screen is captured', not sc:supports(j[1])
+            and has(st, 'only with the capture inside DCS') and not has(st, 'has no TGP stream'), st)
+        -- a capture that fails has no screen to go to: nothing else is ever filmed
+        state, started = 'failed', {}
+        s = new({})
+        s:tick(0, j[1])
+        local now = s:status(0, j[1])
+        check(j[3] .. ' never films another display', #started == 0 and s.dead and has(now.why, 'no screen area is known')
+            and now.region_why == nil and now.ingame_why ~= nil, now.why)
+        s:stop('test')
+    end
+
     -- an aircraft it is not set up for
     state, started, opened = 'ok', {}, 0
     s = new({})
@@ -1458,6 +1483,94 @@ do
     same('Apache: another display, as before', looks(2, 'AH-64D_BLK_II'), ':34 :34')
     check('zoom: Apache: the view is not forgotten with the display', apache.forgot == forgot, apache.forgot)
     same('OH-58D: nothing to read', looks(2, 'OH58D'), ' ')
+end
+
+-- ---------------------------------------------------------------- ffmpeg that does not start
+do
+    local installed, started, logs, reason = false, {}, {}, 'CreateProcess failed (2)'
+    local N = {
+        rt_open = function() return true end,
+        rt_status = function() return 'ok', 'x', 1024, 1024, 1 end,
+        rt_close = function() end,
+        proc_start = function(cmd)
+            if installed then started[#started + 1] = cmd; return #started, 100 end
+            return nil, reason
+        end,
+        proc_alive = function() return true end, proc_stop = function() end, proc_quit = function() return false end,
+    }
+    local function new(user, fs)
+        user.capture, user.encoder, user.autostart = 'ingame', 'libx264', true
+        local d = { writedir = 'W\\', installdir = 'I\\', read = function() return nil end, fs = fs }
+        return TV.new(user, N, function(m) logs[#logs + 1] = m end, d)
+    end
+    local s = new({}, { exists = function(p) return installed and p == 'C:\\ffmpeg\\bin\\ffmpeg.exe' end })
+    s:tick(0, 'A-10C_2')
+    local st = s:status(0, 'A-10C_2')
+    check('no ffmpeg: said as that', s.dead and has(st.why, 'ffmpeg did not start') and has(st.why, 'not installed')
+        and has(st.why, 'winget install'), st.why)
+    check('no ffmpeg: the capture is not blamed', st.ingame_why == nil and s.rt_why == nil, st.ingame_why)
+    installed = true
+    s:set_on(false); s:set_on(true)
+    s:tick(1, 'A-10C_2')
+    check('installed since: STOP and START find it', #started == 1 and has(started[1], 'C:\\ffmpeg\\bin\\ffmpeg.exe')
+        and has(started[1], 'pipe:0'), started[1])
+    s:stop('test')
+    -- a configured ffmpeg that is wrong is named
+    installed = false
+    s = new({ ffmpeg = 'D:\\x\\ffmpeg.exe' })
+    s:tick(0, 'A-10C_2')
+    st = s:status(0, 'A-10C_2')
+    check('a wrong configured ffmpeg is named', s.dead and has(st.why, 'tgp_video.ffmpeg = D:\\x\\ffmpeg.exe'), st.why)
+    -- another failure keeps the system's number
+    reason = 'CreateProcess failed (5)'
+    s = new({})
+    s:tick(0, 'A-10C_2')
+    st = s:status(0, 'A-10C_2')
+    check('other start errors keep the number', s.dead and has(st.why, 'failed (5)') and not has(st.why, 'not installed'), st.why)
+    -- a capture that stopped between the two calls still goes to the screen
+    reason = 'no picture from the in-game capture'
+    s = new({ ffmpeg = 'ffmpeg' })
+    s:tick(0, 'A-10C_2')
+    check('a lost picture is still the capture\'s', not s.dead and s.rt_why == reason, s.rt_why)
+end
+
+-- ---------------------------------------------------------------- the command line ffmpeg gets
+do
+    -- the arguments as CommandLineToArgvW hands them over
+    local function argv(cmd)
+        local out, cur, quoted, some, i = {}, {}, false, false, 1
+        local function flush() if some then out[#out + 1] = table.concat(cur) end cur, some = {}, false end
+        while i <= #cmd do
+            local c = cmd:sub(i, i)
+            if c == '\\' then
+                local n = #cmd:match('^\\+', i)
+                if cmd:sub(i + n, i + n) == '"' then
+                    cur[#cur + 1] = string.rep('\\', math.floor(n / 2))
+                    if n % 2 == 1 then cur[#cur + 1] = '"' else quoted = not quoted end
+                    i = i + n + 1
+                else
+                    cur[#cur + 1] = string.rep('\\', n); i = i + n
+                end
+                some = true
+            elseif c == '"' then quoted, some, i = not quoted, true, i + 1
+            elseif (c == ' ' or c == '\t') and not quoted then flush(); i = i + 1
+            else cur[#cur + 1] = c; some = true; i = i + 1 end
+        end
+        flush()
+        return out
+    end
+    local function args_for(pass)
+        local o = TV.resolve(TV.options({ ffmpeg = 'C:\\Program Files\\ffmpeg\\ffmpeg.exe',
+            mediamtx = { host = 'm.example.com', path = 'p', publish_user = 'u', publish_pass = pass } }), {})
+        o.region = { x = 0, y = 0, w = 600, h = 600 }
+        return argv(TV.command(o, 'A-10C_2', 'libx264', dirs)), o.url
+    end
+    local plain = args_for('abc')
+    for _, pass in ipairs({ 'a b', 'a"b', 'a\\"b', 'a\\\\"b c', 'a\\' }) do
+        local a, url = args_for(pass)
+        check('one argument whatever it holds: ' .. pass, a[1] == 'C:\\Program Files\\ffmpeg\\ffmpeg.exe' and #a == #plain
+            and a[#a] == url, a[#a])
+    end
 end
 
 print(string.format('tgp_video: %d passed, %d failed', passed, failed))

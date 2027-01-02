@@ -47,6 +47,9 @@ M.DEFAULTS = {
         ['FA-18C_hornet'] = { targets = 'RMDI_Bake_SRC,RMDI_Bake' },             -- right DDI
         ['F-16C_50'] = { targets = 'MFD_LCD_F16_RIGHT_SRC,MFD_LCD_F16_RIGHT', under = 'mfd1' },  -- right MFD; mfd1 is its sensor picture
         ['AH-64D_BLK_II'] = { targets = 'TEDAC_LCD_AH64_SRC,TEDAC_LCD_AH64', under = 'mfd1' },   -- the CPG's TEDAC; mfd1 as above
+        -- the targeting pod's own picture: the display's symbols are in no picture found
+        ['F-15ESE'] = { targets = 'mfd2' },
+        ['AV8BNA'] = { targets = 'mfd1' },
         -- not tested, from public sources: the Shkval (mfd1 is the ABRIS map)
         ['Ka-50'] = { targets = 'mfd0' },
         ['Ka-50_3'] = { targets = 'mfd0' },
@@ -75,10 +78,11 @@ M.DEFAULTS = {
     -- The exported viewport that shows the pod (A-10C II, F/A-18C, F-16C:
     -- the right MFCD/DDI/MFD; AH-64D: the CPG's TEDAC, else the right MPD;
     -- OH-58D: the right MFD with the mast mounted sight on it, else the left).
-    -- The Ka-50's right MFCD is its map, so it is never used there.
+    -- The Ka-50's right MFCD is its map, so it is never used there. No screen
+    -- area is known for the F-15E and AV-8B.
     viewport = { default = { 'RIGHT_MFCD' }, ['AH-64D_BLK_II'] = { 'TEDAC', 'RIGHT_MFCD' },
                  OH58D = { 'RIGHT_MFCD', 'LEFT_MFCD' }, ['Ka-50'] = { 'Shkval', 'LEFT_MFCD' },
-                 ['Ka-50_3'] = { 'Shkval', 'LEFT_MFCD' } },
+                 ['Ka-50_3'] = { 'Shkval', 'LEFT_MFCD' }, ['F-15ESE'] = {}, ['AV8BNA'] = {} },
     -- The display's real shape (width / height) where it is not the shape of
     -- the exported rectangle: the OH-58D's MFD is 4:3 and DCS stretches it
     -- over a square export. The stream is scaled back to this shape.
@@ -87,9 +91,10 @@ M.DEFAULTS = {
     sensor_name = { default = 'TGP', OH58D = 'MMS' },
     aircraft = {},              -- fixed region per type, e.g. { ['FA-18C_hornet'] = { x = 1920, y = 0, w = 640, h = 640 } }
     -- Stream only in these aircraft (DCS type names).
-    types = { 'A-10C_2', 'A-10C', 'FA-18C_hornet', 'F-16C_50', 'AH-64D_BLK_II', 'OH58D', 'Ka-50', 'Ka-50_3' },
+    types = { 'A-10C_2', 'A-10C', 'FA-18C_hornet', 'F-16C_50', 'AH-64D_BLK_II', 'OH58D', 'F-15ESE', 'AV8BNA',
+              'Ka-50', 'Ka-50_3' },
     -- of those, the ones streamed only with capture = 'ingame': no screen area is known for them
-    ingame_only = { ['Ka-50'] = true, ['Ka-50_3'] = true },
+    ingame_only = { ['Ka-50'] = true, ['Ka-50_3'] = true, ['F-15ESE'] = true, ['AV8BNA'] = true },
     fps = 25,
     height = 480,               -- output picture height (width keeps the aspect)
     bitrate_k = 1500,
@@ -323,10 +328,12 @@ function M.flying(dcs, net, mission)
     return not (ok and out)
 end
 
-local function q(s)   -- quote one command-line argument
+local function q(s)   -- quote one command-line argument, by CommandLineToArgvW's rules
     s = tostring(s)
     if s ~= '' and not s:find('[%s"]') then return s end
-    return '"' .. s:gsub('"', '\\"') .. '"'
+    -- a backslash counts only before a quote: double those, and any before the closing one
+    s = s:gsub('(\\*)"', '%1%1\\"'):gsub('(\\+)$', '%1%1')
+    return '"' .. s .. '"'
 end
 
 -- Runs a DCS settings file (options.lua, a MonitorSetup) in an empty
@@ -420,6 +427,7 @@ function M.region_for(o, unit_type, dirs, viewports)
     local r = (o.aircraft or {})[unit_type] or o.region
     if r == 'auto' or r == nil then
         local names = viewports or viewportNames(o, unit_type)
+        if #names == 0 then return nil, 'no screen area is known for this aircraft' end
         if not dirs or not dirs.writedir then return nil, 'region auto: no Saved Games path' end
         local why
         r, why = M.monitor_viewport(names, dirs.writedir, dirs.installdir, dirs.read)
@@ -1124,9 +1132,22 @@ function S:ingame_type(unit_type)
     return self:ingame_display(unit_type) ~= nil
 end
 
+-- proc_start's reasons that are the capture's own, not ffmpeg's
+local CAPTURE_WHY = { ['no picture from the in-game capture'] = true, ['could not start the picture writer'] = true }
+
 function S:ingame_close()
     if self.rt_since then pcall(self.N.rt_close) end
     self.rt_since, self.rt_wait = nil, nil
+end
+
+-- Why ffmpeg did not start. With none in the usual places it was left to PATH,
+-- where CreateProcess's error 2 or 3 means that it is not installed.
+function S:start_failed(info, ffmpeg)
+    if select(2, self:ffmpeg()) == 'PATH' and tostring(info):find('%([23]%)') then
+        return 'ffmpeg did not start: it is not installed. Install it (winget install Gyan.FFmpeg),'
+            .. ' then press STOP STREAM and START STREAM.'
+    end
+    return 'ffmpeg did not start (' .. tostring(info) .. '): check tgp_video.ffmpeg = ' .. tostring(ffmpeg)
 end
 
 function S:ingame_failed(why)
@@ -1577,6 +1598,11 @@ function S:status(now, unit_type, unit_name, seat)
         return st
     end
     st.ingame_why = self:ingame_type(unit_type) and self.rt_why or nil
+    -- with no screen area for it, there is nothing to set up either
+    if unit_type and (self.o.ingame_only or {})[unit_type] then
+        st.needs_ingame = self.o.capture ~= 'ingame' or nil
+        return st
+    end
     -- A screen to set up is only news for a jet that can stream, and before a
     -- slot only where the screen is what gets captured.
     if (unit_type and not st.supported) or (not unit_type and self.o.capture == 'ingame') then return st end
@@ -1669,6 +1695,7 @@ function S:stop(reason)
     self:klv_close()
     self:ingame_close()
     self.id, self.fwd, self.started = nil, nil, nil
+    if self.lease then self.lease:abandon() end
 end
 
 -- Mission end: stop, and try again (every encoder) in the next mission.
@@ -1690,7 +1717,11 @@ function S:fresh(encoders)
     self.dead, self.next_try, self.last_why, self.fails = false, 0, nil, 0
     self.kept_display = nil
     self.rt_why = nil          -- try the in-game capture again
-    if encoders then self.ei, self.proven = 1, false end
+    if encoders then
+        self.ei, self.proven = 1, false
+        -- none was found: look again, it may be installed by now
+        if self.ff_where == 'PATH' then self.ff, self.ff_where = nil, nil end
+    end
 end
 
 -- unit_name: the player's DCS unit name, for {unit} in the stream address.
@@ -1715,7 +1746,7 @@ function S:tick(now, unit_type, unit_name, seat)
     end
     self:ingame_probe(now, unit_type)
     if not self:wanted(unit_type) then
-        if self.id or self.rt_since then self:stop('not wanted') end
+        if self.id or self.rt_since then self:stop('not wanted') elseif self.lease then self.lease:abandon() end
         return
     end
     if self.id then
@@ -1795,7 +1826,7 @@ function S:tick(now, unit_type, unit_name, seat)
         if not fid then
             self.dead = true
             self:klv_close()
-            self:note('ffmpeg did not start (' .. tostring(finfo) .. '): check tgp_video.ffmpeg = ' .. tostring(ro.ffmpeg))
+            self:note(self:start_failed(finfo, ro.ffmpeg))
             return
         end
         self.fwd = fid
@@ -1804,8 +1835,8 @@ function S:tick(now, unit_type, unit_name, seat)
     local feed = ro.capture == 'ingame'
     local id, info = self.N.proc_start(cmd, self.o.log_path or '', self.o.priority or 'normal',
         feed and 'frames' or ro.keys, feed and (tonumber(ro.fps) or 25) or nil)
-    if not id and feed then
-        -- the picture stopped between the two calls, or ffmpeg: either way the screen
+    if not id and feed and CAPTURE_WHY[info] then
+        -- the picture stopped between the two calls: the screen instead
         if self.fwd then self.closing_fwd, self.fwd = self:quit(self.fwd), nil end
         self:klv_close()
         self:ingame_failed(info)
@@ -1815,7 +1846,7 @@ function S:tick(now, unit_type, unit_name, seat)
         self.dead = true
         if self.fwd then self.closing_fwd, self.fwd = self:quit(self.fwd), nil end
         self:klv_close()
-        self:note('ffmpeg did not start (' .. tostring(info) .. '): check tgp_video.ffmpeg = ' .. tostring(ro.ffmpeg))
+        self:note(self:start_failed(info, ro.ffmpeg))
         return
     end
     self.id, self.started = id, now
