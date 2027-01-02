@@ -405,11 +405,11 @@ void capture(Render& r, const Want& w) {
                  static_cast<int>(ld.Format));
     }
     if (r.count < RING) {
-        const int slot = (r.head + r.count) % RING;
-        r.lowSet[slot] = low != nullptr;
-        if (low) r.ctx->CopySubresourceRegion(r.low[slot].Get(), 0, 0, 0, 0, low.Get(), 0, nullptr);
+        const int at = (r.head + r.count) % RING;
+        r.lowSet[at] = low != nullptr;
+        if (low) r.ctx->CopySubresourceRegion(r.low[at].Get(), 0, 0, 0, 0, low.Get(), 0, nullptr);
         const D3D11_BOX src{ box.x, box.y, 0, box.x + box.w, box.y + box.h, 1 };
-        r.ctx->CopySubresourceRegion(r.ring[slot].Get(), 0, 0, 0, 0, tex.Get(), 0, &src);
+        r.ctx->CopySubresourceRegion(r.ring[at].Get(), 0, 0, 0, 0, tex.Get(), 0, &src);
         ++r.count;
         ++r.copies;
     }
