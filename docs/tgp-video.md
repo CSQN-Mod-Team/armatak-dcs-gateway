@@ -218,7 +218,7 @@ e.U.). Then the installer would need no download.
 | `fps`, `height`, `bitrate_k` | `25`, `480`, `1500` | |
 | `encoder` | `'auto'` | tries `h264_nvenc`, `h264_amf`, `h264_qsv`, `libx264` in turn |
 | `types` | A-10C II, A-10C, F/A-18C, F-16C, AH-64D, OH-58D | aircraft that stream |
-| `sensor`, `sensor_fov` | `true`, `4` | `<sensor>` line of sight while the TGP owns the SPI |
+| `sensor`, `sensor_fov` | `true`, `4` | `<sensor>` line of sight while the TGP owns the SPI; `sensor_fov` is the angle drawn when the pod's zoom cannot be read (below) |
 | `klv` | `false` | put KLV metadata into a `udp://` or `srt://` (video lease) stream; the KLV MARKER button in the window overrides it (below) |
 | `alias` | `'<callsign> TGP'` (OH-58D `MMS`) | name of the feed in ATAK |
 | `mediamtx` | `nil` | publish to a MediaMTX server (below); sets `url` and `advertise_url` |
@@ -297,8 +297,9 @@ tried with ATAK or in DCS.**
 - A MediaMTX server must be new enough to pass KLV on (1.22.1, which
   CloudTAK's media-infra builds, does).
 - What the gateway does not know is left out: the jet's pitch and roll, the
-  pod's field of view and target width, and the picture's corners. The pod's
-  angles are still given from a level jet.
+  pod's field of view and target width where the zoom cannot be read (see
+  Limits), and the picture's corners. The pod's angles are still given from a
+  level jet.
 - Over `udp://` the metadata is asynchronous KLV, with no time stamp of the
   stream's (MISB ST 1402). If you restream that UDP with `ffmpeg -c copy`
   yourself, ffmpeg holds the video back; the gateway's own second ffmpeg for a
@@ -468,7 +469,14 @@ without one it listens (`mode=listener`), as before.
 ## Limits
 
 - The stream is only as good as the exported MFCD: its size sets the detail.
-- The pod's zoom is not read, so the drawn field of view uses `sensor_fov`.
+- The field of view follows the pod's zoom in the A-10C (Litening), F/A-18C
+  (Litening, ATFLIR) and F-16C (Litening, Sniper FLIR), with the pod page on
+  the right display. It goes into the map cone and the KLV.
+- AH-64D, front seat with the TADS as the sight: the view is unknown until you
+  first press the field of view switch (W, M, N or Z). In the back seat it is
+  never known.
+- Where the angle is not known (those, the OH-58D, a pod page on another
+  display) the cone uses `sensor_fov` and the KLV leaves the field of view out.
 - With the gateway hub, the PPLI reaches ATAK through the hub, but the video does
   not: `url` / `advertise_url` must be reachable from the EUD (RTSP server on
   the WAN, or a VPN). A CloudTAK lease (above) is such a server.
