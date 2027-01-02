@@ -464,11 +464,24 @@ end
 -- two-seater sits in slot '<unit>_2', which DCS's unit functions do not know.
 -- (One table: this file is near Lua's limit of upvalues per function.)
 local CREW = {}
+-- The type this PC's own export gives (LoGetSelfData), or nil.
+function CREW.own()
+    local ok, t = pcall(function()
+        if type(Export) == 'table' and Export.LoGetSelfData then return (Export.LoGetSelfData() or {}).Name end
+        return net.dostring_in('export', "local s = LoGetSelfData() return s and s.Name or ''")
+    end)
+    if ok and t ~= '' then return t end
+end
 function CREW.get()
     local okI, id = pcall(DCS.getPlayerUnit)
     local okS, slot = pcall(function() return net.get_player_info(net.get_my_player_id(), 'slot') end)
-    if not TV then return okI and id or nil, 1 end
-    return TV.crew(okI and id or nil, okS and slot or nil)
+    id = okI and id or nil
+    if not TV then return id, 1 end
+    local unit, seat = TV.crew(id, okS and slot or nil)
+    -- With no unit id only the slot names the jet, and it does so before the
+    -- cockpit loads and after a death too: trust it once this PC has an aircraft.
+    if unit and (id or '') == '' and not CREW.own() then return nil, 1 end
+    return unit, seat
 end
 -- -> unit type, unit name, seat
 function CREW.video()
@@ -476,12 +489,7 @@ function CREW.video()
     if not id then return nil, nil, seat end
     local function prop(fn, ...) local ok, v = pcall(fn, ...); if ok and v ~= '' then return v end end
     local t = DCS.UNIT_TYPE and prop(DCS.getUnitProperty, id, DCS.UNIT_TYPE) or prop(DCS.getUnitType, id)
-    if not t and seat > 1 then
-        t = prop(function()
-            if type(Export) == 'table' and Export.LoGetSelfData then return (Export.LoGetSelfData() or {}).Name end
-            return net.dostring_in('export', "local s = LoGetSelfData() return s and s.Name or ''")
-        end)
-    end
+    if not t and seat > 1 then t = CREW.own() end
     return t, prop(DCS.getUnitProperty, id, DCS.UNIT_NAME), seat
 end
 

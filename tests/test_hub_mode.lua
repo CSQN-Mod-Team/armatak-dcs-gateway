@@ -274,5 +274,29 @@ native.out = {}
 frame(1.5)
 check('first seat again: direct outputs stay off until the mission stops', #native.out == 0, #native.out)
 
+-- 10. DCS.getPlayerUnit() empty (before the cockpit loads, after a death): the
+-- second seat's slot alone counts only while this PC has an aircraft
+callbacks.onSimulationStop()
+callbacks.onSimulationStart()
+seat, noUnit, aircraft = '_2', true, nil
+frame(1.5)
+local tgt = ARMATAK_SADL_GATEWAY.tgp_status()
+check('slot alone, no aircraft: not in the jet', tgt.aircraft == nil and tgt.seat == nil and not tgt.supported,
+    tostring(tgt.aircraft) .. ' ' .. tostring(tgt.seat))
+aircraft = jet()
+native.out = {}
+frame(1.5)
+tgt = ARMATAK_SADL_GATEWAY.tgp_status()
+check('slot alone with an aircraft: the second seat of it', tgt.aircraft == 'AH-64D_BLK_II' and tgt.seat == 'CPG' and tgt.supported,
+    tostring(tgt.aircraft) .. ' ' .. tostring(tgt.seat))
+aircraft = nil
+frame(1.5)
+tgt = ARMATAK_SADL_GATEWAY.tgp_status()
+check('after a death: out of the jet again', tgt.aircraft == nil and tgt.seat == nil, tostring(tgt.aircraft) .. ' ' .. tostring(tgt.seat))
+seat, aircraft = '', jet()
+frame(1.5)
+check('a first seat slot alone is not in a jet, as before', ARMATAK_SADL_GATEWAY.tgp_status().aircraft == nil)
+callbacks.onSimulationStop()
+
 print(passed .. ' passed, ' .. failed .. ' failed')
 if failed > 0 then os.exit(1) end
