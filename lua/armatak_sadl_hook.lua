@@ -1311,8 +1311,9 @@ end
 
 -- ---------------------------------------------------------------- datalink outputs
 -- Own-ship sample, shared by every output mode:
---   pos = { unit, callsign, lat, lon, alt_m (MSL), heading_deg (true),
---           course_deg (true track), speed_mps (ground), time (epoch s) }
+--   pos = { unit, callsign, lat, lon, alt_m (MSL), heading_deg (from map north),
+--           course_deg (track from map north), true_course_deg (from true north,
+--           or nil), map_north, speed_mps (ground), time (epoch s) }
 --   spi = nil | { lat, lon, alt_m, source }   (the SADL's SPI, only while transmitting)
 local EXPORT_CODE = [[local s = LoGetSelfData() if not s or not s.LatLongAlt then return '' end
 local v = LoGetVectorVelocity and LoGetVectorVelocity() or { x = 0, y = 0, z = 0 }
@@ -1359,6 +1360,7 @@ local function playerName()
 end
 
 local lastCallsign = nil
+local northLogged = false
 function ARMATAK_OWNSHIP()  -- global so the other link threads/tests can sample too
     local ok, lat, lon, alt, hdg, vx, vz, selfName, pitch, bank, north = pcall(exportSelf)
     if not ok or not lat or not lon then return nil end
@@ -1373,14 +1375,22 @@ function ARMATAK_OWNSHIP()  -- global so the other link threads/tests can sample
     local cs = co.callsign or missionCallsign() or selfName or playerUnitName() or playerName() or unit
     local who = tostring(cs) .. ' (unit ' .. tostring(unit) .. ')'
     if who ~= lastCallsign then lastCallsign = who; N.log('own-ship callsign: ' .. who) end
+    local map_north = north and north ~= '' and { north:match('^([^,]+),([^,]+),([^,]+),([^,]+)$') } or nil
+    local course = math.deg(math.atan2(vz or 0, vx or 0)) % 360
+    local trueCourse = CO.true_deg(course, map_north)
+    if not trueCourse and not northLogged then
+        northLogged = true
+        N.log('own-ship: map north could not be worked out, so the course sent is from map north')
+    end
     return {
         unit = unit,
         callsign = cs,
         lat = lat, lon = lon, alt_m = alt or 0,
         heading_deg = math.deg(hdg or 0) % 360,
         pitch_deg = pitch and math.deg(pitch), bank_deg = bank and math.deg(bank),   -- nil when not known
-        map_north = north and north ~= '' and { north:match('^([^,]+),([^,]+),([^,]+),([^,]+)$') } or nil,
-        course_deg = math.deg(math.atan2(vz or 0, vx or 0)) % 360,
+        map_north = map_north,
+        course_deg = course,
+        true_course_deg = trueCourse,   -- the same from true north; nil when not known
         speed_mps = math.sqrt((vx or 0) ^ 2 + (vz or 0) ^ 2),
         time = os.time(),
     }

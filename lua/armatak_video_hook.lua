@@ -128,6 +128,7 @@ local function exportSelf()
     return tonumber(la), tonumber(lo), tonumber(al), tonumber(hd), tonumber(vx), tonumber(vz), un, tonumber(pi), tonumber(ba), no
 end
 
+local northLogged = false
 local function ownShip()
     local ok, lat, lon, alt, hdg, vx, vz, selfName, pitch, bank, north = pcall(exportSelf)
     if not ok or not lat or not lon then return nil end
@@ -135,12 +136,20 @@ local function ownShip()
     local unit = playerUnitName() or selfName or 'UNKNOWN'
     local mission = playerUnit(DCS.UNIT_CALLSIGN)
     local cs = cfg.cot_output.callsign or (mission ~= '' and mission) or selfName or playerName() or unit
+    local map_north = north and north ~= '' and { north:match('^([^,]+),([^,]+),([^,]+),([^,]+)$') } or nil
+    local course = math.deg(math.atan2(vz or 0, vx or 0)) % 360
+    local trueCourse = CO.true_deg(course, map_north)
+    if not trueCourse and not northLogged then
+        northLogged = true
+        N.log('own-ship: map north could not be worked out, so the course sent is from map north')
+    end
     return {
         unit = unit, callsign = cs, lat = lat, lon = lon, alt_m = alt or 0,
         heading_deg = math.deg(hdg or 0) % 360,
         pitch_deg = pitch and math.deg(pitch), bank_deg = bank and math.deg(bank),   -- nil when not known
-        map_north = north and north ~= '' and { north:match('^([^,]+),([^,]+),([^,]+),([^,]+)$') } or nil,
-        course_deg = math.deg(math.atan2(vz or 0, vx or 0)) % 360,
+        map_north = map_north,
+        course_deg = course,
+        true_course_deg = trueCourse,   -- the same from true north; nil when not known
         speed_mps = math.sqrt((vx or 0) ^ 2 + (vz or 0) ^ 2),
         time = os.time(),
     }

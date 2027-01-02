@@ -8,6 +8,10 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
+- **The jet's direction arrow in ATAK now points from true north.** It was
+  measured from DCS's map grid, so it was off by up to about 5 degrees near
+  Gudauta (28 December logs, Caucasus). Positions were right. Not yet compared
+  in ATAK.
 - **Pod video KLV is closer to STANAG 4609 / MISB ST 0601** (not compliant
   yet). Each packet is sent once with the time it was sampled, and carries a
   `DCS SIMULATION` mission ID and an identifier for the install. A security

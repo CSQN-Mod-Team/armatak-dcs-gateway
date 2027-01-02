@@ -503,15 +503,11 @@ function M.attitude(pos)
 end
 
 -- DCS's Heading is from the map's north (grid north), measured on Caucasus
--- from pod test logs: up to several degrees off true north, changing with
--- place. pos.map_north = { lat, lon, lat, lon } 1 km apart along map north at
--- the jet. -> true heading in degrees, or nil when it cannot be worked out:
--- the grid heading is known to be wrong, so it is not used instead.
+-- from pod test logs. -> true heading in degrees, or nil when pos.map_north
+-- does not give the angle: the grid heading is known to be wrong, so it is not
+-- used instead.
 function M.true_heading(pos)
-    local n = pos.map_north
-    if not (pos.heading_deg and n and tonumber(n[1]) and tonumber(n[2]) and tonumber(n[3]) and tonumber(n[4])) then return nil end
-    local az = M.look({ lat = tonumber(n[1]), lon = tonumber(n[2]) }, { lat = tonumber(n[3]), lon = tonumber(n[4]) })
-    return (pos.heading_deg + az) % 360
+    return require('armatak_cot_out').true_deg(pos.heading_deg, pos.map_north)
 end
 
 -- The pod's angles as ST 0601 items 18 to 20: a jet at heading h, pitch p,

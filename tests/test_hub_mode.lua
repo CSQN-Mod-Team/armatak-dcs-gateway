@@ -33,7 +33,7 @@ net = {
     get_chat_history = function() return {}, 0 end,
     send_chat_to = function(l, id) chats[#chats + 1] = { l, id } end,
     dostring_in = function(env)
-        if env == 'export' then return '42.1|42.5|1000.0|0.5|100|0|Hog 1-1' end
+        if env == 'export' then return '42.1|42.5|1000.0|0.5|100|0||||Hog 1-1' end
         return ''
     end,
 }

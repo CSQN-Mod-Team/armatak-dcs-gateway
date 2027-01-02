@@ -67,17 +67,9 @@ DCS = {
 }
 net = { get_my_player_id = function() return 1 end, get_player_info = function() return 'Rob' end }
 Export = {
-    LoGetSelfData = function() return { LatLongAlt = { Lat = 42.1, Long = 42.5, Alt = 1000 }, Heading = 0.5, Pitch = -0.1, Bank = -0.5, UnitName = 'Hog11',
-        Position = { x = 100, y = 1000, z = 200 } } end,
+    LoGetSelfData = function() return { LatLongAlt = { Lat = 42.1, Long = 42.5, Alt = 1000 }, Heading = 0.5, Pitch = -0.1, Bank = -0.5, UnitName = 'Hog11' } end,
     LoGetVectorVelocity = function() return { x = 100, y = 0, z = 0 } end,
-    LoCoordinatesToGeoCoordinates = function(x, z)
-        if z == 200 and (x == 100 or x == 1100) then   -- the jet, and 1 km along a map north 5 degrees east
-            local d = x == 1100 and 0.008993216 or 0
-            return { latitude = 42.1 + d * math.cos(math.rad(5)),
-                     longitude = 42.5 + d * math.sin(math.rad(5)) / math.cos(math.rad(42.1)) }
-        end
-        return { latitude = 42.2, longitude = 42.6 }
-    end,
+    LoCoordinatesToGeoCoordinates = function() return { latitude = 42.2, longitude = 42.6 } end,
 }
 -- a fixed capture region, so that no monitor setup file is needed
 local realOpen = io.open
@@ -124,6 +116,39 @@ check('pod line of sight', last and last.data:find('<sensor', 1, true))
 local spiEvents = 0
 for _, o in ipairs(native.out) do if o.data:find('b-m-p-s-p-i', 1, true) then spiEvents = spiEvents + 1 end end
 check('no SPI marker of its own', spiEvents == 0)
+-- the course in the PPLI is from true north, through both export routes
+local function course() local d = native.out[#native.out].data; return d:match('<track course="([%d%.]+)"') end
+check('no map north: the old course', course() == '0.0', course())
+local direct = Export
+local function leaned(x, z)   -- the jet, and 1 km along a map north 5 degrees east
+    if z ~= 200 then return { latitude = 42.2, longitude = 42.6 } end
+    local d = x == 1100 and 0.008993216 or 0
+    return { latitude = 42.1 + d * math.cos(math.rad(5)),
+             longitude = 42.5 + d * math.sin(math.rad(5)) / math.cos(math.rad(42.1)) }
+end
+local function placed() local s = direct.LoGetSelfData(); s.Position = { x = 100, y = 1000, z = 200 }; return s end
+Export = { LoGetSelfData = placed, LoGetVectorVelocity = direct.LoGetVectorVelocity, LoCoordinatesToGeoCoordinates = leaned }
+run(2)
+check('true course on the PPLI', course() == '5.0', course())
+local function state(conv)
+    Export = nil
+    net.dostring_in = function(_, code)
+        local f = loadstring(code)
+        setfenv(f, setmetatable({ LoGetSelfData = placed, LoGetVectorVelocity = direct.LoGetVectorVelocity,
+                                  LoCoordinatesToGeoCoordinates = conv }, { __index = _G }))
+        return f()
+    end
+end
+state(leaned)
+run(2)
+check('true course through the export state', course() == '5.0', course())
+state(function() error('no conversion') end)
+run(3)
+check('a failed conversion: the old course', course() == '0.0', course())
+local said = 0
+for i = 1, #native.logs do if native.logs[i]:find('map north', 1, true) then said = said + 1 end end
+check('a missing map north is logged once in the whole run', said == 1, said)
+Export = direct
 find('STOP STREAM').click()
 run(1)
 local sent = #native.out
@@ -187,6 +212,7 @@ end
 local function attitude()
     return native.klv and native.klv:find(item4(90, math.deg(-0.1)), 1, true) and native.klv:find(item4(91, math.deg(-0.5)), 1, true)
 end
+Export = { LoGetSelfData = placed, LoGetVectorVelocity = direct.LoGetVectorVelocity, LoCoordinatesToGeoCoordinates = leaned }
 if find('START STREAM') then find('START STREAM').click() end
 native.klv = nil
 run(8)
@@ -198,12 +224,12 @@ local function heading()
 end
 local function trueHeading() local h = heading(); return h and math.abs(h - math.deg(0.5) - 5) < 0.05 end
 check('true heading in the KLV', trueHeading(), heading())
-local direct = Export
-local selfData = direct.LoGetSelfData
+local selfData = placed
+local convert = leaned
 Export = nil
 net.dostring_in = function(_, code)
-    local env = setmetatable({ LoGetSelfData = selfData, LoGetVectorVelocity = direct.LoGetVectorVelocity,
-        LoCoordinatesToGeoCoordinates = function(x, z) return direct.LoCoordinatesToGeoCoordinates(x, z) end }, { __index = _G })
+    local env = setmetatable({ LoGetSelfData = function() return selfData() end, LoGetVectorVelocity = direct.LoGetVectorVelocity,
+        LoCoordinatesToGeoCoordinates = function(x, z) return convert(x, z) end }, { __index = _G })
     local f = loadstring(code)
     setfenv(f, env)
     return f()
@@ -212,13 +238,12 @@ native.klv = nil
 run(3)
 check('pitch and roll through the export state', attitude())
 check('true heading through the export state', trueHeading(), heading())
-local convert = direct.LoCoordinatesToGeoCoordinates
-direct.LoCoordinatesToGeoCoordinates = function() error('no conversion') end
+convert = function() error('no conversion') end
 native.klv = nil
 run(3)
 check('a failed conversion: the packet goes, with no heading', native.klv and attitude() and not heading(), heading())
-direct.LoCoordinatesToGeoCoordinates = convert
-selfData = function() local s = direct.LoGetSelfData(); s.Pitch, s.Bank = nil, nil; return s end
+convert = leaned
+selfData = function() local s = placed(); s.Pitch, s.Bank = nil, nil; return s end
 native.klv = nil
 run(3)
 check('no attitude: still a position, no items 90 and 91', native.klv and not native.klv:find('\90\4', 1, true)
