@@ -122,8 +122,9 @@ streams on every spawn without the button.
    ffmpeg stops when you leave the jet, press STOP or quit, and dies with DCS.
 3. The jet's CoT PPLI (the `cot` output) then carries a `<__video>`
    ConnectionEntry, which is how ATAK lists the feed.
-4. While the TGP owns the SPI (A-10C II), the PPLI also carries a `<sensor>`
-   with the pod's line of sight, and ATAK draws its field of view on the map.
+4. While the TGP owns the SPI (A-10C and A-10C II), the PPLI also carries a
+   `<sensor>` with the pod's line of sight, and ATAK draws its field of view on
+   the map.
 
 The picture is the MFCD as the pilot sees it, symbology included: whatever
 page is on the right MFCD goes out, so keep the TGP there.
@@ -371,11 +372,11 @@ A choice made with the button is used before the settings file. The stream then 
 once with the time it was sampled: a mission ID that reads `DCS SIMULATION`,
 the jet's position, altitude and heading, an identifier for this install (the
 MIIS core identifier, kept in `Saved Games\DCS\Config\ArmaTAK-TGP-klv-id.txt`),
-and, while the TGP owns the SPI (A-10C II), the pod's angles, slant range and
-the ground point at the centre of the picture. ATAK's manual says its video player can mark that
-point on the map and lock on to it, for live **UDP** streams with KLV; a video
-lease is watched over RTSP, so ATAK may not show the marker there. **Not yet
-tried with ATAK or in DCS.**
+and, while the TGP owns the SPI (A-10C and A-10C II), the pod's angles, slant
+range and the ground point at the centre of the picture. ATAK's manual says its
+video player can mark that point on the map and lock on to it, for live **UDP**
+streams with KLV; a video lease is watched over RTSP, so ATAK may not show the
+marker there. The aim point works in the A-10C and A-10C II.
 
 - `udp://` addresses (the default multicast, or unicast to one EUD) and
   `srt://` ones (a video lease, MediaMTX). Your own `rtsp://` or `rtmp://`

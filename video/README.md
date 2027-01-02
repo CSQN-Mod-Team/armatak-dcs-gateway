@@ -9,10 +9,11 @@ It streams the pod video, and does nothing else:
   window, no hub, and nothing listens on the network. The DLL of this edition is
   built without the code that writes into the jet.
 - While a stream is running it sends your jet's position to ATAK with the video
-  link on it, so that you can tap the jet to watch. In the A-10C II it also sends
-  the pod's line of sight while the pod owns the SPI; ATAK draws it 4 degrees
-  wide, because this edition does not read the pod's zoom. When the stream
-  stops, so does this.
+  link on it, so that you can tap the jet to watch. In the A-10C and A-10C II it
+  also sends the pod's line of sight while the pod owns the SPI; ATAK draws it 4
+  degrees wide, because this edition does not read the pod's zoom. With **KLV
+  MARKER** on, the video then also carries the point the pod looks at. When the
+  stream stops, so does this.
 
 Aircraft: A-10C II, A-10C, F/A-18C, F-16C, AH-64D and OH-58D. The Ka-50 and
 Ka-50 III (Shkval) are included but not tested.

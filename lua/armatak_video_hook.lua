@@ -5,8 +5,8 @@
 -- It streams the targeting pod picture to ATAK and does nothing else:
 --   * nothing is written into the jet, and it takes no messages from anyone
 --     (no 9-lines, no JTAC window, no hub, no listening socket);
---   * the only thing it reads from the cockpit is the A-10C II's SPI, for the
---     pod's field of view on the map and the KLV marker;
+--   * from the cockpit it reads only the pod's picture and, in the A-10C and
+--     A-10C II, the SPI, for the line of sight on the map and the KLV marker;
 --   * it sends the jet's CoT position, which carries the video link, only
 --     while a stream is running.
 -- The DLL of this edition is built without the code that writes into the jet.
