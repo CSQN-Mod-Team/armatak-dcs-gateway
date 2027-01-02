@@ -73,11 +73,12 @@ Export = {
     LoGetVectorVelocity = function() return { x = 100, y = 0, z = 0 } end,
     LoCoordinatesToGeoCoordinates = function() return { latitude = 42.2, longitude = 42.6 } end,
 }
--- a fixed capture region, for the screen capture if it is used
+-- a fixed capture region: such a setting means the screen is captured
 local realOpen = io.open
+local settings = "tgp_video = { klv_security = { classification = 'UNCLASSIFIED', classifying_country = 'NATO', object_countries = 'map' }, region = { x = 0, y = 0, w = 600, h = 600 }, monitor = 0, ffmpeg = 'ffmpeg.exe', encoder = 'libx264' }"
 io.open = function(path, mode)
     if type(path) == 'string' and path:find('ArmaTAK-SADL.lua', 1, true) then
-        local src = "tgp_video = { klv_security = { classification = 'UNCLASSIFIED', classifying_country = 'NATO', object_countries = 'map' }, region = { x = 0, y = 0, w = 600, h = 600 }, monitor = 0, ffmpeg = 'ffmpeg.exe', encoder = 'libx264' }"
+        local src = settings
         return { read = function() return src end, close = function() end }
     end
     if type(path) == 'string' and path:find('no_writedir', 1, true) then return nil end
@@ -110,6 +111,8 @@ run(1)
 find('START STREAM').click()
 run(3)
 check('ffmpeg started', #native.procs >= 1)
+check('a screen area in the settings is captured from the screen', (native.procs[1] or ''):find('ddagrab', 1, true)
+      and not native.rt, native.procs[1])
 check('position sent while streaming', #native.out >= 2, #native.out)
 local last = native.out[#native.out]
 check('to SA multicast', last and last.host == '239.2.3.1' and last.port == 6969)
@@ -202,6 +205,16 @@ run(8)
 if find('START STREAM') then find('START STREAM').click() end
 run(8)
 check('map country of the next mission', native.klv and native.klv:find('\13\4\0U\0S', 1, true))
+
+-- with no screen area in the settings, the display is copied inside DCS
+callbacks.onSimulationStop()
+settings = "tgp_video = { autostart = true, ffmpeg = 'ffmpeg.exe', encoder = 'libx264' }"
+native.procs, native.rt, callbacks, widgets, hotkeys = {}, nil, nil, {}, {}
+dofile(root .. '/lua/armatak_video_hook.lua')
+callbacks.onSimulationStart()
+run(5)
+check('no screen area set: captured inside DCS', native.rt == true and (native.procs[1] or ''):find('pipe:0', 1, true),
+      native.procs[1])
 
 print(string.format('%d passed, %d failed', passed, failed))
 os.exit(failed == 0 and 0 or 1)

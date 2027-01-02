@@ -34,9 +34,9 @@ M.DEFAULTS = {
     -- 'gfxcapture' (Windows.Graphics.Capture of the DCS window itself, ffmpeg
     -- 8.1+; a part of the window past the screen edge comes out black), or 'gdigrab'
     -- (any ffmpeg; Windows display scaling must be 100%).
-    -- 'ingame' (PROTOTYPE, A-10C II only): the gateway's DLL copies the MFCD's
-    -- picture inside DCS, so no hidden screen and no monitor setup. Where it
-    -- cannot (another aircraft, a DCS update) ingame_fallback is used.
+    -- 'ingame' (DCS Video Downlink's default): the gateway's DLL copies the
+    -- display's picture inside DCS, so no hidden screen and no monitor setup.
+    -- Where it cannot (another aircraft, a DCS update) ingame_fallback is used.
     capture = 'ddagrab',
     -- per aircraft type: the names of the picture in DCS's renderer (the first
     -- that exists) and the part of it to send, x0, y0, x1, y1 from 0 to 1.
@@ -863,13 +863,19 @@ end
 
 function S:ingame_close()
     if self.rt_since then pcall(self.N.rt_close) end
-    self.rt_since = nil
+    self.rt_since, self.rt_wait = nil, nil
 end
 
 function S:ingame_failed(why)
     self:ingame_close()
     self.rt_why = tostring(why)
-    self.log('video: capture inside DCS is not working (' .. self.rt_why .. '); capturing the screen instead')
+    self.log('video: capture inside DCS is not working (' .. self.rt_why .. '); trying the screen instead')
+end
+
+-- Whether there is a screen the display could be captured from instead.
+function S:screen_ready(now, unit_type)
+    local d = self:display(now, unit_type)
+    return d.region ~= nil and d.region_why == nil
 end
 
 -- The options for this try, with the capture it can use.
@@ -899,10 +905,22 @@ function S:ingame(now, unit_type, ro)
     end
     local ok, state, why, w, h = pcall(self.N.rt_status)
     if ok and state == 'ok' and w and w > 0 then
+        self.rt_wait = nil
         ro.frame_w, ro.frame_h = w, h
         return ro
     end
-    if not ok or state == 'failed' or state == 'off' or now - self.rt_since > (tonumber(self.o.ingame_wait_s) or 15) then
+    local broken = not ok or state == 'failed' or state == 'off'
+    if broken or now - self.rt_since > (tonumber(self.o.ingame_wait_s) or 15) then
+        -- With no screen to go to instead (the usual DCS Video Downlink setup)
+        -- the wait goes on: the picture comes when the display is drawn, e.g.
+        -- once the pilot powers it or leaves another view.
+        if not broken and not self:screen_ready(now, unit_type) then
+            if why ~= self.rt_wait then
+                self.rt_wait = why
+                self.log('video: still waiting for the display picture inside DCS (' .. tostring(why) .. ')')
+            end
+            return nil
+        end
         self:ingame_failed(ok and why or state)
         return screen()
     end
@@ -1228,6 +1246,7 @@ function S:status(now, unit_type, unit_name)
     end
     if self:ingame_type(unit_type) and not self.rt_why then
         st.ingame = true          -- no screen to report on
+        st.ingame_wait = self.rt_since and self.rt_wait or nil
         return st
     end
     st.ingame_why = self:ingame_type(unit_type) and self.rt_why or nil
@@ -1352,13 +1371,21 @@ function S:tick(now, unit_type, unit_name)
         if self.fwd and falive then self.closing_fwd = self:quit(self.fwd) end
         self.id, self.fwd, self.started = nil, nil, nil
         self:klv_close()
-        -- the picture may have gone (the input ended): wait for it afresh
+        -- The picture may have stopped coming (it ends ffmpeg's input): that is
+        -- not the encoder's fault, nor the server's. Wait for it afresh.
+        local lost = false
+        if self.rt_since then
+            local rok, rstate = pcall(self.N.rt_status)
+            lost = not (rok and rstate == 'ok')
+        end
         self:ingame_close()
         self.log(string.format('video: ffmpeg (%s) exited with %s after %.1f s; see %s',
             who, tostring(code), age, tostring(path)))
         local base = tonumber(self.o.restart_s) or 5
         if not (base >= 1) then base = 1 end    -- 0, below 0 or not a number: never start it tick after tick
-        if age >= probe_s(self.o) then
+        if lost then
+            self.next_try = now + base
+        elseif age >= probe_s(self.o) then
             -- It ran, so this encoder works: whatever stopped it came later.
             self.proven, self.fails = true, 0
             self.next_try = now + base

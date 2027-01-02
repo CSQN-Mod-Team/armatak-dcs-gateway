@@ -933,6 +933,47 @@ do
     s:tick(16, 'A-10C_2')
     check('ingame timeout falls back', #started == 1 and has(started[1].cmd, 'ddagrab'))
 
+    -- no picture and no screen set up: the wait goes on, and is shown
+    state, started, opened, closed = 'waiting', {}, 0, 0
+    local bare = { writedir = 'W\\', installdir = 'I\\', read = function() return nil end }
+    local said = {}
+    s = TV.new({ capture = 'ingame', encoder = 'libx264', ffmpeg = 'ffmpeg', autostart = true }, N,
+        function(m) said[#said + 1] = m end, bare)
+    s:tick(0, 'A-10C_2'); s:tick(16, 'A-10C_2'); s:tick(30, 'A-10C_2')
+    check('ingame keeps waiting with no screen', #started == 0 and opened == 1 and closed == 0, #started)
+    st = s:status(30, 'A-10C_2')
+    check('ingame waiting is shown', st.ingame == true and st.ingame_wait == 'because', st.ingame_wait)
+    local waits = 0
+    for _, m in ipairs(said) do if has(m, 'still waiting') then waits = waits + 1 end end
+    check('ingame waiting is logged once', waits == 1, waits)
+    state = 'ok'
+    s:tick(31, 'A-10C_2')
+    check('ingame late picture is fed', #started == 1 and has(started[1].cmd, 'pipe:0')
+        and s:status(31, 'A-10C_2').ingame_wait == nil)
+    s:stop('test')
+
+    -- the picture stops (it ends ffmpeg's input): the encoder is not blamed
+    state, started, opened = 'ok', {}, 0
+    local alive, was = true, N.proc_alive
+    N.proc_alive = function() return alive end
+    s = TV.new({ capture = 'ingame', ffmpeg = 'ffmpeg', autostart = true }, N, function() end, bare)
+    s:tick(0, 'A-10C_2')
+    state, alive = 'waiting', false
+    s:tick(2, 'A-10C_2')
+    check('a lost picture keeps the encoder', s.ei == 1 and s.fails == 0 and #started == 1, s.ei)
+    state, alive = 'ok', true
+    s:tick(8, 'A-10C_2')
+    check('and the stream starts again', #started == 2 and has(started[2].cmd, 'h264_nvenc'), started[2] and started[2].cmd)
+    s:stop('test')
+    -- an encoder that stops at once with a good picture still gives way
+    started = {}
+    s = TV.new({ capture = 'ingame', ffmpeg = 'ffmpeg', autostart = true }, N, function() end, bare)
+    s:tick(0, 'A-10C_2')
+    alive = false
+    s:tick(2, 'A-10C_2')
+    check('a failed encoder still gives way', s.ei == 2, s.ei)
+    N.proc_alive = was
+
     -- each aircraft has its own picture
     state, started, opened = 'ok', {}, 0
     s = new({})

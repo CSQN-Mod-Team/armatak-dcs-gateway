@@ -160,9 +160,11 @@ def installed_files(release, top):
         files[f'{MOD}/lua/{m}'] = read(f'lua/{m}')
     for h in HOOKS:
         files[f'Scripts/Hooks/{h}'] = read(f'lua/{h}')
-    # The GPL has to travel with each copy. Releases up to 0.8.1 have no file.
-    if top + 'LICENSE' in release.namelist():
-        files[f'{MOD}/LICENSE'] = read('LICENSE')
+    # The GPL and the notices of other people's code have to travel with each
+    # copy. Releases up to 0.8.1 have neither file.
+    for notice in ('LICENSE', 'THIRD-PARTY.md'):
+        if top + notice in release.namelist():
+            files[f'{MOD}/{notice}'] = read(notice)
     # Releases with the HELP tab: its scripts, and a marker that only an OMM
     # install has, so the gateway leaves updating to OMM.
     if top + 'launcher/Gateway-Tools.ps1' in release.namelist():

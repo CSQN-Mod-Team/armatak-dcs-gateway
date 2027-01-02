@@ -106,10 +106,12 @@ function M.tgp_lines(st)
             add('CloudTAK lease: ' .. (l.why and (tostring(l.why) .. '; ') or '') .. 'asked for from ' .. tostring(l.host) .. ' when you press START STREAM.')
         end
     end
-    if st.ingame then
+    if st.ingame and st.ingame_wait then
+        add('MFCD: waiting for the display picture inside DCS (' .. tostring(st.ingame_wait) .. '). Put the pod page on the display named below.')
+    elseif st.ingame then
         add('MFCD: copied inside DCS (experimental). No hidden screen or monitor setup needed.')
     elseif st.ingame_why then
-        add('Capture inside DCS is not working (' .. tostring(st.ingame_why) .. '), so the screen is captured.')
+        add('Capture inside DCS is not working (' .. tostring(st.ingame_why) .. ')' .. (st.region and ', so the screen is captured.' or '.'))
     end
     if st.region then
         local where = st.output and (st.output.name or ('screen ' .. tostring(st.output.idx))) or '?'

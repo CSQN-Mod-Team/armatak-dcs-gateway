@@ -49,6 +49,14 @@ local function loadConfig()
             for key, v in pairs(env[k]) do cfg[k][key] = v end
         end
     end
+    -- A pilot who set the screen area in the settings means the screen to be
+    -- captured: the capture inside DCS would use none of it.
+    local tv = env.tgp_video
+    if type(tv) == 'table' and tv.capture == nil and ((tv.region ~= nil and tv.region ~= 'auto')
+        or tv.viewport ~= nil or tv.aircraft ~= nil or tonumber(tv.monitor) ~= nil) then
+        cfg.tgp_video.capture = nil     -- the module's default: the screen
+        cfg.own_screen = true
+    end
 end
 loadConfig()
 if not cfg.enabled then L(log.INFO, 'disabled in config'); return end
@@ -69,6 +77,9 @@ local SPI, F, U = mods.armatak_spi, mods.armatak_sadl_format, mods.armatak_dl_ui
 pcall(F.rotate_log, cfg.log_file)
 N.open_log(cfg.log_file)
 N.log(N.version() .. ' loaded')
+if cfg.own_screen then
+    N.log('video: your settings choose the screen area, so the screen is captured (capture = \'ingame\' copies inside DCS)')
+end
 
 -- ---------------------------------------------------------------- DCS reads
 local function try(fn, ...) local ok, a = pcall(fn, ...); if ok then return a end end
