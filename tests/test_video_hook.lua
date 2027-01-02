@@ -67,9 +67,17 @@ DCS = {
 }
 net = { get_my_player_id = function() return 1 end, get_player_info = function() return 'Rob' end }
 Export = {
-    LoGetSelfData = function() return { LatLongAlt = { Lat = 42.1, Long = 42.5, Alt = 1000 }, Heading = 0.5, Pitch = -0.1, Bank = -0.5, UnitName = 'Hog11' } end,
+    LoGetSelfData = function() return { LatLongAlt = { Lat = 42.1, Long = 42.5, Alt = 1000 }, Heading = 0.5, Pitch = -0.1, Bank = -0.5, UnitName = 'Hog11',
+        Position = { x = 100, y = 1000, z = 200 } } end,
     LoGetVectorVelocity = function() return { x = 100, y = 0, z = 0 } end,
-    LoCoordinatesToGeoCoordinates = function() return { latitude = 42.2, longitude = 42.6 } end,
+    LoCoordinatesToGeoCoordinates = function(x, z)
+        if z == 200 and (x == 100 or x == 1100) then   -- the jet, and 1 km along a map north 5 degrees east
+            local d = x == 1100 and 0.008993216 or 0
+            return { latitude = 42.1 + d * math.cos(math.rad(5)),
+                     longitude = 42.5 + d * math.sin(math.rad(5)) / math.cos(math.rad(42.1)) }
+        end
+        return { latitude = 42.2, longitude = 42.6 }
+    end,
 }
 -- a fixed capture region, so that no monitor setup file is needed
 local realOpen = io.open
@@ -183,11 +191,19 @@ if find('START STREAM') then find('START STREAM').click() end
 native.klv = nil
 run(8)
 check('pitch and roll in the KLV', attitude())
+local function heading()
+    local k = native.klv
+    local i = k and k:find('\5\2', 1, true)
+    return i and (k:byte(i + 2) * 256 + k:byte(i + 3)) / 65535 * 360
+end
+local function trueHeading() local h = heading(); return h and math.abs(h - math.deg(0.5) - 5) < 0.05 end
+check('true heading in the KLV', trueHeading(), heading())
 local direct = Export
 local selfData = direct.LoGetSelfData
 Export = nil
 net.dostring_in = function(_, code)
-    local env = setmetatable({ LoGetSelfData = selfData, LoGetVectorVelocity = direct.LoGetVectorVelocity }, { __index = _G })
+    local env = setmetatable({ LoGetSelfData = selfData, LoGetVectorVelocity = direct.LoGetVectorVelocity,
+        LoCoordinatesToGeoCoordinates = function(x, z) return direct.LoCoordinatesToGeoCoordinates(x, z) end }, { __index = _G })
     local f = loadstring(code)
     setfenv(f, env)
     return f()
@@ -195,6 +211,13 @@ end
 native.klv = nil
 run(3)
 check('pitch and roll through the export state', attitude())
+check('true heading through the export state', trueHeading(), heading())
+local convert = direct.LoCoordinatesToGeoCoordinates
+direct.LoCoordinatesToGeoCoordinates = function() error('no conversion') end
+native.klv = nil
+run(3)
+check('a failed conversion: the packet goes, with no heading', native.klv and attitude() and not heading(), heading())
+direct.LoCoordinatesToGeoCoordinates = convert
 selfData = function() local s = direct.LoGetSelfData(); s.Pitch, s.Bank = nil, nil; return s end
 native.klv = nil
 run(3)

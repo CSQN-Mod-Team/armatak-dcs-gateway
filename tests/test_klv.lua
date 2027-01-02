@@ -115,7 +115,8 @@ local function streamer(user, n)
     user.region, user.monitor, user.encoder = { x = 0, y = 0, w = 600, h = 600 }, 0, 'libx264'
     return TV.new(user, n or native, log, {})
 end
-local pos = { unit = 'Hog11', callsign = 'Hog 1-1', lat = 42.0, lon = 41.0, alt_m = 4000, heading_deg = 90, pitch_deg = 0, bank_deg = 0 }
+local pos = { unit = 'Hog11', callsign = 'Hog 1-1', lat = 42.0, lon = 41.0, alt_m = 4000, heading_deg = 90, pitch_deg = 0, bank_deg = 0,
+    map_north = { 42.0, 41.0, 42.009, 41.0 } }
 local spi = { lat = 42.05, lon = 41.0, alt_m = 100, source = 'TGP' }
 
 local s = streamer({})
@@ -198,7 +199,8 @@ for _, c in ipairs({
         string.format('%.4f %.4f %.4f', az, el, roll))
 end
 
-local function att(pitch, bank) return { lat = 42, lon = 41, alt_m = 4000, heading_deg = 90, pitch_deg = pitch, bank_deg = bank } end
+local function att(pitch, bank) return { lat = 42, lon = 41, alt_m = 4000, heading_deg = 90, pitch_deg = pitch, bank_deg = bank,
+    map_north = { 42, 41, 42.009, 41 } } end
 tags = sample({}, att(5, -30), spi, 1)
 check('attitude sent as items 90 and 91', tags[90] and tags[91] and near(I(tags[90], 90), 5, 1e-6) and near(I(tags[91], 90), -30, 1e-6))
 check('not as items 6 and 7', tags[6] == nil and tags[7] == nil)
@@ -212,6 +214,22 @@ tags = sample({}, att(2, 150), spi, 1)
 check('inverted: roll out of range, no pod angles', tags[91] == '\128\0\0\0' and tags[90] ~= nil
     and tags[18] == nil and tags[19] == nil and tags[20] == nil)
 check('inverted: frame centre, range and width stay', tags[23] ~= nil and tags[21] ~= nil)
+-- DCS's Heading is from the map's north, which is off true north by an angle
+-- that changes with place: two points 1 km apart along map north give it
+local function northAt(deg)
+    local d = 0.008993216     -- 1 km in degrees of latitude
+    return { 42, 41, 42 + d * math.cos(math.rad(deg)), 41 + d * math.sin(math.rad(deg)) / math.cos(math.rad(42)) }
+end
+for _, off in ipairs({ 4.9, -4.9 }) do     -- east and west of the map's centre line
+    local j = att(0, 0); j.map_north = northAt(off)
+    tags = sample({}, j, spi, 1)
+    check('item 5 is the true heading, map north ' .. off, near(U(tags[5], 0, 360), 90 + off, 0.02), U(tags[5], 0, 360))
+    check('and the pod angle is from it, ' .. off, near(U(tags[18], 0, 360), (TV.look(j, spi) - 90 - off) % 360, 0.02))
+end
+local lost = att(2, 3); lost.map_north = nil
+tags = sample({}, lost, spi, 1)
+check('map north unknown: no heading, no pod angles', tags[5] == nil and tags[18] == nil and tags[19] == nil and tags[20] == nil)
+check('map north unknown: attitude and look point stay', tags[90] ~= nil and tags[91] ~= nil and tags[23] ~= nil)
 for name, p_ in pairs{ none = att(nil, nil), ['pitch only'] = att(3, nil), ['bank only'] = att(nil, 3) } do
     tags = sample({}, p_, spi, 1)
     check('attitude ' .. name .. ': nothing of it, no level jet', tags[90] == nil and tags[91] == nil and tags[18] == nil
