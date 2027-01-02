@@ -440,5 +440,22 @@ check('a tab or a line end counts as a space', lines('Saved.\tIt is\nused.') == 
 check('a first word longer than a line is kept whole too', lines(string.rep('x', 90) .. ' there') == string.rep('x', 90) .. '|there',
     lines(string.rep('x', 90) .. ' there'))
 
+-- ---------------------------------------------------------------- odd logins
+do
+    local lo = LS.new({ url = 'https://map.example.com', token = 'etl.SECRET' }, deps)
+    local rec = lo:accept({ path = 'p', stream_user = 'w', stream_pass = 'a" b', read_user = 'r', read_pass = 'x@y' })
+    check('a login that does not fit an address is left out, not the lease', rec and rec.path == 'p'
+        and rec.stream_user == 'w' and rec.stream_pass == nil and rec.read_user == 'r' and rec.read_pass == nil)
+    local all = table.concat(logs, '\n')
+    check('and it is said, without the value', has(all, 'stream_pass cannot be used') and has(all, 'read_pass cannot be used')
+        and not has(all, 'x@y'), logs[#logs])
+    files[LEASE] = F.json_encode({ server = 'https://map.example.com', path = 'p', stream_user = 'a:b', stream_pass = 'wp',
+                                   read_user = 'r', read_pass = string.rep('z', 129) })
+    local kept = lo:load()
+    check('the kept lease is read the same way', kept and kept.stream_user == nil and kept.stream_pass == 'wp'
+        and kept.read_user == 'r' and kept.read_pass == nil)
+    files[LEASE] = nil
+end
+
 print(string.format('tgp_lease: %d passed, %d failed', passed, failed))
 if failed > 0 then os.exit(1) end

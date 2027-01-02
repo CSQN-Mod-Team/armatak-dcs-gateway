@@ -50,6 +50,14 @@ M.DEFAULTS = {
 
 local function trim(s) return (tostring(s or ''):match('^%s*(.-)%s*$')) end
 
+-- A server's value, only if it is a short string that fits the pattern.
+local function clean(v, pattern)
+    return type(v) == 'string' and v ~= '' and #v <= 128 and v:match(pattern) and v or nil
+end
+-- what a login may be, so that it fits the stream address
+local LOGIN = '^[^%s%c"@:/?&#]+$'
+local LOGINS = { 'stream_user', 'stream_pass', 'read_user', 'read_pass' }
+
 -- 'https://map.example.com/' -> 'https://map.example.com', 'map.example.com' | nil, why
 function M.server(url)
     url = trim(url):gsub('/+$', '')
@@ -185,9 +193,14 @@ function L:accept(r)
         if not expires then return nil, 'CloudTAK answered with an unreadable expiration' end
     end
     local function s(v) return type(v) == 'string' and v ~= '' and v or nil end
-    return { server = self.base, id = tonumber(r.id), path = r.path, expires = expires, name = s(r.name),
-             stream_user = s(r.stream_user), stream_pass = s(r.stream_pass),
-             read_user = s(r.read_user), read_pass = s(r.read_pass) }
+    local lease = { server = self.base, id = tonumber(r.id), path = r.path, expires = expires, name = s(r.name) }
+    for _, k in ipairs(LOGINS) do
+        lease[k] = clean(r[k], LOGIN)
+        if not lease[k] and s(r[k]) then
+            self.log('video: lease: CloudTAK\'s ' .. k .. ' cannot be used in a stream address, so it is left out')
+        end
+    end
+    return lease
 end
 
 function L:load()
@@ -196,6 +209,7 @@ function L:load()
     local ok, t = pcall(self.decode, src)
     if not ok or type(t) ~= 'table' or t.server ~= self.base or type(t.path) ~= 'string' then return nil end
     if t.path == '' or t.path:find('[%s?&:#"/\\]') then return nil end
+    for _, k in ipairs(LOGINS) do t[k] = clean(t[k], LOGIN) end
     t.expires = tonumber(t.expires)
     t.id = tonumber(t.id)
     return t
@@ -377,10 +391,6 @@ end
 -- Use this source? While the hub offers leases, or one it gave is still good.
 function H:active() return self.offered or (self.state == 'ready' and self:fresh()) end
 
-local function clean(v, pattern)
-    return type(v) == 'string' and v ~= '' and #v <= 128 and v:match(pattern) and v or nil
-end
-
 function H:on_message(m, now)
     if type(m) ~= 'table' or m.type ~= 'video_lease' or self.state ~= 'busy' then return end
     if m.ok ~= true then
@@ -400,8 +410,8 @@ function H:on_message(m, now)
     local function port(v) v = tonumber(v); return v and v >= 1 and v <= 65535 and math.floor(v) or nil end
     self.lease = { expires = tonumber(m.expires), name = type(m.name) == 'string' and m.name:sub(1, 80) or nil,
                    mediamtx = { host = host, path = path, srt_port = port(mm.srt_port), rtsp_port = port(mm.rtsp_port),
-                                publish_user = clean(mm.publish_user, '^[^%s"@:/?&#]+$'), publish_pass = clean(mm.publish_pass, '^[^%s"@:/?&#]+$'),
-                                read_user = clean(mm.read_user, '^[^%s"@:/?&#]+$'), read_pass = clean(mm.read_pass, '^[^%s"@:/?&#]+$') } }
+                                publish_user = clean(mm.publish_user, LOGIN), publish_pass = clean(mm.publish_pass, LOGIN),
+                                read_user = clean(mm.read_user, LOGIN), read_pass = clean(mm.read_pass, LOGIN) } }
     self.state, self.why = 'ready', nil
     self.log(string.format('video: lease from the hub "%s", %s', tostring(self.lease.name or '?'),
         self.lease.expires and string.format('%.1f h left', (self.lease.expires - self.time()) / 3600) or 'no expiry'))

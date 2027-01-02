@@ -257,10 +257,12 @@ function M.flying(dcs, net, mission)
     return not (ok and out)
 end
 
-local function q(s)   -- quote one command-line argument
+local function q(s)   -- quote one command-line argument, by CommandLineToArgvW's rules
     s = tostring(s)
     if s ~= '' and not s:find('[%s"]') then return s end
-    return '"' .. s:gsub('"', '\\"') .. '"'
+    -- a backslash counts only before a quote: double those, and any before the closing one
+    s = s:gsub('(\\*)"', '%1%1\\"'):gsub('(\\+)$', '%1%1')
+    return '"' .. s .. '"'
 end
 
 -- Runs a DCS settings file (options.lua, a MonitorSetup) in an empty
@@ -883,9 +885,22 @@ function S:ingame_type(unit_type)
     return type((self.o.ingame_displays or {})[unit_type or '']) == 'table'
 end
 
+-- proc_start's reasons that are the capture's own, not ffmpeg's
+local CAPTURE_WHY = { ['no picture from the in-game capture'] = true, ['could not start the picture writer'] = true }
+
 function S:ingame_close()
     if self.rt_since then pcall(self.N.rt_close) end
     self.rt_since, self.rt_wait = nil, nil
+end
+
+-- Why ffmpeg did not start. With none in the usual places it was left to PATH,
+-- where CreateProcess's error 2 or 3 means that it is not installed.
+function S:start_failed(info, ffmpeg)
+    if select(2, self:ffmpeg()) == 'PATH' and tostring(info):find('%([23]%)') then
+        return 'ffmpeg did not start: it is not installed. Install it (winget install Gyan.FFmpeg),'
+            .. ' then press STOP STREAM and START STREAM.'
+    end
+    return 'ffmpeg did not start (' .. tostring(info) .. '): check tgp_video.ffmpeg = ' .. tostring(ffmpeg)
 end
 
 function S:ingame_failed(why)
@@ -1356,7 +1371,11 @@ function S:fresh(encoders)
     self.dead, self.next_try, self.last_why, self.fails = false, 0, nil, 0
     self.kept_display = nil
     self.rt_why = nil          -- try the in-game capture again
-    if encoders then self.ei, self.proven = 1, false end
+    if encoders then
+        self.ei, self.proven = 1, false
+        -- none was found: look again, it may be installed by now
+        if self.ff_where == 'PATH' then self.ff, self.ff_where = nil, nil end
+    end
 end
 
 -- unit_name: the player's DCS unit name, for {unit} in the stream address.
@@ -1457,7 +1476,7 @@ function S:tick(now, unit_type, unit_name)
         if not fid then
             self.dead = true
             self:klv_close()
-            self:note('ffmpeg did not start (' .. tostring(finfo) .. '): check tgp_video.ffmpeg = ' .. tostring(ro.ffmpeg))
+            self:note(self:start_failed(finfo, ro.ffmpeg))
             return
         end
         self.fwd = fid
@@ -1466,8 +1485,8 @@ function S:tick(now, unit_type, unit_name)
     local feed = ro.capture == 'ingame'
     local id, info = self.N.proc_start(cmd, self.o.log_path or '', self.o.priority or 'normal',
         feed and 'frames' or ro.keys, feed and (tonumber(ro.fps) or 25) or nil)
-    if not id and feed then
-        -- the picture stopped between the two calls, or ffmpeg: either way the screen
+    if not id and feed and CAPTURE_WHY[info] then
+        -- the picture stopped between the two calls: the screen instead
         if self.fwd then self.closing_fwd, self.fwd = self:quit(self.fwd), nil end
         self:klv_close()
         self:ingame_failed(info)
@@ -1477,7 +1496,7 @@ function S:tick(now, unit_type, unit_name)
         self.dead = true
         if self.fwd then self.closing_fwd, self.fwd = self:quit(self.fwd), nil end
         self:klv_close()
-        self:note('ffmpeg did not start (' .. tostring(info) .. '): check tgp_video.ffmpeg = ' .. tostring(ro.ffmpeg))
+        self:note(self:start_failed(info, ro.ffmpeg))
         return
     end
     self.id, self.started = id, now
