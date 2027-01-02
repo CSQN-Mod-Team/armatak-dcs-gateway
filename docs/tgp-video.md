@@ -80,7 +80,9 @@ the choice, and a display set in your settings file is a step of its own. With
 screen capture (not inside DCS) the display must be exported by your monitor
 setup; if it is not, the usual display is streamed and the TGP tab says so.
 The desktop shortcut exports only the right MFCD and the TEDAC, so the others
-need capture inside DCS (`capture = 'ingame'`).
+need capture inside DCS (`capture = 'ingame'`). It puts those two on the same
+area, so in the AH-64D screen capture shows whichever of them DCS draws there,
+and the tab says so.
 
 In a two-seat aircraft each crew member streams from their own PC. The second
 seat (DCS slot `..._2`) is handled like this:

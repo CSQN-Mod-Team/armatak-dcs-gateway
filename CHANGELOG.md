@@ -13,7 +13,7 @@ release time, rename "Unreleased" to the new version and date.
   With screen capture, a display your monitor setup does not export is not
   streamed: the usual one is, and the tab says so.
   The map cone and the KLV follow the pod's zoom on the picked display too
-  (not yet tried in DCS).
+  (not yet tried in DCS). Uninstalling removes the picks.
 - Multicrew: the second crew member of a two-seat aircraft can stream from
   their own PC. Their feed is a contact of its own in ATAK
   (`<callsign> CPG`, `RIO`, `WSO`), so both can stream at once. A 9-line sent

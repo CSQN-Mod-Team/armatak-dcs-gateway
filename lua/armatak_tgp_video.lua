@@ -1135,10 +1135,12 @@ function S:ingame_failed(why)
     self.log('video: capture inside DCS is not working (' .. self.rt_why .. '); trying the screen instead')
 end
 
--- Whether there is a screen the display could be captured from instead.
+-- Whether there is a screen the display could be captured from instead. A
+-- picked display on no screen has none: the usual one's area would show
+-- another display.
 function S:screen_ready(now, unit_type)
     local d = self:display(now, unit_type)
-    return d.region ~= nil and d.region_why == nil
+    return d.region ~= nil and d.region_why == nil and d.not_shown == nil
 end
 
 -- The options for this try, with the capture it can use.
@@ -1580,6 +1582,16 @@ function S:status(now, unit_type, unit_name, seat)
     if (unit_type and not st.supported) or (not unit_type and self.o.capture == 'ingame') then return st end
     local d = self:display(now, unit_type)
     st.region, st.region_why, st.output, st.hidden = d.region, d.region_why, d.output, d.hidden
+    if st.display and d.region and not picked and not st.display.fixed and not st.display.own
+        and c.viewport[1] ~= d.region.name then
+        -- the usual display is on no screen: name the one streamed instead
+        for _, x in ipairs(self:choices(unit_type, seat)) do
+            if x.viewport[1] == d.region.name then st.display.label = x.label; break end
+        end
+    end
+    if picked and d.shared and not d.not_shown and st.display and not st.display.fixed then
+        st.display.shared = d.shared
+    end
     if d.not_shown and st.display then
         -- the pick the monitor setup does not export, and what is streamed instead
         st.display.not_shown = d.not_shown.label
@@ -1595,6 +1607,18 @@ end
 -- the answer is kept for DISPLAY_KEEP_S (and dropped by S:fresh, so START
 -- STREAM shows what is there now). The stream itself always looks afresh.
 local DISPLAY_KEEP_S = 10
+-- Another display whose viewport sits on the same screen area as region r (the
+-- shortcut's TEDAC and right MFCD do): DCS draws only one of the two there.
+-- -> its label | nil
+function S:shares_area(unit_type, r)
+    for _, c in ipairs(self:choices(unit_type)) do
+        if c.viewport[1] ~= r.name then
+            local q = M.region_for(self.o, unit_type, self.dirs, c.viewport)
+            if q and q.x == r.x and q.y == r.y and q.w == r.w and q.h == r.h then return c.label end
+        end
+    end
+end
+
 function S:display(now, unit_type)
     local d = self.kept_display
     if d and now and d.type == unit_type and now >= d.at and now - d.at < DISPLAY_KEEP_S then return d end
@@ -1603,6 +1627,7 @@ function S:display(now, unit_type)
     local r, rwhy = M.region_for(self.o, unit_type or 'default', self.dirs, viewports)
     if r then
         d.region, d.not_shown = r, not_shown
+        if not fixedRegion(self.o, unit_type) then d.shared = self:shares_area(unit_type, r) end
         local capture = self.o.capture == 'ingame' and (self.o.ingame_fallback or 'ddagrab') or self.o.capture
         if capture == 'ddagrab' or capture == nil then
             local out = M.pick_output(self.dirs and self.dirs.outputs, r.x, r.y, r.w, r.h)

@@ -124,8 +124,8 @@ in that folder:
 
     powershell -ExecutionPolicy Bypass -File .\install.ps1 -Uninstall
 
-That also removes the saved address, the lease, the KLV MARKER choice and
-ffmpeg's logs. It keeps your settings file `Config\ArmaTAK-SADL.lua`; delete that yourself if you wrote a
+That also removes the saved address, the lease, the KLV MARKER and DISPLAY
+choices and ffmpeg's logs. It keeps your settings file `Config\ArmaTAK-SADL.lua`; delete that yourself if you wrote a
 password or token in it.
 
 Licence: GPL-3.0, see `LICENSE`.

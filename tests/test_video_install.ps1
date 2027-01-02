@@ -40,7 +40,8 @@ function Test-VideoOnly {
 
 # What the gateway saves by itself, and the pilot's own settings.
 $saved = 'Config\ArmaTAK-TGP-address.txt', 'Config\ArmaTAK-TGP-lease.json', 'Logs\ArmaTAK-TGP-ffmpeg.log',
-         'Logs\ArmaTAK-TGP-ffmpeg-klv.log', 'Config\ArmaTAK-TGP-klv.txt', 'Config\ArmaTAK-TGP-klv-id.txt' |
+         'Logs\ArmaTAK-TGP-ffmpeg-klv.log', 'Config\ArmaTAK-TGP-klv.txt', 'Config\ArmaTAK-TGP-klv-id.txt',
+         'Config\ArmaTAK-TGP-display.txt' |
          ForEach-Object { Join-Path $dcs $_ }
 $own = Join-Path $dcs 'Config\ArmaTAK-SADL.lua'
 function Test-Kept { @($saved | Where-Object { -not (Test-Path -LiteralPath $_) }).Count -eq 0 }

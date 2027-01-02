@@ -1204,7 +1204,21 @@ do
     check('not shown, capture inside DCS failed: the usual display', s:running() and has(procs_[#procs_], 'video_size=800x800'), s.last_why)
     body = tab(s, 'FA-18C_hornet')
     check('not shown, capture inside DCS failed: the tab says so',
-        has(body, 'does not show the LEFT DDI, so the RIGHT DDI is streamed instead until capture inside DCS works.'), body)
+        has(body, 'does not show the LEFT DDI, so the RIGHT DDI is streamed instead. STOP STREAM, then START STREAM,'
+            .. ' tries capture inside DCS again.'), body)
+    -- a pick that is only slow to be drawn and is on no screen: the capture
+    -- inside DCS waits for it instead of streaming another display
+    rt_state = 'waiting'
+    local before, opens = #procs_, #opened
+    s = new({ capture = 'ingame' })
+    s:tick(0, 'FA-18C_hornet', 'U1')
+    s:tick(20, 'FA-18C_hornet', 'U1')
+    check('pick not drawn yet: waits, no other display from the screen',
+        not s:running() and #procs_ == before and not s.rt_why, procs_[#procs_])
+    rt_state = 'ok'
+    s:tick(25, 'FA-18C_hornet', 'U1')
+    check('pick drawn: it is the one streamed', s:running() and (opened[#opened] or ''):find('LMDI', 1, true)
+        and #opened == opens + 1, tostring(opened[#opened]) .. ' ' .. (#opened - opens))
     rt_state = 'ok'
     -- a screen-capture-only aircraft: capture inside DCS is no way there
     pick = 'OH58D/1=left\n'
@@ -1213,6 +1227,36 @@ do
     body = tab(s, 'OH58D')
     check('not shown, screen only', s:running() and has(body, 'does not show the LEFT MFD, so the RIGHT MFD is streamed instead.')
         and not has(body, 'inside DCS') and has(body, 'Keep the MMS page on the RIGHT MFD:'), body)
+    -- nothing picked and the usual display on no screen: the one streamed is named
+    pick = ''
+    local ONLY_LEFT = setup('LEFT_MFCD = { x = 100, y = 0, width = 400, height = 400 }')
+    local ONLY_RIGHT = setup('RIGHT_MFCD = { x = 100, y = 0, width = 400, height = 400 }')
+    for _, c in ipairs({ { 'OH58D', 1, ONLY_LEFT, 'LEFT MFD' },
+                         { 'AH-64D_BLK_II', 2, ONLY_RIGHT, 'CPG RIGHT MPD' },
+                         { 'AH-64D_BLK_II', 1, ONLY_RIGHT, 'PILOT RIGHT MPD' } }) do
+        s = new({ capture = 'ddagrab' }, c[3])
+        s:tick(0, c[1], 'U1', c[2])
+        local body2, st = tab(s, c[1], c[2])
+        check('fallen through: names the ' .. c[4], s:running() and st.display.label == c[4]
+            and has(body2, 'page on the ' .. c[4] .. ':'), tostring(st.display and st.display.label) .. '\n' .. body2)
+    end
+    -- a pick on the same screen area as another display (the shortcut's TEDAC
+    -- and right MFCD share one): the tab says DCS draws only one of them there
+    local SAME = setup('TEDAC = { x = 100, y = 0, width = 600, height = 600 }\n'
+        .. 'RIGHT_MFCD = { x = 100, y = 0, width = 600, height = 600 }')
+    local function apache(chosen, reader)
+        pick = chosen
+        local x = new({ capture = 'ddagrab' }, reader)
+        x:tick(0, 'AH-64D_BLK_II', 'U1', 2)
+        return tab(x, 'AH-64D_BLK_II', 2)
+    end
+    local shared = apache('AH-64D_BLK_II/2=cpg_right\n', SAME)
+    check('shared area: said', has(shared, 'Your monitor setup shows the CPG TEDAC in the same place, so ATAK sees'
+        .. ' whichever of the two DCS draws there.'), shared)
+    shared = apache('', SAME)
+    check('shared area: nothing picked, nothing said', not has(shared, 'in the same place'), shared)
+    shared = apache('AH-64D_BLK_II/2=cpg_right\n')
+    check('own areas: nothing said', not has(shared, 'in the same place'), shared)
     -- neither the pick nor the usual one: off, with the reason
     pick = 'A-10C_2/1=left\n'
     s = new({ capture = 'ddagrab' }, NEITHER)

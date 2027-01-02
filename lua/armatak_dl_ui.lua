@@ -123,8 +123,11 @@ function M.tgp_lines(st)
     if d and d.not_shown then
         add('Your monitor setup does not show the ' .. d.not_shown .. ', so the ' .. d.streamed .. ' is streamed instead'
             .. (not d.in_dcs and '.'
-                or st.ingame_why and ' until capture inside DCS works.'
+                or st.ingame_why and '. STOP STREAM, then START STREAM, tries capture inside DCS again.'
                 or ('. To stream the ' .. d.not_shown .. ', capture inside DCS (capture = \'ingame\').')))
+    elseif d and d.shared then
+        add('Your monitor setup shows the ' .. d.shared .. ' in the same place, so ATAK sees whichever of the two DCS'
+            .. ' draws there.')
     end
     if st.region then
         local where = st.output and (st.output.name or ('screen ' .. tostring(st.output.idx))) or '?'

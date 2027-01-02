@@ -147,12 +147,12 @@ if ($Uninstall) {
     $oldHelpShortcut = Get-OwnShortcut $oldHelpShortcut (Join-Path $mod 'Gateway-Tools.ps1')
     foreach ($f in $hook, $composerHook, $hubHook, $shortcut, $shortcutNote, $welcomeNote, $helpShortcut, $oldHelpShortcut) { if ($f -and (Test-Path $f)) { Remove-Item $f } }
     if (Test-Path $mod) { Remove-Item $mod -Recurse }
-    # What the gateway saved on its own: a stream password, and the KLV MARKER
+    # What the gateway saved on its own: a stream password, the KLV MARKER
     # choice with its ID, so that a later install does not put the jet's position
-    # in the video unasked. An install over an old one, or a swap between
-    # editions, keeps these.
+    # in the video unasked, and the DISPLAY picks. An install over an old one, or
+    # a swap between editions, keeps these.
     foreach ($f in 'Config\ArmaTAK-TGP-address.txt', 'Config\ArmaTAK-TGP-lease.json',
-                   'Config\ArmaTAK-TGP-klv.txt', 'Config\ArmaTAK-TGP-klv-id.txt',
+                   'Config\ArmaTAK-TGP-klv.txt', 'Config\ArmaTAK-TGP-klv-id.txt', 'Config\ArmaTAK-TGP-display.txt',
                    'Logs\ArmaTAK-TGP-ffmpeg.log', 'Logs\ArmaTAK-TGP-ffmpeg-klv.log') {
         $p = Join-Path $SavedGames $f
         if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force; Write-Host "Removed $p" }
