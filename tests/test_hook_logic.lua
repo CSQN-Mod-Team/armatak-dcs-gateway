@@ -889,7 +889,7 @@ do
     end
     local function leaned(p) return p and p.true_course_deg and math.abs(p.true_course_deg - (p.course_deg + 5) % 360) < 0.01 end
     local function unleaned(p) return p and p.lat and p.true_course_deg == nil end
-    Export = { LoGetSelfData = placed, LoGetVectorVelocity = plain.LoGetVectorVelocity, LoCoordinatesToGeoCoordinates = convert }
+    Export = { LoGetSelfData = placed, LoGetVectorVelocity = plain.LoGetVectorVelocity, LoLoCoordinatesToGeoCoordinates = convert }
     local p = ARMATAK_OWNSHIP()
     check('true course from Export', leaned(p), p and p.true_course_deg)
     check('the jet\'s own course and heading are left as DCS gives them',
@@ -899,7 +899,7 @@ do
         Export, net = nil, { dostring_in = function(_, code)
             local f = loadstring(code)
             setfenv(f, setmetatable({ LoGetSelfData = placed, LoGetVectorVelocity = plain.LoGetVectorVelocity,
-                                      LoCoordinatesToGeoCoordinates = conv }, { __index = _G }))
+                                      LoLoCoordinatesToGeoCoordinates = conv }, { __index = _G }))
             return f()
         end }
         return ARMATAK_OWNSHIP()

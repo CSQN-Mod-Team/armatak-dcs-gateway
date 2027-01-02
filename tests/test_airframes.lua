@@ -64,5 +64,17 @@ check('ppli sends the true course', course(pos) == '94.9' and pos.course_deg == 
 pos.true_course_deg = nil
 check('ppli without it sends the old course', course(pos) == '90.0', course(pos))
 
+-- DCS x, z -> lat, lon: either of the two names DCS's documents give, else the
+-- terrain module; one that errors falls through to the next.
+local function geo(lat) return function(x, z) return { latitude = lat, longitude = x + z } end end
+local function first(E) return (CO.geo_converter(E)(1, 2)) end
+check('converter: the Export.lua name', first({ LoLoCoordinatesToGeoCoordinates = geo(11) }) == 11)
+check('converter: the API page name', first({ LoCoordinatesToGeoCoordinates = geo(12) }) == 12)
+check('converter: none', first({}) == nil and first(nil) == nil)
+package.loaded.terrain = { convertMetersToLatLon = function() return 13, 14 end }
+check('converter: the terrain module', first(nil) == 13)
+check('converter: one that errors falls through', first({ LoLoCoordinatesToGeoCoordinates = function() error('no') end }) == 13)
+package.loaded.terrain = nil
+
 print(string.format('test_airframes: %d passed, %d failed', passed, failed))
 if failed > 0 then error('test_airframes failed') end
