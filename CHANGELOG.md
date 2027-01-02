@@ -8,10 +8,14 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
+- **The jet's direction arrow in ATAK now points from true north.** It was
+  measured from DCS's map grid, so it was off by up to about 5 degrees near
+  Gudauta (28 December logs, Caucasus). Positions were right. Not yet compared
+  in ATAK.
 - **Pod video KLV is closer to STANAG 4609 / MISB ST 0601** (not compliant
   yet). Each packet is sent once with the time it was sampled, and carries a
   `DCS SIMULATION` mission ID and an identifier for the install. A security
-  marking (`klv_security`, whose object country can follow the DCS map) and MISP time (`klv_misp_time`) can be set. Pitch,
+  marking (`klv_security`, whose object countries can follow the DCS map) and MISP time (`klv_misp_time`) can be set. Pitch,
   roll and the field of view are no longer sent as made-up values.
 - **The map cone and the KLV follow the pod's zoom** in the A-10C, F/A-18C and
   F-16C, with the pod page on the right display, instead of a fixed 4 degrees.

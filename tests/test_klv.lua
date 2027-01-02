@@ -193,8 +193,14 @@ local function of(theatre)
     local m = KLV.security(onMap, theatre)
     return m and m.object_countries
 end
-check('a map with one country', of('Caucasus') == 'GE', of('Caucasus'))
-check('a map with several', of('Kola') == 'NO;SE;FI;RU', of('Kola'))
+check('a map with one country', of('Nevada') == 'US', of('Nevada'))
+-- ST 0102.10-26: the country under the centre of the picture must be listed, so
+-- every country the pod could look at on the map is
+for theatre, list in pairs{ Caucasus = 'GE;RU;TR;AM;AZ;UA', PersianGulf = 'AE;IR;OM;QA;SA;BH', Syria = 'SY;LB;CY;TR;IL;JO;IQ;PS',
+    SinaiMap = 'EG;IL;JO;SA;PS;LB;SY', Normandy = 'FR;GB;BE;JE;GG', TheChannel = 'FR;GB;BE;NL', Kola = 'NO;SE;FI;RU',
+    Afghanistan = 'AF;PK;IR;TM;UZ;TJ;CN', Iraq = 'IQ;IR;SY;TR;JO;SA;KW', GermanyCW = 'DE;PL;CZ;DK;NL;BE;LU;FR;AT;CH' } do
+    check('every country on ' .. theatre, of(theatre) == list, of(theatre))
+end
 for _, t in ipairs({ 'Caucasus', 'Nevada', 'PersianGulf', 'Syria', 'SinaiMap', 'Falklands', 'MarianaIslands', 'MarianaIslandsWWII', 'Normandy',
                      'TheChannel', 'Kola', 'Afghanistan', 'Iraq', 'GermanyCW' }) do
     check('map has a country list: ' .. t, of(t) ~= nil)
@@ -220,7 +226,7 @@ do
         return n
     end
     local m = send('Caucasus')
-    check('NATO marks the map\'s country', m and m:find('//NATO', 1, true) and m:find('\13\4\0G\0E', 1, true))
+    check('NATO marks the map\'s country', m and m:find('//NATO', 1, true) and m:find('\0G\0E\0;\0R\0U', 1, true))
     m = send('Nevada')
     check('the next mission has its own map', m and m:find('\13\4\0U\0S', 1, true))
     check('unknown map sends no marking', send('Narnia') == nil and send('Narnia') == nil)

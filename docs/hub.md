@@ -423,7 +423,8 @@ the same place as other replies (`reply_to`, else `reply_port`):
   has left. `seq` only groups parts and restarts with the hub. No jets is
   `"jets":[]`.
 - `side` is `blue`, `red` or `neutral`. `callsign` falls back to the unit name.
-- `lat`, `lon`, `alt_m` (metres MSL), `heading_deg` (course over ground),
+- `lat`, `lon`, `alt_m` (metres MSL), `heading_deg` (course over ground,
+  from true north; from the DCS map's north if that could not be worked out),
   `speed_mps` and `coord_frame` come from the jet's own position report. They
   are left out when the pilot has no mod linked or nothing arrived for 10 s.
 - `video_url` is left out when the jet advertises no TGP stream.

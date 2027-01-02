@@ -118,6 +118,39 @@ check('pod line of sight', last and last.data:find('<sensor', 1, true))
 local spiEvents = 0
 for _, o in ipairs(native.out) do if o.data:find('b-m-p-s-p-i', 1, true) then spiEvents = spiEvents + 1 end end
 check('no SPI marker of its own', spiEvents == 0)
+-- the course in the PPLI is from true north, through both export routes
+local function course() local d = native.out[#native.out].data; return d:match('<track course="([%d%.]+)"') end
+check('no map north: the old course', course() == '0.0', course())
+local direct = Export
+local function leaned(x, z)   -- the jet, and 1 km along a map north 5 degrees east
+    if z ~= 200 then return { latitude = 42.2, longitude = 42.6 } end
+    local d = x == 1100 and 0.008993216 or 0
+    return { latitude = 42.1 + d * math.cos(math.rad(5)),
+             longitude = 42.5 + d * math.sin(math.rad(5)) / math.cos(math.rad(42.1)) }
+end
+local function placed() local s = direct.LoGetSelfData(); s.Position = { x = 100, y = 1000, z = 200 }; return s end
+Export = { LoGetSelfData = placed, LoGetVectorVelocity = direct.LoGetVectorVelocity, LoCoordinatesToGeoCoordinates = leaned }
+run(2)
+check('true course on the PPLI', course() == '5.0', course())
+local function state(conv)
+    Export = nil
+    net.dostring_in = function(_, code)
+        local f = loadstring(code)
+        setfenv(f, setmetatable({ LoGetSelfData = placed, LoGetVectorVelocity = direct.LoGetVectorVelocity,
+                                  LoCoordinatesToGeoCoordinates = conv }, { __index = _G }))
+        return f()
+    end
+end
+state(leaned)
+run(2)
+check('true course through the export state', course() == '5.0', course())
+state(function() error('no conversion') end)
+run(3)
+check('a failed conversion: the old course', course() == '0.0', course())
+local said = 0
+for i = 1, #native.logs do if native.logs[i]:find('map north', 1, true) then said = said + 1 end end
+check('a missing map north is logged once in the whole run', said == 1, said)
+Export = direct
 find('STOP STREAM').click()
 run(1)
 local sent = #native.out
@@ -161,7 +194,7 @@ for i = 7, 0, -1 do stamp = stamp .. string.char(math.floor(1798405201500000 / 2
 check('KLV time to the fraction of a second', native.klv and native.klv:find(stamp, 1, true), native.klv and #native.klv)
 
 -- the marking names the country of the mission's map, read again for each mission
-check('map country in the marking', native.klv and native.klv:find('\13\4\0G\0E', 1, true))
+check('map country in the marking', native.klv and native.klv:find('\0G\0E\0;\0R\0U', 1, true))
 callbacks.onSimulationStop()
 native.theatre = 'Nevada'
 callbacks.onSimulationStart()

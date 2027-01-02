@@ -341,22 +341,25 @@ tried with ATAK or in DCS.**
   video lease is given a stamp on this PC, which it takes off again.
 - **Time** is UTC. `klv_misp_time = true` sends MISP time as the standard wants
   (29 s ahead of UTC, with the leap seconds beside it). Not yet tried with a
-  viewer.
+  viewer. The default, UTC, is not allowed by ST 0601.
 - **Security marking:** none is sent unless you set all three, with two-letter
   country codes:
 
   `classifying_country` may also be `NATO`; an object country can't be yet.
 
-  `object_countries = 'map'` names the countries of the mission's DCS map (Georgia
-  for Caucasus, several for Syria or Kola), whatever point the pod looks at. On a
-  map the gateway has no list for, no marking is sent and the log says so.
+  `object_countries = 'map'` names every country the mission's DCS map shows (for
+  Caucasus: Georgia first, then Russia and the neighbours), so the country the
+  pod looks at is among them, as ST 0102 asks. The lists are written from general
+  knowledge of the maps. On a map the gateway has no list for, no marking is sent
+  and the log says so. Codes you set yourself must include the country looked at.
 
   ```lua
   tgp_video = { klv = true,
       klv_security = { classification = 'UNCLASSIFIED', classifying_country = 'NATO', object_countries = 'map' } }
   ```
 
-- The stream does not yet meet STANAG 4609.
+- The stream does not yet meet STANAG 4609. The byte layouts were checked
+  against third-party copies of the MISB documents, not the official ones.
 - Positions are in the same map frame as the jet's CoT.
 
 ### MediaMTX / CloudTAK video server

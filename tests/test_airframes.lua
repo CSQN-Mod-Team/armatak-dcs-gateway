@@ -41,5 +41,28 @@ check('spi names its parent type', CO.spi(pos, { lat = 42, lon = 43 }, 0, { type
 local chat = CO.geochat({ from_uid = 'DCS-Viper_1-1', to_uid = 'ANDROID-1', text = 'WILCO', from_type = typ }, 0)
 check('chat names its sender type', chat:find('type="a-f-A-M-F-F" relation="p-p"', 1, true), chat)
 
+-- The map's angle to true north: pos.map_north is two points 1 km apart along
+-- map north at the jet. Map north leans east of true north on one side of a
+-- map's centre line and west on the other.
+local function north(deg, lat, lon)
+    local d = 0.008993216
+    return { string.format('%.9f', lat), string.format('%.9f', lon),
+             string.format('%.9f', lat + d * math.cos(math.rad(deg))),
+             string.format('%.9f', lon + d * math.sin(math.rad(deg)) / math.cos(math.rad(lat))) }
+end
+local function near(a, b) return a ~= nil and math.abs(a - b) < 0.01 end
+check('map angle, west of the centre line', near(CO.map_angle(north(4.9, 43.1, 40.6)), 4.9), CO.map_angle(north(4.9, 43.1, 40.6)))
+check('map angle, east of the centre line', near(CO.map_angle(north(-3.2, 41.6, 45.0)), -3.2), CO.map_angle(north(-3.2, 41.6, 45.0)))
+check('course through 360', near(CO.true_deg(358, north(4.9, 43.1, 40.6)), 2.9), CO.true_deg(358, north(4.9, 43.1, 40.6)))
+check('course back through 0', near(CO.true_deg(1, north(-3.2, 41.6, 45.0)), 357.8), CO.true_deg(1, north(-3.2, 41.6, 45.0)))
+check('no points, no true course', CO.true_deg(90, nil) == nil and CO.true_deg(90, {}) == nil)
+check('no course, no true course', CO.true_deg(nil, north(1, 42, 43)) == nil)
+local function course(p) return CO.ppli(p, 0):match('<track course="([%d%.]+)"') end
+pos.course_deg, pos.heading_deg = 90, 80
+pos.true_course_deg = 94.9
+check('ppli sends the true course', course(pos) == '94.9' and pos.course_deg == 90, course(pos))
+pos.true_course_deg = nil
+check('ppli without it sends the old course', course(pos) == '90.0', course(pos))
+
 print(string.format('test_airframes: %d passed, %d failed', passed, failed))
 if failed > 0 then error('test_airframes failed') end
