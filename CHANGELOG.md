@@ -30,6 +30,8 @@ release time, rename "Unreleased" to the new version and date.
 - Each release, of the gateway and of DCS Video Downlink, now also carries an
   Open Mod Manager package (`.ozp`) and a setup file, to download from the
   release page (docs/omm.md).
+- User manual: starts with the setup file, and says what comes after 0.9.1.
+  DCS Video Downlink has a short manual of its own (video/user-manual.pdf).
 - Security: ffmpeg's log could hold the stream password when the video server
   did not answer. It is now taken out before the log is written, and out of the
   logs already on your PC when DCS next loads the gateway. Delete any copy of

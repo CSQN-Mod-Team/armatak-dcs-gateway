@@ -2,6 +2,8 @@
 
 Your targeting pod picture on ATAK, from DCS World. This is the video-only
 edition of [DCS Data Gateway](https://github.com/CSQN-Mod-Team/armatak-dcs-gateway).
+Its [user manual](https://github.com/CSQN-Mod-Team/armatak-dcs-gateway/blob/main/video/user-manual.pdf)
+is a short PDF, for version 1.1.0.
 
 It streams the pod video, and does nothing else:
 

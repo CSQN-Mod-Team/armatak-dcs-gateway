@@ -190,8 +190,12 @@ so they work offline.
 
 `docs/user-manual.md` and `docs/user-manual.pdf` are exports of the manual
 document (Markdown and PDF). Don't edit them here: change the document, export
-both again, and remove the author from the Markdown's date line. Keep both in
-the release zip, because `install.ps1` copies them.
+both again, and remove the author from the Markdown's date line. Change each
+`*Image: ...*` line of the Markdown to `&#91;image: ...\]`, or the MANUAL tab
+shows it wrong. Keep both in the release zip, because `install.ps1` copies them.
+
+`video/user-manual.md` and `video/user-manual.pdf` are exports of a second
+document, the short manual of DCS Video Downlink. That edition has no MANUAL tab.
 
 ## Bug reports and updates
 
@@ -636,7 +640,7 @@ Not covered by that licence, because they are other people's work:
 - DCS World and its files. None of them are in this repo or in a release.
 - The display drivers and ffmpeg that the installer can fetch. They come from
   their own publishers, under their own licences.
-- The fonts embedded in `docs/user-manual.pdf`.
+- The fonts embedded in `docs/user-manual.pdf` and `video/user-manual.pdf`.
 
 The height and magnetic tables (`lua/armatak_geoid_data.lua`,
 `lua/armatak_wmm_data.lua`) are generated from the public EGM96 and World
