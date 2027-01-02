@@ -311,9 +311,13 @@ tried with ATAK or in DCS.**
 
   `classifying_country` may also be `NATO`; an object country can't be yet.
 
+  `object_countries = 'map'` names the countries of the mission's DCS map (Georgia
+  for Caucasus, several for Syria or Kola), whatever point the pod looks at. On a
+  map the gateway has no list for, no marking is sent and the log says so.
+
   ```lua
   tgp_video = { klv = true,
-      klv_security = { classification = 'UNCLASSIFIED', classifying_country = 'CA', object_countries = 'CA' } }
+      klv_security = { classification = 'UNCLASSIFIED', classifying_country = 'NATO', object_countries = 'map' } }
   ```
 
 - The stream does not yet meet STANAG 4609.

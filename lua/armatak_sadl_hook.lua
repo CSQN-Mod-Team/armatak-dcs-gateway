@@ -368,6 +368,8 @@ local function missionInfo()
     end
     return missionKept
 end
+-- The mission's map, for the pod video's KLV marking.
+if tgp then tgp.dirs.theatre = function() local info = missionInfo(); return info and info.theatre end end
 -- AH-64D: its own IDM id and a sender id from the mission's datalink presets,
 -- looked up once per aircraft. -> own, sender
 local function idmNetIds(unit)

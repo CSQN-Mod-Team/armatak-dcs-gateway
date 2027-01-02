@@ -684,7 +684,7 @@ These go inside `tgp_video = { }`.
 | `mux_delay_s` | `0.1` | Keeps the video delay short. Set it to false if a player stutters |
 | `klv` | `false` | Adds the look point data for ATAK to the video. A choice made with the KLV MARKER button is used instead |
 | `klv_misp_time` | `false` | Sends the time in that data as MISP time (29 s ahead of UTC) instead of UTC |
-| `klv_security` | none | The security marking in that data. All three parts are needed, for example `{ classification = 'UNCLASSIFIED', classifying_country = 'CA', object_countries = 'CA' }` |
+| `klv_security` | none | The security marking in that data. All three parts are needed, for example `{ classification = 'UNCLASSIFIED', classifying_country = 'NATO', object_countries = 'map' }`. `'map'` names the countries the mission’s map covers |
 | `fps`, `height`, `bitrate_k` | 25, 480, 1500 | Picture quality and network load |
 | `viewport` | Right-hand display | Streams another display, for example `{ ['AH-64D_BLK_II'] = { 'RIGHT_MFCD' } }` for the Apache pilot’s seat |
 

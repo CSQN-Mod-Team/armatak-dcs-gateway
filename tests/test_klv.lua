@@ -187,6 +187,50 @@ said = {}
 tags = sample({ klv_security = false }, pos, spi, 1)
 check('false sends none, quietly', tags[48] == nil and not table.concat(said, '|'):find('klv_security', 1, true))
 
+-- object_countries = 'map': the country (or countries) the mission's map covers
+local onMap = { classification = 'UNCLASSIFIED', classifying_country = 'NATO', object_countries = 'map' }
+local function of(theatre)
+    local m = KLV.security(onMap, theatre)
+    return m and m.object_countries
+end
+check('a map with one country', of('Caucasus') == 'GE', of('Caucasus'))
+check('a map with several', of('Kola') == 'NO;SE;FI;RU', of('Kola'))
+for _, t in ipairs({ 'Caucasus', 'Nevada', 'PersianGulf', 'Syria', 'SinaiMap', 'Falklands', 'MarianaIslands', 'Normandy',
+                     'TheChannel', 'Kola', 'Afghanistan', 'Iraq', 'GermanyCW' }) do
+    check('map has a country list: ' .. t, of(t) ~= nil)
+end
+check('unknown map, no marking', of('Narnia') == nil and of(nil) == nil)
+check('explicit codes ignore the map', KLV.security(marking, 'Nevada').object_countries == 'CA')
+
+do
+    local theatre = 'Caucasus'
+    local x = TV.new({ klv = true, autostart = true, enabled = true, log_path = 'L.log', klv_security = onMap,
+        region = { x = 0, y = 0, w = 600, h = 600 }, monitor = 0, encoder = 'libx264' }, native, log,
+        { theatre = function() return theatre end })
+    said = {}
+    x:tick(1, 'A-10C_2')
+    local function send(t)
+        theatre = t
+        x:klv_update(1, pos, spi, 1)
+        return read(sets[#sets][2])[48]
+    end
+    local function logged(text)
+        local n = 0
+        for _, l in ipairs(said) do if l:find(text, 1, true) then n = n + 1 end end
+        return n
+    end
+    local m = send('Caucasus')
+    check('NATO marks the map\'s country', m and m:find('//NATO', 1, true) and m:find('\13\4\0G\0E', 1, true))
+    m = send('Nevada')
+    check('the next mission has its own map', m and m:find('\13\4\0U\0S', 1, true))
+    check('unknown map sends no marking', send('Narnia') == nil and send('Narnia') == nil)
+    check('and the log says why, once', logged('Narnia') == 1, logged('Narnia'))
+    check('no map yet sends no marking', send(nil) == nil and send(nil) == nil and logged('not known yet') == 1)
+    check('the marking comes back with a map', send('Iraq') ~= nil)
+    check('no complaint about the setting', logged('klv_security needs') == 0)
+    x:stop('test')
+end
+
 -- the DLL's clock and random IDs
 local nat = {}
 for k, v in pairs(native) do nat[k] = v end

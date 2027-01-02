@@ -35,7 +35,7 @@ package.preload['lfs'] = function()
 end
 package.preload['log'] = function() return { INFO = 1, ERROR = 2, WARNING = 3, write = function() end } end
 
-local native = { out = {}, procs = {}, logs = {} }
+local native = { out = {}, procs = {}, logs = {}, theatre = 'Caucasus' }
 package.preload['armatak_sadl'] = function()
     local t = {
         open_log = function() return true end,
@@ -62,6 +62,7 @@ DCS = {
     getUnitProperty = function(_, p) if p == 3 then return 'Hog11' end return 'Hog 1-1' end,
     UNIT_NAME = 3, UNIT_CALLSIGN = 4,
     getUnitType = function() return 'A-10C_2' end,
+    getCurrentMission = function() return { mission = { theatre = native.theatre } } end,
     setUserCallbacks = function(t) callbacks = t end,
 }
 net = { get_my_player_id = function() return 1 end, get_player_info = function() return 'Rob' end }
@@ -74,7 +75,7 @@ Export = {
 local realOpen = io.open
 io.open = function(path, mode)
     if type(path) == 'string' and path:find('ArmaTAK-SADL.lua', 1, true) then
-        local src = "tgp_video = { region = { x = 0, y = 0, w = 600, h = 600 }, monitor = 0, ffmpeg = 'ffmpeg.exe', encoder = 'libx264' }"
+        local src = "tgp_video = { klv_security = { classification = 'UNCLASSIFIED', classifying_country = 'NATO', object_countries = 'map' }, region = { x = 0, y = 0, w = 600, h = 600 }, monitor = 0, ffmpeg = 'ffmpeg.exe', encoder = 'libx264' }"
         return { read = function() return src end, close = function() end }
     end
     if type(path) == 'string' and path:find('no_writedir', 1, true) then return nil end
@@ -156,6 +157,16 @@ run(8)
 local stamp = '\2\8'
 for i = 7, 0, -1 do stamp = stamp .. string.char(math.floor(1798405201500000 / 256 ^ i) % 256) end
 check('KLV time to the fraction of a second', native.klv and native.klv:find(stamp, 1, true), native.klv and #native.klv)
+
+-- the marking names the country of the mission's map, read again for each mission
+check('map country in the marking', native.klv and native.klv:find('\13\4\0G\0E', 1, true))
+callbacks.onSimulationStop()
+native.theatre = 'Nevada'
+callbacks.onSimulationStart()
+run(8)
+if find('START STREAM') then find('START STREAM').click() end
+run(8)
+check('map country of the next mission', native.klv and native.klv:find('\13\4\0U\0S', 1, true))
 
 print(string.format('%d passed, %d failed', passed, failed))
 os.exit(failed == 0 and 0 or 1)

@@ -11,7 +11,7 @@ release time, rename "Unreleased" to the new version and date.
 - **Pod video KLV is closer to STANAG 4609 / MISB ST 0601** (not compliant
   yet). Each packet is sent once with the time it was sampled, and carries a
   `DCS SIMULATION` mission ID and an identifier for the install. A security
-  marking (`klv_security`) and MISP time (`klv_misp_time`) can be set. Pitch,
+  marking (`klv_security`, whose object country can follow the DCS map) and MISP time (`klv_misp_time`) can be set. Pitch,
   roll and the field of view are no longer sent as made-up values.
 - Security: ffmpeg's log could hold the stream password when the video server
   did not answer. It is now taken out before the log is written, and out of the
