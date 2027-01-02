@@ -375,6 +375,13 @@ check('DISPLAY button', disp and disp.text:find('CPG TEDAC', 1, true) and disp.t
 disp.click()
 run(3)
 check('DISPLAY changes the display', disp.text:find('CPG LEFT MPD', 1, true) and (native.rt or ''):find('LEFT_CPG', 1, true), disp.text)
+-- the second seat's unit takes the export too: DCS is asked once a step, however
+-- many parts of the hook need it
+local asked, own = 0, DCS.getPlayerUnit
+DCS.getPlayerUnit = function() asked = asked + 1; return own() end
+for _ = 1, 20 do clock = clock + 0.2; callbacks.onSimulationFrame() end
+check('the crew is worked out once a step', asked == 20, asked)
+DCS.getPlayerUnit = own
 find('STOP STREAM').click()
 run(1)
 

@@ -75,8 +75,10 @@ The **DISPLAY** button of the TGP VIDEO tab picks which display is streamed:
 A-10C and A-10C II left or right MFCD; F/A-18C left or right DDI or AMPCD;
 F-16C left or right MFD; AH-64D the CPG's TEDAC or MPDs, or the pilot's MPDs;
 OH-58D left or right MFD. The choice is kept per aircraft and seat in
-`Config\ArmaTAK-TGP-display.txt`. Coming round to the usual display forgets
-the choice, and a display set in your settings file is a step of its own. With
+`Config\ArmaTAK-TGP-display.txt`. A running stream changes over about a second
+and a half after the last press, so stepping through the list restarts the
+video once. Coming round to the usual display forgets the choice, and a display
+set in your settings file is a step of its own. With
 screen capture (not inside DCS) the display must be exported by your monitor
 setup; if it is not, the usual display is streamed and the TGP tab says so.
 The desktop shortcut exports only the right MFCD and the TEDAC, so the others

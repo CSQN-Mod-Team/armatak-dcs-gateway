@@ -1048,9 +1048,14 @@ function S:display_locked(unit_type)
         and not (self.o.capture == 'ingame' and self.N.rt_open ~= nil and copiable(unit_type))
 end
 
+-- A stream changes display this long after the last press of DISPLAY, so that
+-- stepping through the list does not start ffmpeg on every step.
+local SWITCH_S = 1.5
+
 -- The button of the TGP tab: the next display in the list, remembered for this
 -- aircraft and seat. Coming round to the usual one forgets the pick; settings
--- of the pilot's own are a step instead. A running stream restarts.
+-- of the pilot's own are a step instead. A running stream changes over after
+-- SWITCH_S without another press (S:tick).
 -- -> true | false, why
 function S:next_display(unit_type, seat)
     seat = seat or self.seat or 1
@@ -1088,8 +1093,12 @@ function S:next_display(unit_type, seat)
         local ok, done = pcall(write, path, table.concat(L, '\n') .. '\n')
         saved = ok and done ~= false
     end
-    self:stop('display ' .. label)
     self:fresh()
+    if self.on then
+        -- nothing streams yet: no more waiting for the display just left
+        if not self.id then self:ingame_close() end
+        self.switch_at = (self.now or 0) + SWITCH_S
+    end
     self.log('video: display ' .. label .. ' for ' .. key .. ' (pilot)' .. (saved and '' or ', not saved to disk'))
     return true
 end
@@ -1695,6 +1704,7 @@ function S:stop(reason)
     self:klv_close()
     self:ingame_close()
     self.id, self.fwd, self.started = nil, nil, nil
+    self.switch_at = nil       -- the next start is on the display picked anyway
     if self.lease then self.lease:abandon() end
 end
 
@@ -1748,6 +1758,15 @@ function S:tick(now, unit_type, unit_name, seat)
     if not self:wanted(unit_type) then
         if self.id or self.rt_since then self:stop('not wanted') elseif self.lease then self.lease:abandon() end
         return
+    end
+    -- DISPLAY was pressed: one change of stream, once the presses stop
+    if self.switch_at then
+        if now >= self.switch_at then
+            self:stop('display changed')
+            self:fresh()
+        elseif not self.id then
+            return
+        end
     end
     if self.id then
         local ok, alive, code = pcall(self.N.proc_alive, self.id)

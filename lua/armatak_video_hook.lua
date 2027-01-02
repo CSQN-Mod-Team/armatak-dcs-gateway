@@ -111,7 +111,9 @@ local function exportForbidden()
     end)
 end
 -- The unit and seat the player is in (2: the other crew member of a two-seater).
+local asked      -- the answer for the simulation step now running: one step, one look
 local function crew()
+    if asked then return asked[1], asked[2] end
     local id = try(DCS.getPlayerUnit)
     local slot = try(function() return net.get_player_info(net.get_my_player_id(), 'slot') end)
     local unit, seat = TV.crew(id, slot)
@@ -400,6 +402,8 @@ function cb.onSimulationFrame()
     local now = DCS.getRealTime()
     if now < nextTick then return end
     nextTick = now + 0.1
+    asked = nil
+    asked = { crew() }     -- everything below shares it
     if tgp then
         if tgp.on then step('SPI', readSpi, now) end
         step('video', function()
@@ -414,6 +418,7 @@ function cb.onSimulationFrame()
     end
     step('welcome', stepWelcome, now)
     if now >= nextRefresh then nextRefresh = now + 1; step('window', refresh, now) end
+    asked = nil            -- a button press looks for itself
 end
 
 function cb.onSimulationStop()

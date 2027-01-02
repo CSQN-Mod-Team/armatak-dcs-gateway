@@ -59,7 +59,8 @@ Mod Manager, uninstall it there first.
 Keep the TGP page on the right MFCD / DDI / MFD (AH-64D: the CPG's TEDAC;
 OH-58D: the mast mounted sight on the right MFD). If your cockpit is set up
 differently, press **DISPLAY** in the window until it names the display you
-use. The choice is kept for that aircraft and seat. In an outside view the video
+use; the video changes a moment after your last press. The choice is kept for
+that aircraft and seat. In an outside view the video
 holds the last picture from the cockpit until you go back. In the F-16C another
 page on that MFD shows over the pod picture, which may be an old one.
 

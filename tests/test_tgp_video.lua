@@ -1065,12 +1065,12 @@ do
     check('seat names', TV.seat_name('AH-64D_BLK_II', 2) == 'CPG' and TV.seat_name('F-14B', 2) == 'RIO'
         and TV.seat_name('UH-1H', 2) == 'SEAT 2')
 
-    local state, opened, procs_, files = 'ok', {}, {}, {}
+    local state, opened, procs_, files, alive = 'ok', {}, {}, {}, false
     local N = {
         rt_open = function(...) opened[#opened + 1] = { ... }; return true end,
         rt_status = function() return state, 'x', 1024, 1024, 1 end, rt_close = function() end,
         proc_start = function(cmd) procs_[#procs_ + 1] = cmd; return #procs_, 100 end,
-        proc_alive = function() return false end, proc_stop = function() end, proc_quit = function() return false end,
+        proc_alive = function() return alive end, proc_stop = function() end, proc_quit = function() return false end,
     }
     local function new(user)
         user = user or {}
@@ -1089,8 +1089,8 @@ do
     check('display: default unchanged', last()[1] == 'RMDI_Bake_SRC,RMDI_Bake')
     local st = s:status(0, 'FA-18C_hornet', 'Bug1')
     check('display: status', st.display.label == 'RIGHT DDI' and st.display.count == 3 and st.seat == nil)
-    check('display: next', s:next_display('FA-18C_hornet') == true and not s:running())
-    s:tick(1, 'FA-18C_hornet', 'Bug1')
+    check('display: next', s:next_display('FA-18C_hornet') == true)
+    s:tick(2, 'FA-18C_hornet', 'Bug1')
     check('display: streams the pick', last()[1] == 'AMPCD_Bake_SRC,AMPCD_Bake' and s:running(), last()[1])
     check('display: saved', files.display == 'FA-18C_hornet/1=centre\n', files.display)
     local again = new()
@@ -1119,13 +1119,13 @@ do
     check('crew: own displays first', list[1].seat == 2 and list[#list].seat == 1 and s:choices('AH-64D_BLK_II', 1)[1].seat == 1)
     check('crew: pilot seat default as before', s:chosen('AH-64D_BLK_II', 1).id == 'tedac')
     s:next_display('AH-64D_BLK_II', 2)
-    s:tick(1, 'AH-64D_BLK_II', 'Ap1', 2)
+    s:tick(2, 'AH-64D_BLK_II', 'Ap1', 2)
     check('crew: pick kept per seat', has(files.display, 'AH-64D_BLK_II/2=cpg_left') and has(last()[1], 'LEFT_CPG'))
-    st = s:status(1, 'AH-64D_BLK_II', 'Ap1', 2)
+    st = s:status(2, 'AH-64D_BLK_II', 'Ap1', 2)
     check('crew: status says the seat', st.seat == 'CPG')
     check('crew: second port', has(procs_[#procs_], ':17401') and has(st.url, ':17401'), st.url)
     local n = #procs_
-    s:tick(2, 'AH-64D_BLK_II', 'Ap1', 1)
+    s:tick(3, 'AH-64D_BLK_II', 'Ap1', 1)
     check('crew: changing seat restarts', #procs_ == n + 1 and has(procs_[#procs_], ':17400'), procs_[#procs_])
     local x = s:detail({ unit = 'Ap1', callsign = 'Hammer', lat = 1, lon = 2, seat = 2, seat_name = 'CPG' })
     check('crew: own video entry', has(x, 'uid="DCS-Ap1.s2.TGP"') and has(x, 'alias="Hammer CPG TGP"'), x)
@@ -1148,7 +1148,7 @@ do
     end
     local x0, got = starts({ ingame_displays = { ['F-16C_50'] = false } }, 'F-16C_50')
     check('settings false: screen capture', got == 'screen' and has(procs_[#procs_], 'ddagrab'), got)
-    x0:next_display('F-16C_50'); x0:tick(1, 'F-16C_50', 'U1')
+    x0:next_display('F-16C_50'); x0:tick(2, 'F-16C_50', 'U1')
     check('settings false: DISPLAY still picks', has(last()[1], 'MFD_LCD_F16_LEFT'), last()[1])
     files.display = nil
     local _, got2 = starts({ ingame_displays = { ['AH-64D_BLK_II'] = { targets = 'MY_CPG' } } }, 'AH-64D_BLK_II', 2)
@@ -1164,6 +1164,62 @@ do
     st = s:status(0, 'A-10C_2', 'Hog11')
     check('display: screen capture looks for its viewport', st.region and st.region.name == 'LEFT_MFCD',
         st.region_why or st.region.name)
+
+    -- DISPLAY pressed again and again: the stream changes once, after the last press
+    files.display, alive = nil, true
+    s = new()
+    s:tick(0, 'AH-64D_BLK_II', 'Ap1', 2)
+    local count, first = #procs_, s.id
+    for i = 1, 4 do                         -- a press a second, through four displays
+        s:next_display('AH-64D_BLK_II', 2)
+        s:tick(i, 'AH-64D_BLK_II', 'Ap1', 2)
+    end
+    check('pressed again and again: the stream runs on', #procs_ == count and s.id == first, #procs_ - count)
+    st = s:status(4, 'AH-64D_BLK_II', 'Ap1', 2)
+    check('pressed again and again: the tab names the pick at once', st.display.label == 'PILOT RIGHT MPD', st.display.label)
+    s:tick(4.4, 'AH-64D_BLK_II', 'Ap1', 2)
+    check('pressed again and again: not before the presses stop', #procs_ == count, #procs_ - count)
+    s:tick(4.6, 'AH-64D_BLK_II', 'Ap1', 2)
+    check('pressed again and again: one restart, on the last pick', #procs_ == count + 1 and has(last()[1], 'RIGHT_PLT'),
+        tostring(#procs_ - count) .. ' ' .. tostring(last()[1]))
+    s:tick(8, 'AH-64D_BLK_II', 'Ap1', 2)
+    check('pressed again and again: and no more', #procs_ == count + 1, #procs_ - count)
+
+    -- pressed while the capture still waits for its first picture
+    files.display, state = nil, 'wait'
+    s = new()
+    s:tick(0, 'FA-18C_hornet', 'Bug1')
+    local tries, count2 = #opened, #procs_
+    s:next_display('FA-18C_hornet')        -- the AMPCD
+    state = 'ok'
+    s:tick(1, 'FA-18C_hornet', 'Bug1')
+    check('pressed while waiting: nothing starts at once', #procs_ == count2 and #opened == tries, #opened - tries)
+    s:tick(1.6, 'FA-18C_hornet', 'Bug1')
+    check('pressed while waiting: then the pick', #procs_ == count2 + 1 and has(last()[1], 'AMPCD'), last()[1])
+
+    -- STOP STREAM takes the pending change with it: the next START is at once
+    files.display = nil
+    s = new()
+    s:tick(0, 'FA-18C_hornet', 'Bug1')
+    s:next_display('FA-18C_hornet')
+    s:set_on(false); s:tick(0.1, 'FA-18C_hornet', 'Bug1')
+    s:set_on(true); s:tick(0.2, 'FA-18C_hornet', 'Bug1')
+    check('pressed, then STOP and START: on the pick at once', s:running() and has(last()[1], 'AMPCD'), last()[1])
+    local count3 = #procs_
+    s:tick(3, 'FA-18C_hornet', 'Bug1')
+    check('pressed, then STOP and START: and no restart after', #procs_ == count3, #procs_ - count3)
+
+    -- another jet in the meantime: restarted at once, on its own pick, and only once
+    files.display = nil
+    s = new()
+    s:tick(0, 'FA-18C_hornet', 'Bug1')
+    s:next_display('FA-18C_hornet')
+    s:tick(0.1, 'FA-18C_hornet', 'Bug2')
+    local count4 = #procs_
+    check('pressed, then another unit: at once', s:running() and has(last()[1], 'AMPCD'), last()[1])
+    s:tick(3, 'FA-18C_hornet', 'Bug2')
+    check('pressed, then another unit: one restart only', #procs_ == count4, #procs_ - count4)
+    alive = false
 
     local CO = require('armatak_cot_out')
     local pos = { unit = 'Ap1', callsign = 'Hammer', lat = 1, lon = 2, seat = 2, seat_name = 'CPG' }
@@ -1381,7 +1437,7 @@ do
     check('cycle: starts on the settings', opened[#opened] == 'MY_TARGET' and st.display.count == 3, opened[#opened])
     local seen = {}
     for i = 1, 3 do
-        s:next_display('F-16C_50'); s:tick(i, 'F-16C_50', 'U1')
+        s:next_display('F-16C_50'); s:tick(i * 2, 'F-16C_50', 'U1')
         seen[i] = opened[#opened]
     end
     check('cycle: left, right, then the settings again', has(seen[1], 'F16_LEFT') and has(seen[2], 'F16_RIGHT') and seen[3] == 'MY_TARGET',
