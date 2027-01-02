@@ -472,6 +472,15 @@ function CREW.own()
     end)
     if ok and t ~= '' then return t end
 end
+-- A server may forbid ownship export: LoGetSelfData then says nothing, in the
+-- jet or not.
+function CREW.blind()
+    local ok, v = pcall(function()
+        if type(Export) == 'table' and Export.LoIsOwnshipExportAllowed then return tostring(Export.LoIsOwnshipExportAllowed()) end
+        return net.dostring_in('export', "return LoIsOwnshipExportAllowed and tostring(LoIsOwnshipExportAllowed()) or ''")
+    end)
+    return ok and v == 'false'
+end
 function CREW.get()
     local okI, id = pcall(DCS.getPlayerUnit)
     local okS, slot = pcall(function() return net.get_player_info(net.get_my_player_id(), 'slot') end)
@@ -480,7 +489,7 @@ function CREW.get()
     local unit, seat = TV.crew(id, okS and slot or nil)
     -- With no unit id only the slot names the jet, and it does so before the
     -- cockpit loads and after a death too: trust it once this PC has an aircraft.
-    if unit and (id or '') == '' and not CREW.own() then return nil, 1 end
+    if unit and (id or '') == '' and not (CREW.own() or CREW.blind()) then return nil, 1 end
     return unit, seat
 end
 -- -> unit type, unit name, seat
@@ -591,8 +600,9 @@ local function reply(from, tbl)
             if text then
                 local co = cfg.cot_output
                 local pos = ARMATAK_OWNSHIP and outCopy(ARMATAK_OWNSHIP()) or nil
-                local xml = CO.geochat({ from_uid = CO.uid(tbl.dcs_unit or playerUnitName()),
-                    from_callsign = missionCallsign() or tbl.dcs_unit or 'DCS', to_uid = from.sender_uid,
+                local two = pos and (pos.seat or 1) > 1   -- a second seat answers as its own contact
+                local xml = CO.geochat({ from_uid = two and CO.uid(pos.unit, pos.seat) or CO.uid(tbl.dcs_unit or playerUnitName()),
+                    from_callsign = two and CO.callsign(pos) or missionCallsign() or tbl.dcs_unit or 'DCS', to_uid = from.sender_uid,
                     from_type = (CO.airframe(CREW.video() or playerUnitType(), co.type)),
                     to_callsign = from.sender, text = text, lat = pos and pos.lat, lon = pos and pos.lon }, os.time())
                 if xml then

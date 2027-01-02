@@ -297,6 +297,13 @@ check('after a death: out of the jet again', tgt.aircraft == nil and tgt.seat ==
 seat, aircraft = '', jet()
 frame(1.5)
 check('a first seat slot alone is not in a jet, as before', ARMATAK_SADL_GATEWAY.tgp_status().aircraft == nil)
+-- a server that forbids ownship export says nothing either way: the slot counts
+seat, aircraft = '_2', nil
+Export.LoIsOwnshipExportAllowed = function() return false end
+frame(1.5)
+tgt = ARMATAK_SADL_GATEWAY.tgp_status()
+check('no ownship export: the slot alone is the second seat', tgt.seat == 'CPG' and tgt.supported, tostring(tgt.seat))
+Export.LoIsOwnshipExportAllowed = nil
 callbacks.onSimulationStop()
 
 print(passed .. ' passed, ' .. failed .. ' failed')

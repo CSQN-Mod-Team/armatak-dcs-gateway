@@ -34,6 +34,7 @@ local function callsign(pos)
     if (tonumber(pos.seat) or 1) > 1 then cs = cs .. ' ' .. tostring(pos.seat_name or pos.seat) end
     return cs
 end
+M.callsign = callsign
 
 -- DCS's Heading, and a course worked out from its velocity x/z, are from the
 -- map's north (grid north), up to several degrees off true north and changing

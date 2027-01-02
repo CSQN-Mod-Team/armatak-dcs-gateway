@@ -963,6 +963,8 @@ do
     local chat
     for _, o in ipairs(native.out) do if o.data:find('type="b-t-f"', 1, true) then chat = o.data end end
     check('CPG: the answer\'s chat says what the jet is', chat and chat:find('type="a-f-A-M-H-A" relation', 1, true), chat)
+    check('CPG: and comes from the CPG\'s own contact', chat and chat:find('DCS-Gunship_1.s2', 1, true)
+        and chat:find('senderCallsign="Uzi 1-1 CPG"', 1, true), chat)
     A.cot_unaddressed = 'single_player'
 
     -- a 9-line to the second seat's contact: the first seat's gateway takes it
