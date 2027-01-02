@@ -872,5 +872,27 @@ do
     callbacks.onSimulationStop()
 end
 
+-- the jet's attitude comes with the position, through either export route
+do
+    local selfData = function() return { LatLongAlt = { Lat = 42, Long = 41, Alt = 1000 }, Heading = 0.5,
+        Pitch = -0.1, Bank = -0.5, UnitName = 'Hog11' } end
+    local wasExport, wasNet = Export, net
+    local function good(p) return p and p.pitch_deg and math.abs(p.pitch_deg - math.deg(-0.1)) < 0.001
+        and math.abs(p.bank_deg - math.deg(-0.5)) < 0.001 end
+    Export = { LoGetSelfData = selfData }
+    check('attitude from Export', good(ARMATAK_OWNSHIP()))
+    local route = function(_, code)
+        local f = loadstring(code)
+        setfenv(f, setmetatable({ LoGetSelfData = selfData }, { __index = _G }))
+        return f()
+    end
+    Export, net = nil, { dostring_in = route }
+    check('attitude through the export state', good(ARMATAK_OWNSHIP()))
+    selfData = function() return { LatLongAlt = { Lat = 42, Long = 41, Alt = 1000 }, Heading = 0.5, UnitName = 'Hog11' } end
+    local p = ARMATAK_OWNSHIP()
+    check('no attitude stays unknown', p and p.pitch_deg == nil and p.bank_deg == nil)
+    Export, net = wasExport, wasNet
+end
+
 print(string.format('%d passed, %d failed', passed, failed))
 if failed > 0 then error('tests failed') end

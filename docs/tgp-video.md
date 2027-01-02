@@ -296,10 +296,13 @@ tried with ATAK or in DCS.**
   (its messages: `Logs\ArmaTAK-TGP-ffmpeg-klv.log`).
 - A MediaMTX server must be new enough to pass KLV on (1.22.1, which
   CloudTAK's media-infra builds, does).
-- What the gateway does not know is left out: the jet's pitch and roll, the
-  pod's field of view and target width where the zoom cannot be read (see
-  Limits), and the picture's corners. The pod's angles are still given from a
-  level jet.
+- The jet's pitch and roll go with it (items 90 and 91), and the pod's angles
+  are given from the jet as it is tilted. Inverted, the roll is sent as "out of
+  range" and the pod's angles are left out. **Not yet checked in DCS:** which way
+  round DCS's pitch and bank are, whether its heading is true or grid north, and
+  whether the pod picture stays level in a bank (the angles assume it does).
+- What the gateway does not know is left out: the pod's field of view and target
+  width where the zoom cannot be read (see Limits), and the picture's corners.
 - Over `udp://` the metadata is asynchronous KLV, with no time stamp of the
   stream's (MISB ST 1402). If you restream that UDP with `ffmpeg -c copy`
   yourself, ffmpeg holds the video back; the gateway's own second ffmpeg for a

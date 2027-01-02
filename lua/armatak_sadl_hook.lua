@@ -1316,8 +1316,9 @@ end
 --   spi = nil | { lat, lon, alt_m, source }   (the SADL's SPI, only while transmitting)
 local EXPORT_CODE = [[local s = LoGetSelfData() if not s or not s.LatLongAlt then return '' end
 local v = LoGetVectorVelocity and LoGetVectorVelocity() or { x = 0, y = 0, z = 0 }
-return string.format('%.9f|%.9f|%.2f|%.6f|%.3f|%.3f|%s', s.LatLongAlt.Lat, s.LatLongAlt.Long,
-  s.LatLongAlt.Alt, s.Heading or 0, v.x or 0, v.z or 0, s.UnitName or '')]]
+local function opt(a) return a and string.format('%.6f', a) or '' end
+return string.format('%.9f|%.9f|%.2f|%.6f|%.3f|%.3f|%s|%s|%s', s.LatLongAlt.Lat, s.LatLongAlt.Long,
+  s.LatLongAlt.Alt, s.Heading or 0, v.x or 0, v.z or 0, opt(s.Pitch), opt(s.Bank), s.UnitName or '')]]
 
 local function exportSelf()
     -- Export.Lo* in the GUI state where available, else the export state.
@@ -1325,13 +1326,13 @@ local function exportSelf()
         local s = Export.LoGetSelfData()
         if not s or not s.LatLongAlt then return nil end
         local v = Export.LoGetVectorVelocity and Export.LoGetVectorVelocity() or {}
-        return s.LatLongAlt.Lat, s.LatLongAlt.Long, s.LatLongAlt.Alt, s.Heading or 0, v.x or 0, v.z or 0, s.UnitName
+        return s.LatLongAlt.Lat, s.LatLongAlt.Long, s.LatLongAlt.Alt, s.Heading or 0, v.x or 0, v.z or 0, s.UnitName, s.Pitch, s.Bank
     end
     local r = net.dostring_in('export', EXPORT_CODE)
     if type(r) ~= 'string' or r == '' then return nil end
-    local la, lo, al, hd, vx, vz, un = r:match('^([^|]+)|([^|]+)|([^|]+)|([^|]+)|([^|]+)|([^|]+)|(.*)$')
+    local la, lo, al, hd, vx, vz, pi, ba, un = r:match('^([^|]+)|([^|]+)|([^|]+)|([^|]+)|([^|]+)|([^|]+)|([^|]*)|([^|]*)|(.*)$')
     if not la then return nil end
-    return tonumber(la), tonumber(lo), tonumber(al), tonumber(hd), tonumber(vx), tonumber(vz), un
+    return tonumber(la), tonumber(lo), tonumber(al), tonumber(hd), tonumber(vx), tonumber(vz), un, tonumber(pi), tonumber(ba)
 end
 
 local function playerName()
@@ -1341,7 +1342,7 @@ end
 
 local lastCallsign = nil
 function ARMATAK_OWNSHIP()  -- global so the other link threads/tests can sample too
-    local ok, lat, lon, alt, hdg, vx, vz, selfName = pcall(exportSelf)
+    local ok, lat, lon, alt, hdg, vx, vz, selfName, pitch, bank = pcall(exportSelf)
     if not ok or not lat or not lon then return nil end
     -- Identity: `unit` is the mission's unit name (stable: CoT uid, J2.2 TN).
     -- The display callsign is cot_output.callsign, else the mission callsign
@@ -1359,6 +1360,7 @@ function ARMATAK_OWNSHIP()  -- global so the other link threads/tests can sample
         callsign = cs,
         lat = lat, lon = lon, alt_m = alt or 0,
         heading_deg = math.deg(hdg or 0) % 360,
+        pitch_deg = pitch and math.deg(pitch), bank_deg = bank and math.deg(bank),   -- nil when not known
         course_deg = math.deg(math.atan2(vz or 0, vx or 0)) % 360,
         speed_mps = math.sqrt((vx or 0) ^ 2 + (vz or 0) ^ 2),
         time = os.time(),

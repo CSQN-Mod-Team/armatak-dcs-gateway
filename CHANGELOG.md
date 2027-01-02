@@ -13,6 +13,8 @@ release time, rename "Unreleased" to the new version and date.
   `DCS SIMULATION` mission ID and an identifier for the install. A security
   marking (`klv_security`, whose object countries can follow the DCS map) and MISP time (`klv_misp_time`) can be set. Pitch,
   roll and the field of view are no longer sent as made-up values.
+- **The KLV carries the jet's pitch and roll**, and the pod's angles allow for
+  them. Not yet checked in DCS.
 - **The map cone and the KLV follow the pod's zoom** in the A-10C, F/A-18C and
   F-16C, with the pod page on the right display, instead of a fixed 4 degrees.
   In the AH-64D front seat they follow the TADS view after the first press of
