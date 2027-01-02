@@ -11,7 +11,7 @@ It streams the pod video, and does nothing else:
 - While a stream is running it sends your jet's position to ATAK with the video
   link on it, so that you can tap the jet to watch. In the A-10C II it also sends
   the pod's line of sight while the pod owns the SPI. When the stream stops, so
-  does this.
+  does this. If you set up a TAK Server (below), the same goes there too.
 
 Aircraft: A-10C II, A-10C, F/A-18C, F-16C, AH-64D and OH-58D.
 
@@ -54,12 +54,43 @@ position, `cot_output`) in `Saved Games\DCS\Config\ArmaTAK-SADL.lua`. The file's
 comments explain the keys; the sections about 9-lines and the hub do nothing in
 this edition. Leases handed out by a server's hub are not available here.
 
+## Send your jet to a TAK Server
+
+Everyone connected to your TAK Server can then tap your jet and watch, wherever
+they are. The video itself still comes from your video server (a CloudTAK lease,
+say), so set its address in the window as above.
+
+1. Ask your server admin for your own client certificate (`.p12`), the
+   server's CA file (`truststore.p12`), the server's name and its TLS port.
+2. Copy `ArmaTAK-TAK-server.example.lua` (in the release's `lua` folder) to
+   `Saved Games\DCS\Config\ArmaTAK-TAK-server.lua` and fill in the server.
+3. Put the two files in `Saved Games\DCS\Config\ArmaTAK-TAK\`, named
+   `client.p12` and `truststore.p12`. If the certificate's password is not
+   `atakatak`, write it in `password.txt` there.
+4. Restart DCS and press **START STREAM**. The window says whether the server
+   is connected.
+
+Who sees what:
+
+- The TAK Server gives your jet to everyone who shares a group with your
+  certificate. For everyone to see it, the admin puts it in the group they are
+  all in.
+- The video link goes with the jet, **including the login for watching**, if
+  your lease has one. Anyone who sees the jet can open the stream.
+  `send_viewer_login = false` keeps it out. The password for publishing is
+  never sent.
+- The connection is TLS with your certificate, out only. Anyone with
+  `client.p12` and its password can connect as you, so keep them on your PC.
+  While you stream, Windows holds the certificate's key in your user account;
+  it is removed again when the stream ends.
+
 ## Updates and removal
 
 This edition has no updater: get a newer zip from the releases page and run
 `install.ps1` again, which keeps your saved stream address. To remove it:
 `.\install.ps1 -Uninstall`, which also removes the saved address, the lease and
-ffmpeg's logs. It keeps your settings file `Config\ArmaTAK-SADL.lua`; delete that
+ffmpeg's logs, and the TAK Server file and
+certificate folder. It keeps your settings file `Config\ArmaTAK-SADL.lua`; delete that
 yourself if you wrote a password or token in it.
 
 Licence: GPL-3.0, see `LICENSE`.

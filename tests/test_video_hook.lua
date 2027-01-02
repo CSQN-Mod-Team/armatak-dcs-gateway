@@ -35,7 +35,7 @@ package.preload['lfs'] = function()
 end
 package.preload['log'] = function() return { INFO = 1, ERROR = 2, WARNING = 3, write = function() end } end
 
-local native = { out = {}, procs = {}, logs = {} }
+local native = { out = {}, procs = {}, logs = {}, tak = { starts = 0, stops = 0 } }
 package.preload['armatak_sadl'] = function()
     local t = {
         open_log = function() return true end,
@@ -50,6 +50,10 @@ package.preload['armatak_sadl'] = function()
         proc_quit = function(id) native.ended = native.ended or {}; native.ended[id] = true; return true, true end,
         klv_start = function() return true end, klv_set = function() return true end, klv_stop = function() return true end,
         display_outputs = function() return { { idx = 0, x = 0, y = 0, w = 1920, h = 1080 } } end,
+        tak_start = function(h, p) native.tak.starts = native.tak.starts + 1; native.tak.server = h .. ':' .. p; return true end,
+        tak_send = function(x) native.tak[#native.tak + 1] = x; return true end,
+        tak_state = function() return 'open', '' end,
+        tak_stop = function() native.tak.stops = native.tak.stops + 1 end,
     }
     return setmetatable(t, { __index = function(_, k) error('not in the video DLL: ' .. tostring(k)) end })
 end
@@ -72,6 +76,12 @@ Export = {
 -- a fixed capture region, so that no monitor setup file is needed
 local realOpen = io.open
 io.open = function(path, mode)
+    -- a TAK Server is set up, with its certificate files
+    if type(path) == 'string' and path:find('ArmaTAK-TAK', 1, true) then
+        if path:find('password.txt', 1, true) then return nil end
+        local src = "tak_server = { host = 'tak.example.com' }"
+        return { read = function() return src end, close = function() end }
+    end
     if type(path) == 'string' and path:find('ArmaTAK-SADL.lua', 1, true) then
         local src = "tgp_video = { region = { x = 0, y = 0, w = 600, h = 600 }, monitor = 0, ffmpeg = 'ffmpeg.exe', encoder = 'libx264' }"
         return { read = function() return src end, close = function() end }
@@ -114,11 +124,14 @@ check('pod line of sight', last and last.data:find('<sensor', 1, true))
 local spiEvents = 0
 for _, o in ipairs(native.out) do if o.data:find('b-m-p-s-p-i', 1, true) then spiEvents = spiEvents + 1 end end
 check('no SPI marker of its own', spiEvents == 0)
+check('TAK Server gets the jet with its video', native.tak.starts == 1 and #native.tak >= 2
+    and native.tak[#native.tak]:find('__video', 1, true) and native.tak.server == 'tak.example.com:8089', #native.tak)
 find('STOP STREAM').click()
 run(1)
-local sent = #native.out
+check('TAK Server connection closed at STOP', native.tak.stops == 1, native.tak.stops)
+local sent, takSent = #native.out, #native.tak
 run(5)
-check('nothing sent after STOP', #native.out == sent)
+check('nothing sent after STOP', #native.out == sent and #native.tak == takSent)
 -- a pasted address: Enter saves it, START STREAM saves it first
 local boxes = {}
 for _, w in ipairs(widgets) do if w.kind == 'EditBox' and rawget(w, 'key') then boxes[#boxes + 1] = w end end

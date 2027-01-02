@@ -8,6 +8,10 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
+- DCS Video Downlink can send your jet, with its video link, to a TAK Server
+  (TLS with your own certificate), so that everyone on it can tap the jet and
+  watch. Off until you set it up: `Config\ArmaTAK-TAK-server.lua`, see the
+  edition's README.
 - Security: ffmpeg's log could hold the stream password when the video server
   did not answer. It is now taken out before the log is written, and out of the
   logs already on your PC when DCS next loads the gateway. Delete any copy of

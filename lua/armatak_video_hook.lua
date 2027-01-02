@@ -8,7 +8,7 @@
 --   * the only thing it reads from the cockpit is the A-10C II's SPI, for the
 --     pod's field of view on the map and the KLV marker;
 --   * it sends the jet's CoT position, which carries the video link, only
---     while a stream is running.
+--     while a stream is running; to a TAK Server too, when one is set up.
 -- The DLL of this edition is built without the code that writes into the jet.
 local lfs = require('lfs')
 local log = require('log')
@@ -57,13 +57,14 @@ package.path = package.path .. ';' .. MODDIR .. 'lua\\?.lua'
 package.cpath = package.cpath .. ';' .. MODDIR .. 'bin\\?.dll'
 local mods = {}
 for _, name in ipairs({ 'armatak_sadl', 'armatak_tgp_video', 'armatak_cot_out', 'armatak_spi',
-                        'armatak_sadl_format', 'armatak_dl_ui' }) do
+                        'armatak_sadl_format', 'armatak_dl_ui', 'armatak_tak_server' }) do
     local ok, m = pcall(require, name)
     if not ok then L(log.ERROR, 'load failed: ' .. name .. ': ' .. tostring(m)); return end
     mods[name] = m
 end
 local N, TV, CO = mods.armatak_sadl, mods.armatak_tgp_video, mods.armatak_cot_out
 local SPI, F, U = mods.armatak_spi, mods.armatak_sadl_format, mods.armatak_dl_ui
+local TS = mods.armatak_tak_server
 
 pcall(F.rotate_log, cfg.log_file)
 N.open_log(cfg.log_file)
@@ -148,6 +149,24 @@ else
     N.log('video: ready (' .. (tgp.on and 'autostart' or 'start it from the window') .. ')')
 end
 
+-- ---------------------------------------------------------------- TAK Server
+local tak, takWhy
+do
+    local c, why = TS.load(WD)
+    if c then tak = TS.new(c, N, N.log); N.log('TAK Server: set up, connects while you stream')
+    elseif why then takWhy = 'not used: ' .. why; N.log('TAK Server: ' .. takWhy) end
+end
+
+-- What must not reach the server: the passwords for publishing.
+local function publishSecrets()
+    local o = tgp.o
+    local t = {}
+    if type(o.mediamtx) == 'table' then t[#t + 1] = o.mediamtx.publish_pass end
+    local custom = o.advertise_url == nil or o.advertise_url == ''
+    if custom and type(o.url) == 'string' then t[#t + 1] = o.url:match('://[^/@:]*:([^/]*)@') end
+    return t
+end
+
 -- ---------------------------------------------------------------- position, SPI, KLV
 local spi, spiConv, nextSpi = nil, nil, 0
 local nextOut, outErr = 0, nil
@@ -160,8 +179,15 @@ local function readSpi(now)
 end
 
 -- The jet's CoT with the video link, once a second while a stream runs.
+local lastRun = 0
 local function sendPosition(now)
-    if not tgp:running() or now < nextOut then return end
+    if tak and not tgp.on then tak:stop() end
+    if not tgp:running() then
+        if tak and now - lastRun > 30 then tak:stop() end
+        return
+    end
+    lastRun = now
+    if now < nextOut then return end
     local co = cfg.cot_output
     nextOut = now + (co.interval or 1)
     local pos = ownShip()
@@ -172,6 +198,7 @@ local function sendPosition(now)
     if not xml then return end
     local ok, err = N.send_to(co.host, co.port, xml, co.iface or '', co.ttl or 1)
     if not ok and err ~= outErr then outErr = err; N.log('position not sent: ' .. tostring(err)) end
+    if tak then tak:send(xml, publishSecrets()) end
 end
 
 local function sendKlv(now)
@@ -200,7 +227,9 @@ end
 
 local function status()
     if not tgp then return { enabled = false, why = tgpWhy } end
-    return tgp:status(DCS.getRealTime(), playerUnitType(), playerUnitName())
+    local st = tgp:status(DCS.getRealTime(), playerUnitType(), playerUnitName())
+    st.tak = tak and tak:status() or takWhy
+    return st
 end
 
 local function refresh()
@@ -311,6 +340,7 @@ function cb.onSimulationStop()
     lockKeyboard(false)
     endWelcome()
     if tgp then pcall(tgp.reset, tgp, 'mission stop') end
+    if tak then pcall(tak.stop, tak) end
     if ui then pcall(ui.hide) end
 end
 

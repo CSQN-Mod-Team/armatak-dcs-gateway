@@ -154,6 +154,11 @@ if ($Uninstall) {
         $p = Join-Path $SavedGames $f
         if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force; Write-Host "Removed $p" }
     }
+    # The TAK Server set-up: its files and password let whoever has them connect as this pilot.
+    foreach ($f in 'Config\ArmaTAK-TAK-server.lua', 'Config\ArmaTAK-TAK') {
+        $p = Join-Path $SavedGames $f
+        if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force; Write-Host "Removed $p" }
+    }
     Write-Host "Removed $product from $SavedGames"
     foreach ($f in 'Config\ArmaTAK-SADL.lua', 'Config\ArmaTAK-SADL-hub.lua') {
         $p = Join-Path $SavedGames $f
@@ -229,10 +234,10 @@ if ($video) {
             }
         }
     }
-    foreach ($m in 'armatak_sadl_format.lua', 'armatak_dl_ui.lua', 'armatak_cot_out.lua', 'armatak_spi.lua', 'armatak_tgp_video.lua', 'armatak_tgp_lease.lua', 'armatak_klv.lua', 'armatak_geoid.lua', 'armatak_geoid_data.lua') {
+    foreach ($m in 'armatak_sadl_format.lua', 'armatak_dl_ui.lua', 'armatak_cot_out.lua', 'armatak_spi.lua', 'armatak_tgp_video.lua', 'armatak_tgp_lease.lua', 'armatak_klv.lua', 'armatak_geoid.lua', 'armatak_geoid_data.lua', 'armatak_tak_server.lua') {
         Copy-Item (Join-Path $here "lua\$m") (Join-Path $mod 'lua') -Force
     }
-    Copy-Item (Join-Path $here 'README.md') $mod -Force
+    Copy-Item (Join-Path $here 'README.md'), (Join-Path $here 'lua\ArmaTAK-TAK-server.example.lua') $mod -Force
     # Under the full gateway's hook name: installing that later replaces it.
     Copy-Item (Join-Path $here 'lua\armatak_video_hook.lua') $hook -Force
 } else {

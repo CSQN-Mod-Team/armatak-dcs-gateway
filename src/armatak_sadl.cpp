@@ -67,6 +67,10 @@ void l16_unhook();
 #endif
 void proc_open(lua_State* L);    // video_proc.cpp
 void proc_stop_all();
+#ifdef ARMATAK_VIDEO_ONLY
+void tak_open(lua_State* L);     // tak_stream.cpp
+void tak_stop_all();
+#endif
 
 // ------------------------------------------------------------------ UDP
 // One shared queue. The gateway socket (start/stop) tags its datagrams
@@ -1028,6 +1032,9 @@ static int l_shutdown(lua_State*) {
     l16_unhook();
 #endif
     proc_stop_all();
+#ifdef ARMATAK_VIDEO_ONLY
+    tak_stop_all();
+#endif
     stopRx();
 #ifndef ARMATAK_VIDEO_ONLY
     wsCloseAll();
@@ -1087,6 +1094,9 @@ extern "C" __declspec(dllexport) int luaopen_armatak_sadl(lua_State* L) {
     l16_open(L);   // adds the l16_* functions to the same table
 #endif
     proc_open(L);  // proc_* (the TGP video streamer's ffmpeg)
+#ifdef ARMATAK_VIDEO_ONLY
+    tak_open(L);   // tak_* (the jet's CoT to a TAK Server)
+#endif
     // Sentinel: lua_close collects it and stops the threads (see shutdown).
     lua_newuserdata(L, 1);
     lua_createtable(L, 0, 1);
