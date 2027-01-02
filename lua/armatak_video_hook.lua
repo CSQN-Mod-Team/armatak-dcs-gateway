@@ -80,14 +80,26 @@ local function selfType()
     end)
     if t ~= '' then return t end
 end
+-- true: the server forbids ownship export, so the export sees no aircraft even
+-- in the jet.
+local function exportForbidden()
+    return try(function()
+        if type(Export) == 'table' and Export.LoIsOwnshipExportAllowed then
+            return Export.LoIsOwnshipExportAllowed() == false
+        end
+        return net.dostring_in('export',
+            "return LoIsOwnshipExportAllowed and tostring(LoIsOwnshipExportAllowed()) or ''") == 'false'
+    end)
+end
 -- The unit and seat the player is in (2: the other crew member of a two-seater).
 local function crew()
     local id = try(DCS.getPlayerUnit)
     local slot = try(function() return net.get_player_info(net.get_my_player_id(), 'slot') end)
     local unit, seat = TV.crew(id, slot)
     -- the slot '<unit>_2' alone does not say the jet is there: not while the
-    -- cockpit loads, nor after a death
-    if unit and tostring(id or '') == '' and not selfType() then return nil, 1 end
+    -- cockpit loads, nor after a death. Where the export is forbidden it is all
+    -- there is to go by.
+    if unit and tostring(id or '') == '' and not selfType() and not exportForbidden() then return nil, 1 end
     return unit, seat
 end
 local function playerUnit(prop)

@@ -255,5 +255,34 @@ inJet = 'AH-64D_BLK_II'
 run(3)
 check('export state, the jet is there: it streams', #native.procs > procs, #native.procs - procs)
 
+-- a server that forbids ownship export: LoGetSelfData says nothing even in the
+-- jet, so the slot is trusted as before
+local function restart()
+    callbacks.onSimulationStop()
+    procs = #native.procs
+    callbacks.onSimulationStart()
+    run(5)
+end
+Export = { LoGetSelfData = function() return nil end, LoGetVectorVelocity = direct.LoGetVectorVelocity,
+           LoIsOwnshipExportAllowed = function() return false end }
+restart()
+check('export forbidden: the slot is trusted', #native.procs > procs, #native.procs - procs)
+Export.LoIsOwnshipExportAllowed = function() return true end
+restart()
+check('export allowed, no jet: no stream', #native.procs == procs and find('STOP STREAM'), #native.procs - procs)
+-- without Export.LoIsOwnshipExportAllowed the export state is asked
+net.dostring_in = function(_, code)
+    local f = loadstring(code)
+    setfenv(f, setmetatable({ LoGetSelfData = function() return nil end,
+                              LoIsOwnshipExportAllowed = function() return false end }, { __index = _G }))
+    return f()
+end
+Export.LoIsOwnshipExportAllowed = nil
+restart()
+check('export forbidden, asked in the export state: the slot is trusted', #native.procs > procs, #native.procs - procs)
+Export = nil
+restart()
+check('export forbidden, no Export table: the slot is trusted', #native.procs > procs, #native.procs - procs)
+
 print(string.format('%d passed, %d failed', passed, failed))
 os.exit(failed == 0 and 0 or 1)
