@@ -3,8 +3,11 @@ Server on this PC. Windows, after build.cmd; needs openssl (Git's will do).
 
     python tests\\test_tak_stream.py
 
+lua_host.exe needs DCS's bin\\lua.dll in out\\ (README.md, Tests) or on PATH.
+
 Makes its own CA and certificates in a temp folder. Listens on 127.0.0.1 only.
 """
+import ctypes
 import os
 import shutil
 import socket
@@ -18,6 +21,14 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HOST = os.path.join(ROOT, "out", "lua_host.exe")
 PASSWORD = "test-password"
+
+if os.name == "nt":  # lua_host.exe inherits this: a failed start returns, with no box waiting for a click
+    ctypes.windll.kernel32.SetErrorMode(0x0001 | 0x0002 | 0x8000)
+
+
+def lua_dll():
+    folders = [os.path.dirname(HOST), *os.environ.get("PATH", "").split(os.pathsep)]
+    return any(os.path.isfile(os.path.join(f, "lua.dll")) for f in folders if f)
 
 
 def openssl():
@@ -88,6 +99,8 @@ class Server:
 class TakStreamTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        if not lua_dll():
+            raise RuntimeError("no lua.dll: copy DCS's bin\\lua.dll into out\\")
         cls.dir = tempfile.mkdtemp()
         make_ca(cls.dir, "ca")
         make_ca(cls.dir, "other-ca")
