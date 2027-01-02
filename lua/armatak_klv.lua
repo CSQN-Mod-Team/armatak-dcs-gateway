@@ -44,13 +44,26 @@ local function heading(v) return umap(v % 360, 0, 360, 2) end
 -- Security marking (ST 0102), only ever what the settings say.
 local CLASSES = { UNCLASSIFIED = 1, RESTRICTED = 2, CONFIDENTIAL = 3, SECRET = 4, ['TOP SECRET'] = 5 }
 
--- The countries each DCS map covers (ISO 3166), by the mission's theatre name,
--- for object_countries = 'map'. The whole map is named, not the point looked at.
+-- The countries each DCS map shows (ISO 3166), by the mission's theatre name,
+-- for object_countries = 'map'. ST 0102.10-26 wants the country under the
+-- centre of the picture listed (others may be too), and the gateway does not
+-- work that out: so every country the pod could look at, the main one first.
+-- From general knowledge of the maps: when in doubt a country is listed.
 M.MAP_COUNTRIES = {
-    Caucasus = 'GE', Nevada = 'US', PersianGulf = 'AE;IR;OM', Syria = 'SY;LB;CY;TR;IL;JO',
-    SinaiMap = 'EG;IL;JO;SA;PS', Falklands = 'FK;AR;CL', MarianaIslands = 'GU;MP', MarianaIslandsWWII = 'GU;MP',
-    Normandy = 'FR;GB',
-    TheChannel = 'FR;GB', Kola = 'NO;SE;FI;RU', Afghanistan = 'AF', Iraq = 'IQ', GermanyCW = 'DE',
+    Caucasus = 'GE;RU;TR;AM;AZ;UA',
+    Nevada = 'US',
+    PersianGulf = 'AE;IR;OM;QA;SA;BH',
+    Syria = 'SY;LB;CY;TR;IL;JO;IQ;PS',
+    SinaiMap = 'EG;IL;JO;SA;PS;LB;SY',
+    Falklands = 'FK;AR;CL',
+    MarianaIslands = 'GU;MP',
+    MarianaIslandsWWII = 'GU;MP',
+    Normandy = 'FR;GB;BE;JE;GG',
+    TheChannel = 'FR;GB;BE;NL',
+    Kola = 'NO;SE;FI;RU',
+    Afghanistan = 'AF;PK;IR;TM;UZ;TJ;CN',
+    Iraq = 'IQ;IR;SY;TR;JO;SA;KW',
+    GermanyCW = 'DE;PL;CZ;DK;NL;BE;LU;FR;AT;CH',
 }
 
 -- cfg = { classification, classifying_country, object_countries } with ISO
