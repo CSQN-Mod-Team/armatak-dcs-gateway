@@ -5,8 +5,8 @@
 -- It streams the targeting pod picture to ATAK and does nothing else:
 --   * nothing is written into the jet, and it takes no messages from anyone
 --     (no 9-lines, no JTAC window, no hub, no listening socket);
---   * the only thing it reads from the cockpit is the A-10C II's SPI, for the
---     pod's field of view on the map and the KLV marker;
+--   * from the cockpit it reads only the pod's picture and, in the A-10C and
+--     A-10C II, the SPI, for the line of sight on the map and the KLV marker;
 --   * it sends the jet's CoT position, which carries the video link, only
 --     while a stream is running.
 -- The DLL of this edition is built without the code that writes into the jet.
@@ -29,6 +29,13 @@ local cfg = {
     composer = { hotkey = 'Ctrl+Shift+D', tgp_hotkey = nil, window_x = 120, window_y = 120, welcome = true },
 }
 
+local cfgError   -- why the settings file was not used, for the window
+local function badConfig(why)
+    L(log.ERROR, 'config not loaded: ' .. tostring(why))
+    local line, what = tostring(why):match(':(%d+): (.*)$')
+    cfgError = line and ('line ' .. line .. ', ' .. what) or tostring(why)
+end
+
 local function loadConfig()
     -- not loadfile: it rejects a UTF-8 byte-order mark (Notepad adds one)
     local path = WD .. 'Config\\ArmaTAK-SADL.lua'
@@ -38,16 +45,24 @@ local function loadConfig()
     fh:close()
     if src:sub(1, 3) == '\239\187\191' then src = src:sub(4) end
     local chunk, lerr = loadstring(src, '@' .. path)
-    if not chunk then L(log.ERROR, 'config not loaded: ' .. tostring(lerr)); return end
+    if not chunk then badConfig(lerr); return end
     local env = setmetatable({}, { __index = { math = math, string = string, tonumber = tonumber } })
     setfenv(chunk, env)
     local ok, err = pcall(chunk)
-    if not ok then L(log.ERROR, 'config not loaded: ' .. tostring(err)); return end
+    if not ok then badConfig(err); return end
     if env.enabled == false then cfg.enabled = false end
     for _, k in ipairs({ 'tgp_video', 'cot_output', 'composer' }) do
         if type(env[k]) == 'table' then
             for key, v in pairs(env[k]) do cfg[k][key] = v end
         end
+    end
+    -- A pilot who set the screen area in the settings means the screen to be
+    -- captured: the capture inside DCS would use none of it.
+    local tv = env.tgp_video
+    if type(tv) == 'table' and tv.capture == nil and ((tv.region ~= nil and tv.region ~= 'auto')
+        or tv.viewport ~= nil or tv.aircraft ~= nil or tonumber(tv.monitor) ~= nil) then
+        cfg.tgp_video.capture = nil     -- the module's default: the screen
+        cfg.own_screen = true
     end
 end
 loadConfig()
@@ -69,6 +84,9 @@ local SPI, F, U = mods.armatak_spi, mods.armatak_sadl_format, mods.armatak_dl_ui
 pcall(F.rotate_log, cfg.log_file)
 N.open_log(cfg.log_file)
 N.log(N.version() .. ' loaded')
+if cfg.own_screen then
+    N.log('video: your settings choose the screen area, so the screen is captured (capture = \'ingame\' copies inside DCS)')
+end
 
 -- ---------------------------------------------------------------- DCS reads
 local function try(fn, ...) local ok, a = pcall(fn, ...); if ok then return a end end
@@ -274,7 +292,9 @@ end
 local function status()
     if not tgp then return { enabled = false, why = tgpWhy } end
     local _, seat = crew()
-    return tgp:status(DCS.getRealTime(), playerUnitType(), playerUnitName(), seat)
+    local st = tgp:status(DCS.getRealTime(), playerUnitType(), playerUnitName(), seat)
+    st.settings_error = cfgError
+    return st
 end
 
 local function refresh()
@@ -350,6 +370,7 @@ end
 
 -- ---------------------------------------------------------------- callbacks
 local cb = {}
+local inMission = true   -- false from the end of a mission to the next one
 local nextTick, nextRefresh, lastErr = 0, 0, nil
 
 -- Each part on its own: one that fails must not stop the others.
@@ -362,6 +383,7 @@ local function step(name, fn, now)
 end
 
 function cb.onSimulationStart()
+    inMission = true
     spi, nextSpi, nextOut, theatre = nil, 0, 0, nil
 end
 
@@ -380,8 +402,11 @@ function cb.onSimulationFrame()
     if tgp then
         if tgp.on then step('SPI', readSpi, now) end
         step('video', function()
-            local _, seat = crew()
-            tgp:tick(now, playerUnitType(), playerUnitName(), seat)
+            -- out of the jet, tick is given no aircraft, so the stream stops
+            if TV.flying(DCS, net, inMission) then
+                local _, seat = crew()
+                tgp:tick(now, playerUnitType(), playerUnitName(), seat)
+            else tgp:tick(now) end
         end, now)
         step('position', sendPosition, now)
         step('KLV', sendKlv, now)
@@ -391,6 +416,7 @@ function cb.onSimulationFrame()
 end
 
 function cb.onSimulationStop()
+    inMission = false
     lockKeyboard(false)
     endWelcome()
     if tgp then pcall(tgp.reset, tgp, 'mission stop') end

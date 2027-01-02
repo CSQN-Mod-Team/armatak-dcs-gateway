@@ -21,7 +21,8 @@ local LABEL_W = 92
 
 M.TGP_TYPES = 'A-10C II, A-10C, F/A-18C, F-16C, AH-64D, OH-58D'
 local TYPE_NAMES = { ['A-10C_2'] = 'A-10C II', ['A-10C'] = 'A-10C', ['FA-18C_hornet'] = 'F/A-18C',
-                     ['F-16C_50'] = 'F-16C', ['AH-64D_BLK_II'] = 'AH-64D', OH58D = 'OH-58D' }
+                     ['F-16C_50'] = 'F-16C', ['AH-64D_BLK_II'] = 'AH-64D', OH58D = 'OH-58D',
+                     ['Ka-50'] = 'Ka-50', ['Ka-50_3'] = 'Ka-50 III' }
 
 -- A note the window shows as plain text. A Static shows one line and cuts off
 -- what does not fit, so a long note goes over two lines. Seen in DCS: 45
@@ -63,6 +64,10 @@ function M.tgp_lines(st)
     elseif st.on then state = 'STARTING'
     else state = 'OFF' end
 
+    if st.settings_error then
+        add('Settings file Config\\ArmaTAK-SADL.lua has a mistake (' .. tostring(st.settings_error)
+            .. '), so none of it is used. Fix it and restart DCS.')
+    end
     if not st.aircraft then
         add('Aircraft: none yet. Take a slot in an ' .. M.TGP_TYPES .. '.')
     elseif st.supported then
@@ -107,10 +112,12 @@ function M.tgp_lines(st)
             add('CloudTAK lease: ' .. (l.why and (tostring(l.why) .. '; ') or '') .. 'asked for from ' .. tostring(l.host) .. ' when you press START STREAM.')
         end
     end
-    if st.ingame then
+    if st.ingame and st.ingame_wait then
+        add('MFCD: waiting for the display picture inside DCS (' .. tostring(st.ingame_wait) .. '). Put the pod page on the display named below.')
+    elseif st.ingame then
         add('MFCD: copied inside DCS (experimental). No hidden screen or monitor setup needed.')
     elseif st.ingame_why then
-        add('Capture inside DCS is not working (' .. tostring(st.ingame_why) .. '), so the screen is captured.')
+        add('Capture inside DCS is not working (' .. tostring(st.ingame_why) .. ')' .. (st.region and ', so the screen is captured.' or '.'))
     end
     local d = type(st.display) == 'table' and st.display or nil
     if d and d.not_shown then
@@ -139,7 +146,9 @@ function M.tgp_lines(st)
         add(f)
     end
     add('')
-    if d then
+    if st.aircraft == 'Ka-50' or st.aircraft == 'Ka-50_3' then
+        add('Ka-50: ATAK sees the Shkval picture. Not tested yet in this aircraft.')
+    elseif d then
         local where, what = 'on the ' .. (d.streamed or d.label), 'display'
         if d.fixed then where, what = 'inside the fixed capture area in your settings', 'area'
         elseif d.own then where = 'on the display from your settings' end
@@ -390,7 +399,13 @@ function M.create(handlers, opts)
     end
     -- Saves what is in the address box; an empty box keeps the saved address.
     saveTyped = function()
-        if not (ui.tgpAddr:getText() or ''):find('%S') then return true end
+        if not (ui.tgpAddr:getText() or ''):find('%S') then
+            -- a viewer login is saved with an address, never on its own
+            if (ui.tgpViewer:getText() or ''):find('%S') then
+                ui.tgpAddrNote:setText('Viewer login not saved: paste the address too, then press SAVE ADDRESS.')
+            end
+            return true
+        end
         return saveAddress()
     end
     -- Enter in the address or viewer login box saves too.

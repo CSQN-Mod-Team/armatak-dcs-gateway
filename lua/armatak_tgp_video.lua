@@ -34,9 +34,9 @@ M.DEFAULTS = {
     -- 'gfxcapture' (Windows.Graphics.Capture of the DCS window itself, ffmpeg
     -- 8.1+; a part of the window past the screen edge comes out black), or 'gdigrab'
     -- (any ffmpeg; Windows display scaling must be 100%).
-    -- 'ingame' (PROTOTYPE, A-10C II only): the gateway's DLL copies the MFCD's
-    -- picture inside DCS, so no hidden screen and no monitor setup. Where it
-    -- cannot (another aircraft, a DCS update) ingame_fallback is used.
+    -- 'ingame' (DCS Video Downlink's default): the gateway's DLL copies the
+    -- display's picture inside DCS, so no hidden screen and no monitor setup.
+    -- Where it cannot (another aircraft, a DCS update) ingame_fallback is used.
     capture = 'ddagrab',
     -- per aircraft type: the names of the picture in DCS's renderer (the first
     -- that exists) and the part of it to send, x0, y0, x1, y1 from 0 to 1.
@@ -47,6 +47,9 @@ M.DEFAULTS = {
         ['FA-18C_hornet'] = { targets = 'RMDI_Bake_SRC,RMDI_Bake' },             -- right DDI
         ['F-16C_50'] = { targets = 'MFD_LCD_F16_RIGHT_SRC,MFD_LCD_F16_RIGHT', under = 'mfd1' },  -- right MFD; mfd1 is its sensor picture
         ['AH-64D_BLK_II'] = { targets = 'TEDAC_LCD_AH64_SRC,TEDAC_LCD_AH64', under = 'mfd1' },   -- the CPG's TEDAC; mfd1 as above
+        -- not tested, from public sources: the Shkval (mfd1 is the ABRIS map)
+        ['Ka-50'] = { targets = 'mfd0' },
+        ['Ka-50_3'] = { targets = 'mfd0' },
     },
     ingame_wait_s = 15,             -- no picture by then: the fallback
     ingame_fallback = 'ddagrab',
@@ -72,8 +75,10 @@ M.DEFAULTS = {
     -- The exported viewport that shows the pod (A-10C II, F/A-18C, F-16C:
     -- the right MFCD/DDI/MFD; AH-64D: the CPG's TEDAC, else the right MPD;
     -- OH-58D: the right MFD with the mast mounted sight on it, else the left).
+    -- The Ka-50's right MFCD is its map, so it is never used there.
     viewport = { default = { 'RIGHT_MFCD' }, ['AH-64D_BLK_II'] = { 'TEDAC', 'RIGHT_MFCD' },
-                 OH58D = { 'RIGHT_MFCD', 'LEFT_MFCD' } },
+                 OH58D = { 'RIGHT_MFCD', 'LEFT_MFCD' }, ['Ka-50'] = { 'Shkval', 'LEFT_MFCD' },
+                 ['Ka-50_3'] = { 'Shkval', 'LEFT_MFCD' } },
     -- The display's real shape (width / height) where it is not the shape of
     -- the exported rectangle: the OH-58D's MFD is 4:3 and DCS stretches it
     -- over a square export. The stream is scaled back to this shape.
@@ -82,7 +87,9 @@ M.DEFAULTS = {
     sensor_name = { default = 'TGP', OH58D = 'MMS' },
     aircraft = {},              -- fixed region per type, e.g. { ['FA-18C_hornet'] = { x = 1920, y = 0, w = 640, h = 640 } }
     -- Stream only in these aircraft (DCS type names).
-    types = { 'A-10C_2', 'A-10C', 'FA-18C_hornet', 'F-16C_50', 'AH-64D_BLK_II', 'OH58D' },
+    types = { 'A-10C_2', 'A-10C', 'FA-18C_hornet', 'F-16C_50', 'AH-64D_BLK_II', 'OH58D', 'Ka-50', 'Ka-50_3' },
+    -- of those, the ones streamed only with capture = 'ingame': no screen area is known for them
+    ingame_only = { ['Ka-50'] = true, ['Ka-50_3'] = true },
     fps = 25,
     height = 480,               -- output picture height (width keeps the aspect)
     bitrate_k = 1500,
@@ -299,6 +306,21 @@ end
 function M.is_multicast(host)
     local a = tonumber(tostring(host):match('^(%d+)%.%d+%.%d+%.%d+$'))
     return a ~= nil and a >= 224 and a <= 239
+end
+
+-- Is the pilot in a jet of a running mission? The stream may only run then:
+-- otherwise it would send whatever is on the screen in the menus. DCS still
+-- names the last jet after a mission ends, so the hooks pass `mission`, true
+-- from onSimulationStart to onSimulationStop. In multiplayer the spectators
+-- (side 0, no slot) and the slot screen do not count either.
+function M.flying(dcs, net, mission)
+    if not mission then return false end
+    local ok, out = pcall(function()
+        if not (dcs.isMultiplayer and dcs.isMultiplayer()) then return false end
+        local me = net.get_my_player_id()
+        return net.get_player_info(me, 'side') == 0 or net.get_player_info(me, 'slot') == ''
+    end)
+    return not (ok and out)
 end
 
 local function q(s)   -- quote one command-line argument
@@ -1104,13 +1126,19 @@ end
 
 function S:ingame_close()
     if self.rt_since then pcall(self.N.rt_close) end
-    self.rt_since = nil
+    self.rt_since, self.rt_wait = nil, nil
 end
 
 function S:ingame_failed(why)
     self:ingame_close()
     self.rt_why = tostring(why)
-    self.log('video: capture inside DCS is not working (' .. self.rt_why .. '); capturing the screen instead')
+    self.log('video: capture inside DCS is not working (' .. self.rt_why .. '); trying the screen instead')
+end
+
+-- Whether there is a screen the display could be captured from instead.
+function S:screen_ready(now, unit_type)
+    local d = self:display(now, unit_type)
+    return d.region ~= nil and d.region_why == nil
 end
 
 -- The options for this try, with the capture it can use.
@@ -1140,10 +1168,22 @@ function S:ingame(now, unit_type, ro)
     end
     local ok, state, why, w, h = pcall(self.N.rt_status)
     if ok and state == 'ok' and w and w > 0 then
+        self.rt_wait = nil
         ro.frame_w, ro.frame_h = w, h
         return ro
     end
-    if not ok or state == 'failed' or state == 'off' or now - self.rt_since > (tonumber(self.o.ingame_wait_s) or 15) then
+    local broken = not ok or state == 'failed' or state == 'off'
+    if broken or now - self.rt_since > (tonumber(self.o.ingame_wait_s) or 15) then
+        -- With no screen to go to instead (the usual DCS Video Downlink setup)
+        -- the wait goes on: the picture comes when the display is drawn, e.g.
+        -- once the pilot powers it or leaves another view.
+        if not broken and not self:screen_ready(now, unit_type) then
+            if why ~= self.rt_wait then
+                self.rt_wait = why
+                self.log('video: still waiting for the display picture inside DCS (' .. tostring(why) .. ')')
+            end
+            return nil
+        end
         self:ingame_failed(ok and why or state)
         return screen()
     end
@@ -1444,6 +1484,7 @@ end
 -- Can this aircraft stream at all (enabled, and a listed type)?
 function S:supports(unit_type)
     if not self.o.enabled or not unit_type then return false end
+    if self.o.capture ~= 'ingame' and (self.o.ingame_only or {})[unit_type] then return false end
     for _, t in ipairs(self.o.types or {}) do if t == unit_type then return true end end
     return false
 end
@@ -1530,9 +1571,13 @@ function S:status(now, unit_type, unit_name, seat)
     end
     if ingame then
         st.ingame = true          -- no screen to report on
+        st.ingame_wait = self.rt_since and self.rt_wait or nil
         return st
     end
     st.ingame_why = self:ingame_type(unit_type) and self.rt_why or nil
+    -- A screen to set up is only news for a jet that can stream, and before a
+    -- slot only where the screen is what gets captured.
+    if (unit_type and not st.supported) or (not unit_type and self.o.capture == 'ingame') then return st end
     local d = self:display(now, unit_type)
     st.region, st.region_why, st.output, st.hidden = d.region, d.region_why, d.output, d.hidden
     if d.not_shown and st.display then
@@ -1663,13 +1708,21 @@ function S:tick(now, unit_type, unit_name, seat)
         if self.fwd and falive then self.closing_fwd = self:quit(self.fwd) end
         self.id, self.fwd, self.started = nil, nil, nil
         self:klv_close()
-        -- the picture may have gone (the input ended): wait for it afresh
+        -- The picture may have stopped coming (it ends ffmpeg's input): that is
+        -- not the encoder's fault, nor the server's. Wait for it afresh.
+        local lost = false
+        if self.rt_since then
+            local rok, rstate = pcall(self.N.rt_status)
+            lost = not (rok and rstate == 'ok')
+        end
         self:ingame_close()
         self.log(string.format('video: ffmpeg (%s) exited with %s after %.1f s; see %s',
             who, tostring(code), age, tostring(path)))
         local base = tonumber(self.o.restart_s) or 5
         if not (base >= 1) then base = 1 end    -- 0, below 0 or not a number: never start it tick after tick
-        if age >= probe_s(self.o) then
+        if lost then
+            self.next_try = now + base
+        elseif age >= probe_s(self.o) then
             -- It ran, so this encoder works: whatever stopped it came later.
             self.proven, self.fails = true, 0
             self.next_try = now + base

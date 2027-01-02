@@ -933,12 +933,72 @@ do
     s:tick(16, 'A-10C_2')
     check('ingame timeout falls back', #started == 1 and has(started[1].cmd, 'ddagrab'))
 
+    -- no picture and no screen set up: the wait goes on, and is shown
+    state, started, opened, closed = 'waiting', {}, 0, 0
+    local bare = { writedir = 'W\\', installdir = 'I\\', read = function() return nil end }
+    local said = {}
+    s = TV.new({ capture = 'ingame', encoder = 'libx264', ffmpeg = 'ffmpeg', autostart = true }, N,
+        function(m) said[#said + 1] = m end, bare)
+    s:tick(0, 'A-10C_2'); s:tick(16, 'A-10C_2'); s:tick(30, 'A-10C_2')
+    check('ingame keeps waiting with no screen', #started == 0 and opened == 1 and closed == 0, #started)
+    st = s:status(30, 'A-10C_2')
+    check('ingame waiting is shown', st.ingame == true and st.ingame_wait == 'because', st.ingame_wait)
+    local waits = 0
+    for _, m in ipairs(said) do if has(m, 'still waiting') then waits = waits + 1 end end
+    check('ingame waiting is logged once', waits == 1, waits)
+    state = 'ok'
+    s:tick(31, 'A-10C_2')
+    check('ingame late picture is fed', #started == 1 and has(started[1].cmd, 'pipe:0')
+        and s:status(31, 'A-10C_2').ingame_wait == nil)
+    s:stop('test')
+
+    -- the picture stops (it ends ffmpeg's input): the encoder is not blamed
+    state, started, opened = 'ok', {}, 0
+    local alive, was = true, N.proc_alive
+    N.proc_alive = function() return alive end
+    s = TV.new({ capture = 'ingame', ffmpeg = 'ffmpeg', autostart = true }, N, function() end, bare)
+    s:tick(0, 'A-10C_2')
+    state, alive = 'waiting', false
+    s:tick(2, 'A-10C_2')
+    check('a lost picture keeps the encoder', s.ei == 1 and s.fails == 0 and #started == 1, s.ei)
+    state, alive = 'ok', true
+    s:tick(8, 'A-10C_2')
+    check('and the stream starts again', #started == 2 and has(started[2].cmd, 'h264_nvenc'), started[2] and started[2].cmd)
+    s:stop('test')
+    -- an encoder that stops at once with a good picture still gives way
+    started = {}
+    s = TV.new({ capture = 'ingame', ffmpeg = 'ffmpeg', autostart = true }, N, function() end, bare)
+    s:tick(0, 'A-10C_2')
+    alive = false
+    s:tick(2, 'A-10C_2')
+    check('a failed encoder still gives way', s.ei == 2, s.ei)
+    N.proc_alive = was
+
     -- each aircraft has its own picture
     state, started, opened = 'ok', {}, 0
     s = new({})
     s:tick(0, 'FA-18C_hornet')
     check('ingame Hornet asks for its right DDI', N_args[1] == 'RMDI_Bake_SRC,RMDI_Bake' and N_args[2] == 0 and N_args[4] == 1,
         tostring(N_args[1]))
+
+    -- the Ka-50: its Shkval, with the capture inside DCS only
+    state, started, opened = 'ok', {}, 0
+    s = new({})
+    check('ka50 streams with the capture inside DCS', s:supports('Ka-50') and s:supports('Ka-50_3'))
+    s:tick(0, 'Ka-50')
+    check('ka50 asks for the Shkval', N_args[1] == 'mfd0' and N_args[7] == '' and #started == 1, tostring(N_args[1]))
+    local _, _, ka = require('armatak_dl_ui').tgp_lines(s:status(0, 'Ka-50'))
+    check('ka50 window names the Shkval', has(ka, 'Aircraft: Ka-50') and has(ka, 'ATAK sees the Shkval')
+        and not has(ka, 'right MFCD'), ka)
+    s:stop('test')
+    check('ka50 not offered when the screen is captured',
+        not TV.new({ enabled = true }, N, function() end, dirs):supports('Ka-50'))
+    -- no picture, and the right MFCD is on a screen: that is the Ka-50's map, so it waits
+    state, started, opened = 'waiting', {}, 0
+    s = new({})
+    s:tick(0, 'Ka-50_3'); s:tick(16, 'Ka-50_3')
+    check('ka50 never films the right MFCD instead', #started == 0 and opened == 1, #started)
+    s:stop('test')
 
     -- an aircraft it is not set up for
     state, started, opened = 'ok', {}, 0
@@ -952,6 +1012,15 @@ do
     s = TV.new({ capture = 'ingame', encoder = 'libx264', ffmpeg = 'ffmpeg', autostart = true }, old, function() end, dirs)
     s:tick(0, 'A-10C_2')
     check('ingame old dll uses the screen', #started == 1 and has(started[1].cmd, 'ddagrab'))
+
+    -- before a slot, or in a jet with no stream, there is no screen to set up
+    s = TV.new({ capture = 'ingame' }, N, function() end, bare)
+    local none, f14 = s:status(0, nil), s:status(0, 'F-14B')
+    check('ingame: no screen report before a slot', none.region == nil and none.region_why == nil, none.region_why)
+    check('no screen report for a jet with no stream', not f14.supported and f14.region_why == nil, f14.region_why)
+    s = TV.new({}, N, function() end, bare)
+    check('screen capture still reports the screen before a slot', s:status(0, nil).region_why ~= nil)
+    check('screen capture: nothing about the screen for a jet with no stream', s:status(1, 'F-14B').region_why == nil)
 
     -- off by default
     opened, started = 0, {}

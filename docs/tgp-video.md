@@ -4,6 +4,14 @@ The gateway can stream the jet's targeting pod picture so a JTAC watches it
 in ATAK, the way a ROVER terminal shows the pod's video. The pilot starts it
 from the **TGP VIDEO** tab of the in-game window.
 
+**DCS Video Downlink**, the video-only edition, copies the picture from the
+cockpit display inside DCS
+([Capture inside DCS](#capture-inside-dcs-experimental)), so in the A-10C II,
+A-10C, F/A-18C, F-16C and AH-64D it needs no shortcut, hidden screen or monitor
+setup. What this page says about the screen is for the full gateway, and for DCS
+Video Downlink in the OH-58D or when capture inside DCS does not work. ffmpeg is
+needed either way.
+
 ## Quick start (one click)
 
 Installed with Open Mod Manager: see below. With `install.ps1`, run it once.
@@ -43,17 +51,21 @@ was installed:
 
 Every time:
 
-1. Start DCS with the **DCS - TGP stream** shortcut.
+1. Start DCS with the **DCS - TGP stream** shortcut (DCS Video Downlink: only
+   needed for the OH-58D, or when capture inside DCS does not work).
 2. Take an A-10C II, A-10C, F/A-18C, F-16C, AH-64D or OH-58D slot and put the
    TGP on the right MFCD / DDI / MFD (AH-64D: the CPG's TEDAC; OH-58D: the
    mast mounted sight on the right MFD).
 3. Press **Ctrl+Shift+D**. In a jet that can stream, the window opens on the
    **TGP VIDEO** tab. Press **START STREAM**. The tab shows the state
-   (STREAMING and how long), the address ATAK opens, where the MFCD is drawn
-   (a hidden screen, or your main screen) and what to fix when something is
-   missing. **STOP STREAM** stops it; the choice holds for the rest of the
-   DCS session. Optional: `composer = { tgp_hotkey = 'Ctrl+Shift+V' }` in
-   `Config\ArmaTAK-SADL.lua` toggles the stream without opening the window.
+   (STREAMING and how long), the address ATAK opens, where the picture comes
+   from (copied inside DCS, a hidden screen, or your main screen) and what to
+   fix when something is missing. **STOP STREAM** stops it; the choice holds for
+   the rest of the DCS session. The stream runs only while you are in the jet:
+   not in the menus after a mission, on the slot screen or as a spectator.
+   Optional:
+   `composer = { tgp_hotkey = 'Ctrl+Shift+V' }` in `Config\ArmaTAK-SADL.lua`
+   toggles the stream without opening the window.
 4. In ATAK, tap the jet and pick its video, or open the **Video** tool, where
    the feed is listed as `<callsign> TGP`.
 
@@ -140,11 +152,16 @@ streams on every spawn without the button.
    ffmpeg stops when you leave the jet, press STOP or quit, and dies with DCS.
 3. The jet's CoT PPLI (the `cot` output) then carries a `<__video>`
    ConnectionEntry, which is how ATAK lists the feed.
-4. While the TGP owns the SPI (A-10C II), the PPLI also carries a `<sensor>`
-   with the pod's line of sight, and ATAK draws its field of view on the map.
+4. While the TGP owns the SPI (A-10C and A-10C II), the PPLI also carries a
+   `<sensor>` with the pod's line of sight, and ATAK draws its field of view on
+   the map.
 
 The picture is the MFCD as the pilot sees it, symbology included: whatever
 page is on the right MFCD goes out, so keep the TGP there.
+
+With [capture inside DCS](#capture-inside-dcs-experimental), steps 1 and 2
+change: the gateway's DLL copies the display's picture inside DCS and hands it
+to ffmpeg, and no monitor setup is needed.
 
 ## Manual set-up (no shortcut)
 
@@ -172,7 +189,8 @@ page is on the right MFCD goes out, so keep the TGP there.
    to `%TEMP%\armatak_vdd.log`; `armatak_vdd.exe --stop` removes the display.
    With the open-source driver the same commands work (`--driver vdd` forces
    it); see the next section for how it differs.
-4. Fly. `Logs\ArmaTAK-SADL.log` shows `video: streaming ...` with the ffmpeg
+4. Fly. `Logs\ArmaTAK-SADL.log` (DCS Video Downlink:
+   `Logs\DCS-Video-Downlink.log`) shows `video: streaming ...` with the ffmpeg
    command; ffmpeg's own messages go to `Logs\ArmaTAK-TGP-ffmpeg.log`. Stream
    passwords are taken out of both.
 
@@ -226,42 +244,79 @@ stays valid) in the mod zip, as long as its copyright and licence notice
 holds for nefcon (MIT, Copyright (c) 2022-2025 Nefarius Software Solutions
 e.U.). Then the installer would need no download.
 
-## Capture inside DCS (experimental, off by default)
+## Capture inside DCS (experimental)
 
-With `capture = 'ingame'` the gateway copies the picture of the A-10C II's MFCDs
-from graphics memory inside DCS, so the stream needs no hidden screen, monitor
-setup or second display. It is a prototype, tried once in single player (DCS
-2.9.34.31370): the TGP page streamed at 25 fps, and DCS ran about 7 % fewer
-frames per second while streaming.
+With `capture = 'ingame'` the gateway's DLL copies the picture of a cockpit
+display from graphics memory inside DCS and hands it to ffmpeg, so the stream
+needs no hidden screen, monitor setup or second display. It is the default in
+DCS Video Downlink, where `tgp_video = { capture = 'ddagrab' }` captures the
+screen instead. The full gateway has it off unless the settings say
+`tgp_video = { capture = 'ingame' }`.
 
-- A-10C II only (`ingame_types`). Other aircraft are filmed from the screen.
-- The TGP must be on the **right** MFCD (`ingame_crop`).
-- If the picture cannot be had, or stops, the gateway uses the screen
-  (`ingame_fallback`, `ddagrab`) and the TGP tab says why.
-- It uses parts of DCS that are not documented, so a DCS update can end it. If a
-  check fails it turns itself off; after a crash inside it, it stays off until
-  DCS restarts.
+| Aircraft | What is copied | Checked in DCS |
+|---|---|---|
+| A-10C II, A-10C | right MFCD | yes |
+| F/A-18C | right DDI | yes (Litening) |
+| F-16C | right MFD, its sensor picture put under the symbols | yes (Litening) |
+| AH-64D | the CPG's TEDAC, its sensor picture put under the symbols | yes |
+| Ka-50, Ka-50 III | the Shkval | **no**: the name is from public sources |
+| OH-58D | nothing: it is always captured from the screen | |
+
+Checked means that in DCS 2.9.34, single player, the stream showed the pod page
+correctly. Not tried: a server's integrity check, multiplayer, VR, a flown
+sortie.
+
+- Keep the pod page on the display named above. `viewport` does not apply: in
+  the AH-64D it is always the CPG's TEDAC. The back seat has not been tried.
+- F-16C and AH-64D: DCS draws the sensor picture apart from the symbols, and the
+  gateway puts it under them (where they overlap, the brighter shows). If the
+  stream has the symbols but no picture, capture the screen
+  (`capture = 'ddagrab'`).
+- F-16C: with another page (HSD, for one) on the right MFD, ATAK sees that
+  page's symbols over the pod picture, which may be an old one. Keep the TGP
+  page there.
+- In an outside view (tried in the F-16C) the stream stays up but holds the
+  last picture from the cockpit, and is live again when you go back.
+- If the capture cannot start or fails, the gateway captures the screen instead
+  (`ingame_fallback`) and the TGP tab says why. If no picture comes for 15 s
+  (`ingame_wait_s`), it does the same only when the display is on a screen;
+  otherwise it goes on waiting, and the tab says why. STOP STREAM then START
+  STREAM tries inside DCS again, and so does a change of aircraft or a new
+  mission.
+- The screen capture needs the display exported to a screen, as for the full
+  gateway: by the **DCS - TGP stream** shortcut (a hidden screen, with a virtual
+  display driver), or by a monitor setup picked in DCS (the display is then on
+  your own screens). Without either, a stream that has to come from the screen
+  does not start, and the tab says the MFCD is not set up.
+- The Ka-50 and Ka-50 III stream only with the capture inside DCS (their right
+  MFCD is the map).
+- It uses parts of DCS that are not documented, so a DCS update can end it (the
+  screen is captured then), or at worst make DCS crash. If DCS starts crashing
+  after an update, set `capture = 'ddagrab'`, which keeps the capture out of DCS.
+  After a fault inside the capture it stays off until DCS restarts.
 - Whether a server's integrity check accepts it is **not known**. The gateway
   does nothing to get round one.
-- The picture is `ccMFCD_Bake_SRC` (`ingame_targets`), 1280x640, both MFCDs
-  side by side. `ingame_probe = true` writes the pictures it finds, and the names DCS asks
-  for, as pictures to `Saved Games\DCS\Logs\ArmaTAK-TGP-rt` and as lines in the
-  gateway log. Those pictures come from DCS: do not share or publish them.
+- In one run each on a stationary F-16C, AH-64D and F/A-18C (25 fps stream),
+  DCS ran 3 to 5 % fewer frames per second while streaming.
+- `ingame_probe = true` saves the pictures it finds to
+  `Saved Games\DCS\Logs\ArmaTAK-TGP-rt` and logs the names DCS asks for. Those
+  pictures come from DCS: do not share or publish them.
 
 | Key | Default | |
 |---|---|---|
-| `ingame_types` | `{ 'A-10C_2' }` | aircraft types to try it in |
-| `ingame_targets` | `'ccMFCD_Bake_SRC'` | picture names tried, comma separated |
-| `ingame_crop` | `{ 0.5, 0, 1, 1 }` | part of the picture: x0, y0, x1, y1 from 0 to 1 (right half) |
-| `ingame_wait_s` | `15` | how long to wait for a first picture before using the screen |
+| `ingame_displays` | the types in the table above | per aircraft type, `{ targets, crop, under }`: the picture names tried (comma separated), the part sent (`{ x0, y0, x1, y1 }` from 0 to 1) and the sensor picture put beneath. Your entry for a type replaces the default one; `false` captures that type from the screen |
+| `ingame_wait_s` | `15` | how long to wait for a picture before using the screen |
 | `ingame_fallback` | `'ddagrab'` | screen capture used instead |
 | `ingame_probe` | `false` | `true`: look for the pictures and log them (diagnostics) |
-| `ingame_probe_s` | `15` | seconds after the spawn at which the probe runs |
+| `ingame_probe_s` | `15` | seconds from one saving of the pictures to the next |
 
 The way to the picture comes from DCS Advanced Recording System (MIT, see
 [THIRD-PARTY.md](../THIRD-PARTY.md)).
 
 ## Settings (`tgp_video`)
+
+`region`, `viewport`, `aircraft`, `monitor`, `window_x` and `window_y` are about
+the screen; capture inside DCS does not use them.
 
 | Key | Default | |
 |---|---|---|
@@ -275,15 +330,16 @@ The way to the picture comes from DCS Advanced Recording System (MIT, see
 | `aspect` | `{ OH58D = 4 / 3 }` | the display's real width / height per aircraft type, when DCS stretches it over the exported rectangle; the stream is scaled back to it |
 | `sensor_name` | `TGP`; OH-58D `MMS` | the feed's name in ATAK after the callsign |
 | `aircraft` | `{}` | fixed region per aircraft type |
-| `capture` | `'ddagrab'` | `'gfxcapture'` captures the DCS window (ffmpeg 8.1+; not the part past the screen edge); `'gdigrab'` for ffmpeg older than 6.1 (needs 100 % display scaling) |
+| `capture` | `'ddagrab'`; DCS Video Downlink `'ingame'` | `'ingame'` copies the display inside DCS ([above](#capture-inside-dcs-experimental)); `'ddagrab'` captures the screen; `'gfxcapture'` captures the DCS window (ffmpeg 8.1+; not the part past the screen edge); `'gdigrab'` for ffmpeg older than 6.1 (needs 100 % display scaling) |
 | `window_exe` | `'DCS.exe'` | gfxcapture: which window |
 | `priority` | `'normal'` | ffmpeg's process priority |
 | `monitor` | `'auto'` | ddagrab output; `'auto'` finds the one holding the region |
 | `window_x`, `window_y` | `0` | DCS window's top-left on the desktop, when not fullscreen at 0,0 |
 | `fps`, `height`, `bitrate_k` | `25`, `480`, `1500` | |
 | `encoder` | `'auto'` | tries `h264_nvenc`, `h264_amf`, `h264_qsv`, `libx264` in turn |
-| `types` | A-10C II, A-10C, F/A-18C, F-16C, AH-64D, OH-58D | aircraft that stream |
-| `sensor`, `sensor_fov` | `true`, `4` | `<sensor>` line of sight while the TGP owns the SPI; `sensor_fov` is the angle drawn when the pod's zoom cannot be read (below) |
+| `types` | A-10C II, A-10C, F/A-18C, F-16C, AH-64D, OH-58D, Ka-50, Ka-50 III | aircraft that stream |
+| `ingame_only` | Ka-50, Ka-50 III | of those, the types that stream only with `capture = 'ingame'` |
+| `sensor`, `sensor_fov` | `true`, `4` | `<sensor>` line of sight while the TGP owns the SPI; `sensor_fov` is the angle drawn when the pod's zoom cannot be read (below), and always in DCS Video Downlink |
 | `klv` | `false` | put KLV metadata into a `udp://` or `srt://` (video lease) stream; the KLV MARKER button in the window overrides it (below) |
 | `alias` | `'<callsign> TGP'` (OH-58D `MMS`) | name of the feed in ATAK |
 | `mediamtx` | `nil` | publish to a MediaMTX server (below); sets `url` and `advertise_url` |
@@ -346,11 +402,11 @@ A choice made with the button is used before the settings file. The stream then 
 once with the time it was sampled: a mission ID that reads `DCS SIMULATION`,
 the jet's position, altitude and heading, an identifier for this install (the
 MIIS core identifier, kept in `Saved Games\DCS\Config\ArmaTAK-TGP-klv-id.txt`),
-and, while the TGP owns the SPI (A-10C II), the pod's angles, slant range and
-the ground point at the centre of the picture. ATAK's manual says its video player can mark that
-point on the map and lock on to it, for live **UDP** streams with KLV; a video
-lease is watched over RTSP, so ATAK may not show the marker there. **Not yet
-tried with ATAK or in DCS.**
+and, while the TGP owns the SPI (A-10C and A-10C II), the pod's angles, slant
+range and the ground point at the centre of the picture. ATAK's manual says its
+video player can mark that point on the map and lock on to it, for live **UDP**
+streams with KLV; a video lease is watched over RTSP, so ATAK may not show the
+marker there. The aim point works in the A-10C and A-10C II.
 
 - `udp://` addresses (the default multicast, or unicast to one EUD) and
   `srt://` ones (a video lease, MediaMTX). Your own `rtsp://` or `rtmp://`
@@ -536,12 +592,15 @@ without one it listens (`mode=listener`), as before.
 
 ## Limits
 
-- The stream is only as good as the exported MFCD: its size sets the detail.
+- Captured from the screen, the stream is only as good as the exported MFCD: its
+  size sets the detail.
 - The field of view follows the pod's zoom in the A-10C (Litening), F/A-18C
   (Litening, ATFLIR) and F-16C (Litening, Sniper FLIR), with the pod page on
   the right display. It goes into the map cone and the KLV. With another
   display picked (DISPLAY), the page is looked for there: it can take about
-  15 s, and this is not yet tried in DCS.
+  15 s, and this is not yet tried in DCS. **Full gateway only:** DCS Video
+  Downlink does not read the zoom, so its cone is always `sensor_fov` and its
+  KLV has no field of view or target width.
 - AH-64D, front seat with the TADS as the sight: the view is unknown until you
   first press the field of view switch (W, M, N or Z). In the back seat it is
   never known.
@@ -555,7 +614,8 @@ without one it listens (`mode=listener`), as before.
   restarts; ATAK then gets the new address with the jet's next PPLI.
 - AH-64D: `TEDAC` is the CPG's; in the pilot seat set
   `viewport = { ['AH-64D_BLK_II'] = { 'RIGHT_MFCD' } }` and put the TADS
-  video on the right MPD.
+  video on the right MPD. This is for the screen: where capture inside DCS is
+  on, set `capture = 'ddagrab'` as well.
 - OH-58D (not yet flown with the stream): the right MFD (`RIGHT_MFCD`) is streamed, so put the
   mast mounted sight on it. The Kiowa's MFDs are 4:3 and DCS stretches them
   over the square export; the stream is scaled back to 4:3 (`aspect`). For

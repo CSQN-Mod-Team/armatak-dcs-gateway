@@ -66,9 +66,12 @@ class Repository(unittest.TestCase):
     def test_licence_travels_with_the_package(self):
         with zipfile.ZipFile(self.zip, 'a') as z:
             z.writestr('gw/LICENSE', b'GPL')
+            z.writestr('gw/THIRD-PARTY.md', b'MIT')
         site = self.build(str(self.zip), '--unsigned')
         with zipfile.ZipFile(site / 'files' / 'ArmaTAK-DCS-Gateway_v9.8.7.ozp') as z:
-            self.assertEqual(z.read('ArmaTAK-DCS-Gateway_v9.8.7/Mods/tech/ArmaTAK-SADL/LICENSE'), b'GPL')
+            mod = 'ArmaTAK-DCS-Gateway_v9.8.7/Mods/tech/ArmaTAK-SADL/'
+            self.assertEqual(z.read(mod + 'LICENSE'), b'GPL')
+            self.assertEqual(z.read(mod + 'THIRD-PARTY.md'), b'MIT')
 
     def test_help_scripts_and_marker(self):
         mod = 'ArmaTAK-DCS-Gateway_v9.8.7/Mods/tech/ArmaTAK-SADL/'

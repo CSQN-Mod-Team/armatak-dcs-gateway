@@ -73,11 +73,12 @@ Export = {
     LoGetVectorVelocity = function() return { x = 100, y = 0, z = 0 } end,
     LoCoordinatesToGeoCoordinates = function() return { latitude = 42.2, longitude = 42.6 } end,
 }
--- a fixed capture region, for the screen capture if it is used
+-- a fixed capture region: such a setting means the screen is captured
 local realOpen = io.open
+local settings = "tgp_video = { klv_security = { classification = 'UNCLASSIFIED', classifying_country = 'NATO', object_countries = 'map' }, region = { x = 0, y = 0, w = 600, h = 600 }, monitor = 0, ffmpeg = 'ffmpeg.exe', encoder = 'libx264' }"
 io.open = function(path, mode)
     if type(path) == 'string' and path:find('ArmaTAK-SADL.lua', 1, true) then
-        local src = "tgp_video = { klv_security = { classification = 'UNCLASSIFIED', classifying_country = 'NATO', object_countries = 'map' }, region = { x = 0, y = 0, w = 600, h = 600 }, monitor = 0, ffmpeg = 'ffmpeg.exe', encoder = 'libx264' }"
+        local src = settings
         return { read = function() return src end, close = function() end }
     end
     if type(path) == 'string' and path:find('no_writedir', 1, true) then return nil end   -- nothing saved
@@ -110,6 +111,8 @@ run(1)
 find('START STREAM').click()
 run(3)
 check('ffmpeg started', #native.procs >= 1)
+check('a screen area in the settings is captured from the screen', (native.procs[1] or ''):find('ddagrab', 1, true)
+      and not native.rt, native.procs[1])
 check('position sent while streaming', #native.out >= 2, #native.out)
 local last = native.out[#native.out]
 check('to SA multicast', last and last.host == '239.2.3.1' and last.port == 6969)
@@ -180,6 +183,67 @@ find('START STREAM').click()
 run(3)
 check('START saves first', addr:getText() == '' and (native.procs[#native.procs] or ''):find('publish:def', 1, true),
       native.procs[#native.procs])
+-- a viewer login typed on its own is not saved: the window says so, and keeps it
+local viewer = boxes[2]
+local function shown(text)
+    for _, w in ipairs(widgets) do if type(w.text) == 'string' and w.text:find(text, 1, true) then return w.text end end
+end
+viewer:setText('viewer:secret')
+viewer.key(viewer, 'return')
+check('a viewer login on its own is said not to be saved', shown('Viewer login not saved'))
+check('and it stays in the box', viewer:getText() == 'viewer:secret', viewer:getText())
+viewer:setText('')
+
+-- The stream must stop when the pilot is no longer in the jet, although DCS
+-- still names it: it would send whatever is on the screen in the menus.
+do
+    local function live()
+        local n = 0
+        for id = 1, #native.procs do
+            if not (native.ended or {})[id] then n = n + 1 end
+        end
+        return n
+    end
+    local function started(since) return #native.procs - since end
+    check('streaming in the mission', live() == 1, live())
+    local sent = #native.procs
+    callbacks.onSimulationStop()
+    run(10)
+    check('no stream after the mission ends', started(sent) == 0 and live() == 0, started(sent))
+    callbacks.onSimulationStart()
+    run(3)
+    check('the same jet streams in the next mission without a new START', started(sent) == 1 and live() == 1, started(sent))
+
+    -- multiplayer: spectators and the slot screen
+    local info, me = net.get_player_info, { side = 2, slot = '16777472', name = 'Rob' }
+    net.get_player_info = function(_, attr) return me[attr] end
+    DCS.isMultiplayer = function() return true end
+    run(3)
+    check('in a slot on a server: still streaming', live() == 1, live())
+    sent = #native.procs
+    me.side, me.slot = 0, ''
+    run(10)
+    check('no stream for a spectator', started(sent) == 0 and live() == 0, started(sent))
+    me.side, me.slot = 2, '16777472'
+    run(3)
+    check('back in the jet: streaming again', started(sent) == 1 and live() == 1, started(sent))
+
+    -- the server restarts the mission or changes map: back to the slot screen
+    sent = #native.procs
+    callbacks.onSimulationStop()
+    me.side, me.slot = 0, ''
+    run(5)
+    callbacks.onSimulationStart()
+    run(10)
+    check('server restart: no stream on the slot screen', started(sent) == 0 and live() == 0, started(sent))
+    me.side, me.slot = 2, '16777472'
+    run(3)
+    check('server restart: streaming once in a jet', started(sent) == 1 and live() == 1, started(sent))
+    net.get_player_info, DCS.isMultiplayer = info, nil
+    hotkeys['Ctrl+Shift+D']()   -- a mission end hides the window: open it for STOP below
+    run(1)
+end
+
 find('STOP STREAM').click()
 run(1)
 callbacks.onSimulationStop()
@@ -196,19 +260,13 @@ run(3)
 check('second seat streams', find('STOP STREAM') and #native.out >= 1)
 local crewMsg = (native.out[#native.out] or {}).data or ''
 check('as its own contact', crewMsg:find('uid="DCS-Hog11.s2"', 1, true) and crewMsg:find('CPG', 1, true), crewMsg)
-check('with the TEDAC', (native.rt or ''):find('TEDAC', 1, true), native.rt)
-local disp
-for _, w in ipairs(widgets) do if type(w.text) == 'string' and w.text:find('^DISPLAY: ') then disp = w end end
-check('DISPLAY button', disp and disp.text:find('CPG TEDAC', 1, true) and disp.text:find('your seat: CPG', 1, true), disp and disp.text)
-disp.click()
-run(3)
-check('DISPLAY changes the display', disp.text:find('CPG LEFT MPD', 1, true) and (native.rt or ''):find('LEFT_CPG', 1, true), disp.text)
 find('STOP STREAM').click()
 run(1)
 callbacks.onSimulationStop()
 for _, s in ipairs(native.logs) do if s:find('error', 1, true) then check('no errors logged', false, s) end end
 
 -- the KLV carries the DLL's clock, with its fraction of a second
+callbacks.onSimulationStart()
 find('KLV MARKER: OFF').click()
 if find('START STREAM') then find('START STREAM').click() end
 run(8)
@@ -283,6 +341,59 @@ check('export forbidden, asked in the export state: the slot is trusted', #nativ
 Export = nil
 restart()
 check('export forbidden, no Export table: the slot is trusted', #native.procs > procs, #native.procs - procs)
+
+-- the second seat's DISPLAY, with the display copied inside DCS (no screen area
+-- in the settings)
+callbacks.onSimulationStop()
+settings = "tgp_video = { ffmpeg = 'ffmpeg.exe', encoder = 'libx264' }"
+native.procs, native.rt, native.ended, callbacks, widgets, hotkeys = {}, nil, nil, nil, {}, {}
+DCS.getPlayerUnit = function() return '16777472_2' end
+net.get_player_info, net.dostring_in, Export = function() return 'Rob' end, nil, direct
+dofile(root .. '/lua/armatak_video_hook.lua')
+callbacks.onSimulationStart()
+run(1)
+hotkeys['Ctrl+Shift+D']()
+run(1)
+if find('START STREAM') then find('START STREAM').click() end
+run(3)
+check('with the TEDAC', (native.rt or ''):find('TEDAC', 1, true), native.rt)
+local disp
+for _, w in ipairs(widgets) do if type(w.text) == 'string' and w.text:find('^DISPLAY: ') then disp = w end end
+check('DISPLAY button', disp and disp.text:find('CPG TEDAC', 1, true) and disp.text:find('your seat: CPG', 1, true), disp and disp.text)
+disp.click()
+run(3)
+check('DISPLAY changes the display', disp.text:find('CPG LEFT MPD', 1, true) and (native.rt or ''):find('LEFT_CPG', 1, true), disp.text)
+find('STOP STREAM').click()
+run(1)
+
+-- back to one seat, in the A-10C II
+DCS.getPlayerUnit, DCS.getUnitType = function() return '16777472' end, function() return 'A-10C_2' end
+net.get_player_info, net.dostring_in, Export = function() return 'Rob' end, nil, direct
+
+-- with no screen area in the settings, the display is copied inside DCS
+callbacks.onSimulationStop()
+settings = "tgp_video = { autostart = true, ffmpeg = 'ffmpeg.exe', encoder = 'libx264' }"
+native.procs, native.rt, callbacks, widgets, hotkeys = {}, nil, nil, {}, {}
+dofile(root .. '/lua/armatak_video_hook.lua')
+callbacks.onSimulationStart()
+run(5)
+check('no screen area set: captured inside DCS', native.rt ~= nil and (native.procs[1] or ''):find('pipe:0', 1, true),
+      native.procs[1])
+
+-- a mistake in the settings file: none of it is used, and the window says so
+callbacks.onSimulationStop()
+settings = "tgp_video = { capture = 'ddagrab' ,, }"
+native.procs, native.rt, callbacks, widgets, hotkeys = {}, nil, nil, {}, {}
+dofile(root .. '/lua/armatak_video_hook.lua')
+callbacks.onSimulationStart()
+run(3)
+hotkeys['Ctrl+Shift+D']()
+run(2)
+local body
+for _, w in ipairs(widgets) do
+    if type(w.text) == 'string' and w.text:find('Aircraft: ', 1, true) then body = w.text end
+end
+check('a mistake in the settings file is shown in the window', body and body:find('ArmaTAK-SADL.lua has a mistake (line 1, ', 1, true), body)
 
 print(string.format('%d passed, %d failed', passed, failed))
 os.exit(failed == 0 and 0 or 1)

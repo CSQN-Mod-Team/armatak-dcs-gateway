@@ -1,5 +1,5 @@
--- armatak_spi.lua -- reads the A-10C II's SPI and says whether the SADL is
--- transmitting it. Pure Lua over the native module and DCS's Export table, so
+-- armatak_spi.lua -- reads the A-10C's and A-10C II's SPI and says whether the
+-- SADL is transmitting it. Pure Lua over the native module and DCS's Export table, so
 -- it can be tested with mocks.
 --
 --   local SPI = require('armatak_spi')
