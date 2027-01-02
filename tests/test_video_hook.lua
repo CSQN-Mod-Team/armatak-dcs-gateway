@@ -159,7 +159,7 @@ for i = 7, 0, -1 do stamp = stamp .. string.char(math.floor(1798405201500000 / 2
 check('KLV time to the fraction of a second', native.klv and native.klv:find(stamp, 1, true), native.klv and #native.klv)
 
 -- the marking names the country of the mission's map, read again for each mission
-check('map country in the marking', native.klv and native.klv:find('\13\4\0G\0E', 1, true))
+check('map country in the marking', native.klv and native.klv:find('\0G\0E\0;\0R\0U', 1, true))
 callbacks.onSimulationStop()
 native.theatre = 'Nevada'
 callbacks.onSimulationStart()
