@@ -40,6 +40,26 @@ function M.map_angle(map_north)
         math.cos(la1) * math.sin(la2) - math.sin(la1) * math.cos(la2) * math.cos(dlo)))
 end
 
+-- DCS world x, z (metres) -> lat, lon. DCS's own Export.lua names the function
+-- LoLoCoordinatesToGeoCoordinates and ED's API page LoCoordinatesToGeoCoordinates,
+-- so both are tried, then the terrain module (GameGUI state). E: the Export
+-- table, or nil. -> fn(x, z) giving lat, lon, or nothing when none of them can.
+function M.geo_converter(E)
+    local tries = {}
+    for _, name in ipairs({ 'LoLoCoordinatesToGeoCoordinates', 'LoCoordinatesToGeoCoordinates' }) do
+        local f = E and E[name]
+        if f then tries[#tries + 1] = function(x, z) local g = f(x, z); return g.latitude, g.longitude end end
+    end
+    local okT, T = pcall(require, 'terrain')
+    if okT and type(T) == 'table' and T.convertMetersToLatLon then tries[#tries + 1] = T.convertMetersToLatLon end
+    return function(x, z)
+        for _, f in ipairs(tries) do
+            local ok, lat, lon = pcall(f, x, z)
+            if ok and tonumber(lat) and tonumber(lon) then return lat, lon end
+        end
+    end
+end
+
 -- A direction from map north, from true north instead; nil when not known.
 function M.true_deg(deg, map_north)
     local angle = M.map_angle(map_north)

@@ -1318,8 +1318,9 @@ end
 local EXPORT_CODE = [[local s = LoGetSelfData() if not s or not s.LatLongAlt then return '' end
 local v = LoGetVectorVelocity and LoGetVectorVelocity() or { x = 0, y = 0, z = 0 }
 local north, p = '', s.Position
-if p and LoCoordinatesToGeoCoordinates then
-  pcall(function() local a = LoCoordinatesToGeoCoordinates(p.x, p.z) local b = LoCoordinatesToGeoCoordinates(p.x + 1000, p.z)
+local convert = LoLoCoordinatesToGeoCoordinates or LoCoordinatesToGeoCoordinates
+if p and convert then
+  pcall(function() local a = convert(p.x, p.z) local b = convert(p.x + 1000, p.z)
     north = string.format('%.9f,%.9f,%.9f,%.9f', a.latitude, a.longitude, b.latitude, b.longitude) end)
 end
 return string.format('%.9f|%.9f|%.2f|%.6f|%.3f|%.3f|%s|%s', s.LatLongAlt.Lat, s.LatLongAlt.Long,
@@ -1328,11 +1329,13 @@ return string.format('%.9f|%.9f|%.2f|%.6f|%.3f|%.3f|%s|%s', s.LatLongAlt.Lat, s.
 -- Two points 1 km apart along the map's north (x) at the jet, as lat, lon:
 -- DCS's Heading is from map north, and these give its angle to true north.
 local function mapNorth(s)
-    local p, convert, out = s.Position, Export.LoCoordinatesToGeoCoordinates, nil
-    if p and convert then
+    local p, out = s.Position, nil
+    if p then
         pcall(function()
-            local a, b = convert(p.x, p.z), convert(p.x + 1000, p.z)
-            out = string.format('%.9f,%.9f,%.9f,%.9f', a.latitude, a.longitude, b.latitude, b.longitude)
+            local convert = CO.geo_converter(Export)
+            local lat1, lon1 = convert(p.x, p.z)
+            local lat2, lon2 = convert(p.x + 1000, p.z)
+            out = string.format('%.9f,%.9f,%.9f,%.9f', lat1, lon1, lat2, lon2)
         end)
     end
     return out
@@ -1377,9 +1380,10 @@ function ARMATAK_OWNSHIP()  -- global so the other link threads/tests can sample
     local map_north = north and north ~= '' and { north:match('^([^,]+),([^,]+),([^,]+),([^,]+)$') } or nil
     local course = math.deg(math.atan2(vz or 0, vx or 0)) % 360
     local trueCourse = CO.true_deg(course, map_north)
-    if not trueCourse and not northLogged then
+    if not northLogged then
         northLogged = true
-        N.log('own-ship: map north could not be worked out, so the course sent is from map north')
+        N.log(trueCourse and string.format('own-ship: map north is %.2f degrees from true north here', CO.map_angle(map_north))
+              or 'own-ship: map north could not be worked out, so the course sent is from map north')
     end
     return {
         unit = unit,

@@ -127,7 +127,7 @@ local function leaned(x, z)   -- the jet, and 1 km along a map north 5 degrees e
              longitude = 42.5 + d * math.sin(math.rad(5)) / math.cos(math.rad(42.1)) }
 end
 local function placed() local s = direct.LoGetSelfData(); s.Position = { x = 100, y = 1000, z = 200 }; return s end
-Export = { LoGetSelfData = placed, LoGetVectorVelocity = direct.LoGetVectorVelocity, LoCoordinatesToGeoCoordinates = leaned }
+Export = { LoGetSelfData = placed, LoGetVectorVelocity = direct.LoGetVectorVelocity, LoLoCoordinatesToGeoCoordinates = leaned }
 run(2)
 check('true course on the PPLI', course() == '5.0', course())
 local function state(conv)
@@ -135,7 +135,7 @@ local function state(conv)
     net.dostring_in = function(_, code)
         local f = loadstring(code)
         setfenv(f, setmetatable({ LoGetSelfData = placed, LoGetVectorVelocity = direct.LoGetVectorVelocity,
-                                  LoCoordinatesToGeoCoordinates = conv }, { __index = _G }))
+                                  LoLoCoordinatesToGeoCoordinates = conv }, { __index = _G }))
         return f()
     end
 end
