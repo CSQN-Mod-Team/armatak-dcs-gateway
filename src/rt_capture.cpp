@@ -50,6 +50,7 @@
 #include <string>
 #include <vector>
 #include "../recon/lua51.h"
+extern "C" __declspec(dllimport) const char* luaL_optlstring(lua_State*, int, const char*, size_t*);
 #include "rt_capture.h"
 #include "rt_pixels.h"
 
