@@ -76,6 +76,16 @@ check('security set', tags[48] and hex(tags[48]) == '010101' .. '020101' .. '030
     tags[48] and hex(tags[48]))
 -- ST 1204 core identifier: version 1, virtual sensor and virtual platform
 check('core identifier', tags[94] == '\1\80' .. sensorId .. platformId, tags[94] and hex(tags[94]))
+-- NATO is not an ISO 3166 code: a field with it takes the "mixed" method, ISO
+-- 3166 Mixed = 11 in item 2 (ST 0102)
+local nato = KLV.security({ classification = 'UNCLASSIFIED', classifying_country = 'nato', object_countries = 'CA' })
+check('NATO classifies', nato and nato.classifying_country == 'NATO')
+tags = read(KLV.packet{ time_us = 0, security = nato })
+check('NATO marking bytes', tags[48] and hex(tags[48]) == '010101' .. '02010b' .. '03062f2f4e41544f' .. '0c0101' .. '0d0400430041' .. '1602000c',
+    tags[48] and hex(tags[48]))
+check('security: no other four letters', KLV.security({ classification = 'SECRET', classifying_country = 'ABCD', object_countries = 'CA' }) == nil)
+-- item 12 has no known value for a mixed method, so NATO is not an object country yet
+check('security: NATO as object country is refused', KLV.security({ classification = 'SECRET', classifying_country = 'NATO', object_countries = 'NATO' }) == nil)
 check('misp offset', KLV.MISP_OFFSET_US == 28999918 and KLV.LEAP_SECONDS == 29)
 
 check('security: complete settings', KLV.security({ classification = 'unclassified', classifying_country = 'ca', object_countries = 'ca;us' }).object_countries == 'CA;US')

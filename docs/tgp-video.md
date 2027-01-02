@@ -309,6 +309,8 @@ tried with ATAK or in DCS.**
 - **Security marking:** none is sent unless you set all three, with two-letter
   country codes:
 
+  `classifying_country` may also be `NATO`; an object country can't be yet.
+
   ```lua
   tgp_video = { klv = true,
       klv_security = { classification = 'UNCLASSIFIED', classifying_country = 'CA', object_countries = 'CA' } }
