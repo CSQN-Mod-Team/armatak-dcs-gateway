@@ -912,5 +912,47 @@ do
     callbacks.onSimulationStop()
 end
 
+-- the jet's attitude comes with the position, through either export route
+do
+    local selfData = function() return { LatLongAlt = { Lat = 42, Long = 41, Alt = 1000 }, Heading = 0.5,
+        Pitch = -0.1, Bank = -0.5, UnitName = 'Hog11' } end
+    local wasExport, wasNet = Export, net
+    local function good(p) return p and p.pitch_deg and math.abs(p.pitch_deg - math.deg(-0.1)) < 0.001
+        and math.abs(p.bank_deg - math.deg(-0.5)) < 0.001 end
+    Export = { LoGetSelfData = selfData }
+    check('attitude from Export', good(ARMATAK_OWNSHIP()))
+    local plain = selfData
+    local placed = function() local s = plain(); s.Position = { x = 100, y = 0, z = 200 }; return s end
+    local convert = function(x, z) return { latitude = 42 + x / 1e5, longitude = 41 + z / 1e5 } end
+    local function points(p) return p and p.map_north and math.abs(p.map_north[1] - 42.001) < 1e-9
+        and math.abs(p.map_north[3] - 42.011) < 1e-9 and math.abs(p.map_north[4] - 41.002) < 1e-9 end
+    Export = { LoGetSelfData = placed, LoCoordinatesToGeoCoordinates = convert }
+    check('map north points from Export', points(ARMATAK_OWNSHIP()))
+    local wasNet2 = net
+    local function state(conv)
+        Export, net = nil, { dostring_in = function(_, code)
+            local f = loadstring(code)
+            setfenv(f, setmetatable({ LoGetSelfData = placed, LoCoordinatesToGeoCoordinates = conv }, { __index = _G }))
+            return f()
+        end }
+        return ARMATAK_OWNSHIP()
+    end
+    check('map north points through the export state', points(state(convert)))
+    local q = state(function() error('no') end)
+    check('a failed conversion: a position, no map north', q and q.lat == 42 and q.map_north == nil and q.bank_deg ~= nil)
+    Export, net = { LoGetSelfData = plain }, wasNet2
+    local route = function(_, code)
+        local f = loadstring(code)
+        setfenv(f, setmetatable({ LoGetSelfData = selfData }, { __index = _G }))
+        return f()
+    end
+    Export, net = nil, { dostring_in = route }
+    check('attitude through the export state', good(ARMATAK_OWNSHIP()))
+    selfData = function() return { LatLongAlt = { Lat = 42, Long = 41, Alt = 1000 }, Heading = 0.5, UnitName = 'Hog11' } end
+    local p = ARMATAK_OWNSHIP()
+    check('no attitude stays unknown', p and p.pitch_deg == nil and p.bank_deg == nil)
+    Export, net = wasExport, wasNet
+end
+
 print(string.format('%d passed, %d failed', passed, failed))
 if failed > 0 then error('tests failed') end

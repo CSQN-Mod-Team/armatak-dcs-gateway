@@ -38,6 +38,10 @@ end
 local function smap(v, max, n)
     return be(round(clamp(v, -max, max) / max * (2 ^ (8 * n - 1) - 1)), n)
 end
+-- ST 0601 items 90 and 91: +/-90 degrees. A roll beyond that (inverted) is
+-- sent as "out of range" (ST 0601.13-27), never clamped.
+local function fullPitch(v) return smap(v, 90, 4) end
+local function fullRoll(v) return math.abs(v) > 90 and '\128\0\0\0' or smap(v, 90, 4) end
 local function angle(v) return umap(v % 360, 0, 360, 4) end
 local function heading(v) return umap(v % 360, 0, 360, 2) end
 
@@ -126,6 +130,8 @@ local TAGS = {
     { 25, 'center_elevation', function(v) return umap(v, -900, 19000, 2) end },
     { 48, 'security',         securitySet },
     { 65, 'version',          function(v) return be(v, 1) end },
+    { 90, 'platform_pitch_full', fullPitch },
+    { 91, 'platform_roll_full',  fullRoll },
     { 94, 'core_id',          coreId },
     { 136, 'leap_seconds',    function(v) return be(v, 1) end },
 }

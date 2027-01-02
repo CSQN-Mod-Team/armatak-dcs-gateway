@@ -67,7 +67,7 @@ DCS = {
 }
 net = { get_my_player_id = function() return 1 end, get_player_info = function() return 'Rob' end }
 Export = {
-    LoGetSelfData = function() return { LatLongAlt = { Lat = 42.1, Long = 42.5, Alt = 1000 }, Heading = 0.5, UnitName = 'Hog11' } end,
+    LoGetSelfData = function() return { LatLongAlt = { Lat = 42.1, Long = 42.5, Alt = 1000 }, Heading = 0.5, Pitch = -0.1, Bank = -0.5, UnitName = 'Hog11' } end,
     LoGetVectorVelocity = function() return { x = 100, y = 0, z = 0 } end,
     LoCoordinatesToGeoCoordinates = function() return { latitude = 42.2, longitude = 42.6 } end,
 }
@@ -200,6 +200,55 @@ run(8)
 if find('START STREAM') then find('START STREAM').click() end
 run(8)
 check('map country of the next mission', native.klv and native.klv:find('\13\4\0U\0S', 1, true))
+
+-- items 90 and 91: nose down and left wing down, read through either export route
+local function item4(tag, deg)
+    local v = math.floor(math.abs(deg) / 90 * 2147483647 + 0.5)
+    if deg < 0 then v = 4294967296 - v end
+    local s = string.char(tag, 4)
+    for i = 3, 0, -1 do s = s .. string.char(math.floor(v / 256 ^ i) % 256) end
+    return s
+end
+local function attitude()
+    return native.klv and native.klv:find(item4(90, math.deg(-0.1)), 1, true) and native.klv:find(item4(91, math.deg(-0.5)), 1, true)
+end
+Export = { LoGetSelfData = placed, LoGetVectorVelocity = direct.LoGetVectorVelocity, LoCoordinatesToGeoCoordinates = leaned }
+if find('START STREAM') then find('START STREAM').click() end
+native.klv = nil
+run(8)
+check('pitch and roll in the KLV', attitude())
+local function heading()
+    local k = native.klv
+    local i = k and k:find('\5\2', 1, true)
+    return i and (k:byte(i + 2) * 256 + k:byte(i + 3)) / 65535 * 360
+end
+local function trueHeading() local h = heading(); return h and math.abs(h - math.deg(0.5) - 5) < 0.05 end
+check('true heading in the KLV', trueHeading(), heading())
+local selfData = placed
+local convert = leaned
+Export = nil
+net.dostring_in = function(_, code)
+    local env = setmetatable({ LoGetSelfData = function() return selfData() end, LoGetVectorVelocity = direct.LoGetVectorVelocity,
+        LoCoordinatesToGeoCoordinates = function(x, z) return convert(x, z) end }, { __index = _G })
+    local f = loadstring(code)
+    setfenv(f, env)
+    return f()
+end
+native.klv = nil
+run(3)
+check('pitch and roll through the export state', attitude())
+check('true heading through the export state', trueHeading(), heading())
+convert = function() error('no conversion') end
+native.klv = nil
+run(3)
+check('a failed conversion: the packet goes, with no heading', native.klv and attitude() and not heading(), heading())
+convert = leaned
+selfData = function() local s = placed(); s.Pitch, s.Bank = nil, nil; return s end
+native.klv = nil
+run(3)
+check('no attitude: still a position, no items 90 and 91', native.klv and not native.klv:find('\90\4', 1, true)
+    and not native.klv:find('\91\4', 1, true))
+Export = direct
 
 print(string.format('%d passed, %d failed', passed, failed))
 os.exit(failed == 0 and 0 or 1)

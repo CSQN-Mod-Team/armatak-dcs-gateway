@@ -115,7 +115,8 @@ local function streamer(user, n)
     user.region, user.monitor, user.encoder = { x = 0, y = 0, w = 600, h = 600 }, 0, 'libx264'
     return TV.new(user, n or native, log, {})
 end
-local pos = { unit = 'Hog11', callsign = 'Hog 1-1', lat = 42.0, lon = 41.0, alt_m = 4000, heading_deg = 90 }
+local pos = { unit = 'Hog11', callsign = 'Hog 1-1', lat = 42.0, lon = 41.0, alt_m = 4000, heading_deg = 90, pitch_deg = 0, bank_deg = 0,
+    map_north = { 42.0, 41.0, 42.009, 41.0 } }
 local spi = { lat = 42.05, lon = 41.0, alt_m = 100, source = 'TGP' }
 
 local s = streamer({})
@@ -171,7 +172,69 @@ tags = sample({}, { lat = 42, lon = 41 }, spi, 1)
 check('unknown altitude and heading are left out', tags[15] == nil and tags[5] == nil and tags[18] == nil
     and tags[19] == nil and tags[21] == nil and tags[23] ~= nil)
 tags = sample({}, pos, { lat = 42.05, lon = 41, source = 'TGP' }, 1)
-check('unknown target height is left out', tags[25] == nil and tags[19] == nil and tags[21] == nil and tags[18] ~= nil)
+check('unknown target height is left out, and with it the angles', tags[25] == nil and tags[18] == nil and tags[19] == nil
+    and tags[20] == nil and tags[21] == nil and tags[23] ~= nil)
+
+-- platform pitch and roll (items 90, 91) and the pod's angles in the jet's own frame
+local function fromHex(h) return (h:gsub('%x%x', function(x) return string.char(tonumber(x, 16)) end)) end
+local ex = KLV.packet{ time_us = 0, platform_pitch_full = -0.43152510208614414, platform_roll_full = 3.4058139815022304 }
+check('the document\'s pitch bytes', ex:find(fromHex('5a04ff62e2f2'), 1, true))
+check('the document\'s roll bytes', ex:find(fromHex('5b0404d804df'), 1, true))
+check('roll beyond 90 is "out of range", not clamped', read(KLV.packet{ time_us = 0, platform_roll_full = 90.5 })[91] == '\128\0\0\0'
+    and read(KLV.packet{ time_us = 0, platform_roll_full = -179 })[91] == '\128\0\0\0')
+
+local function same(a, b) return math.abs((a - b + 180) % 360 - 180) < 0.001 end
+for _, c in ipairs({
+    { 90, 0, 0, 120, -30,      30, -30, 0 },
+    { 0, 10, 0, 0, -30,        0, -40, 0 },
+    { 0, 0, 30, 90, -30,       90, 0, 0 },
+    { 0, 0, 30, 270, -30,      270, -60, 0 },
+    { 0, 0, 30, 0, -30,        16.1021, -25.6589, 326.3099 },
+    { 45, 5, 60, 100, -25,     58.1745, 24.1912, 324.2898 },
+    { 200, -12, -45, 150, -40, 308.0137, 2.4502, 20.0117 },
+    { 0, 20, -80, 300, -10,    310.3551, 51.4746, 60.8242 },
+}) do
+    local az, el, roll = TV.relative(c[1], c[2], c[3], c[4], c[5])
+    check('pod angles for ' .. table.concat(c, ' ', 1, 5), same(az, c[6]) and same(el, c[7]) and same(roll, c[8]),
+        string.format('%.4f %.4f %.4f', az, el, roll))
+end
+
+local function att(pitch, bank) return { lat = 42, lon = 41, alt_m = 4000, heading_deg = 90, pitch_deg = pitch, bank_deg = bank,
+    map_north = { 42, 41, 42.009, 41 } } end
+tags = sample({}, att(5, -30), spi, 1)
+check('attitude sent as items 90 and 91', tags[90] and tags[91] and near(I(tags[90], 90), 5, 1e-6) and near(I(tags[91], 90), -30, 1e-6))
+check('not as items 6 and 7', tags[6] == nil and tags[7] == nil)
+local az, el = TV.look(att(5, -30), spi)
+local wa, we, wr = TV.relative(90, 5, -30, az, el)
+check('pod angles are the jet\'s own', tags[18] and near(U(tags[18], 0, 360), wa, 1e-5) and near(I(tags[19], 180), we, 1e-5)
+    and near(U(tags[20], 0, 360), wr, 1e-5))
+tags = sample({}, att(0, 25), nil, 1)
+check('attitude without a look point', tags[91] and tags[18] == nil)
+tags = sample({}, att(2, 150), spi, 1)
+check('inverted: roll out of range, no pod angles', tags[91] == '\128\0\0\0' and tags[90] ~= nil
+    and tags[18] == nil and tags[19] == nil and tags[20] == nil)
+check('inverted: frame centre, range and width stay', tags[23] ~= nil and tags[21] ~= nil)
+-- DCS's Heading is from the map's north, which is off true north by an angle
+-- that changes with place: two points 1 km apart along map north give it
+local function northAt(deg)
+    local d = 0.008993216     -- 1 km in degrees of latitude
+    return { 42, 41, 42 + d * math.cos(math.rad(deg)), 41 + d * math.sin(math.rad(deg)) / math.cos(math.rad(42)) }
+end
+for _, off in ipairs({ 4.9, -4.9 }) do     -- east and west of the map's centre line
+    local j = att(0, 0); j.map_north = northAt(off)
+    tags = sample({}, j, spi, 1)
+    check('item 5 is the true heading, map north ' .. off, near(U(tags[5], 0, 360), 90 + off, 0.02), U(tags[5], 0, 360))
+    check('and the pod angle is from it, ' .. off, near(U(tags[18], 0, 360), (TV.look(j, spi) - 90 - off) % 360, 0.02))
+end
+local lost = att(2, 3); lost.map_north = nil
+tags = sample({}, lost, spi, 1)
+check('map north unknown: no heading, no pod angles', tags[5] == nil and tags[18] == nil and tags[19] == nil and tags[20] == nil)
+check('map north unknown: attitude and look point stay', tags[90] ~= nil and tags[91] ~= nil and tags[23] ~= nil)
+for name, p_ in pairs{ none = att(nil, nil), ['pitch only'] = att(3, nil), ['bank only'] = att(nil, 3) } do
+    tags = sample({}, p_, spi, 1)
+    check('attitude ' .. name .. ': nothing of it, no level jet', tags[90] == nil and tags[91] == nil and tags[18] == nil
+        and tags[19] == nil and tags[20] == nil and tags[23] ~= nil)
+end
 
 local marking = { classification = 'UNCLASSIFIED', classifying_country = 'CA', object_countries = 'CA' }
 tags = sample({ klv_security = marking }, pos, spi, 1)

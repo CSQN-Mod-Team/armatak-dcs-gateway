@@ -491,6 +491,54 @@ function M.look(pos, pt)
     return az, math.deg(math.atan2(dz, ground)), math.sqrt(ground * ground + dz * dz)
 end
 
+-- The signs of DCS's Pitch and Bank as ST 0601 wants them (nose up +, right
+-- wing down +). Measured on Caucasus from pod test logs (Hornet, Viper); no
+-- source states them. A wrong one is fixed here.
+M.ATTITUDE_SIGN = { pitch = 1, bank = 1 }
+
+-- -> pitch, bank in degrees, or nil when either is not known
+function M.attitude(pos)
+    if not (pos.pitch_deg and pos.bank_deg) then return nil end
+    return M.ATTITUDE_SIGN.pitch * pos.pitch_deg, M.ATTITUDE_SIGN.bank * pos.bank_deg
+end
+
+-- DCS's Heading is from the map's north (grid north), measured on Caucasus
+-- from pod test logs. -> true heading in degrees, or nil when pos.map_north
+-- does not give the angle: the grid heading is known to be wrong, so it is not
+-- used instead.
+function M.true_heading(pos)
+    return require('armatak_cot_out').true_deg(pos.heading_deg, pos.map_north)
+end
+
+-- The pod's angles as ST 0601 items 18 to 20: a jet at heading h, pitch p,
+-- bank b, and a look direction of true azimuth az and elevation el (down
+-- negative), all in degrees. -> relative azimuth, elevation, roll in the jet's
+-- own frame (its wing plane). ASSUMPTION (unproven): the pod picture stays
+-- level with the horizon when the jet banks.
+function M.relative(h, p, b, az, el)
+    local function mul(x, y)
+        local o = {}
+        for i = 1, 3 do
+            o[i] = {}
+            for j = 1, 3 do o[i][j] = x[i][1] * y[1][j] + x[i][2] * y[2][j] + x[i][3] * y[3][j] end
+        end
+        return o
+    end
+    -- yaw, then pitch, then roll: (forward, right, down) to north, east, down
+    local function frame(yaw, pit, rol)
+        local cy, sy = math.cos(math.rad(yaw)), math.sin(math.rad(yaw))
+        local cp, sp = math.cos(math.rad(pit)), math.sin(math.rad(pit))
+        local cr, sr = math.cos(math.rad(rol)), math.sin(math.rad(rol))
+        return mul(mul({ { cy, -sy, 0 }, { sy, cy, 0 }, { 0, 0, 1 } }, { { cp, 0, sp }, { 0, 1, 0 }, { -sp, 0, cp } }),
+                   { { 1, 0, 0 }, { 0, cr, -sr }, { 0, sr, cr } })
+    end
+    local R, S = frame(h, p, b), frame(az, el, 0)
+    local B = mul({ { R[1][1], R[2][1], R[3][1] }, { R[1][2], R[2][2], R[3][2] }, { R[1][3], R[2][3], R[3][3] } }, S)
+    return math.deg(math.atan2(B[2][1], B[1][1])) % 360,
+           math.deg(math.asin(math.max(-1, math.min(1, -B[3][1])))),
+           math.deg(math.atan2(B[3][2], B[3][3])) % 360
+end
+
 function M.sensor_detail(pos, pt, fov, vfov)
     local az, el, rng = M.look(pos, pt)
     fov = tonumber(fov) or 4
@@ -1014,9 +1062,9 @@ function S:klv_due(now) return self.id ~= nil and self.klv ~= nil and now >= sel
 -- The jet (pos, as for the PPLI) and its SPI, put into the stream. The look
 -- point is sent only while a sensor_types source owns the SPI. utc: epoch
 -- seconds of the sample (default: the DLL's clock). What is not known is left
--- out: pitch and roll (not read yet), and the field of view and target width
+-- out: pitch, roll and the pod's angles, and the field of view and target width
 -- when the zoom cannot be read and the SPI does not say it (hfov, vfov in
--- degrees). The pod's angles are still given from a level jet.
+-- degrees).
 function S:klv_update(now, pos, spi, utc)
     if not self.klv or not pos or not pos.lat then return end
     self.klv.next = now + KLV_EVERY_S
@@ -1027,9 +1075,11 @@ function S:klv_update(now, pos, spi, utc)
         mission_id = K.MISSION_ID, security = self:klv_security(), core_id = self.klv.core_id,
         platform = self.unit_type, sensor = self.unit_type == 'OH58D' and 'MMS' or 'TGP',
         coordinates = 'Geodetic WGS84',
-        platform_heading = pos.heading_deg,
         sensor_lat = pos.lat, sensor_lon = pos.lon, sensor_alt = pos.alt_m,
     }
+    local pitch, bank = M.attitude(pos)
+    f.platform_pitch_full, f.platform_roll_full = pitch, bank
+    f.platform_heading = M.true_heading(pos)
     -- the zoom is the picture's, wherever the pod looks
     f.hfov, f.vfov = self:live_fov()
     if self.o.klv_misp_time then
@@ -1037,8 +1087,14 @@ function S:klv_update(now, pos, spi, utc)
     end
     if type(spi) == 'table' and spi.lat and spi.lon and (self.o.sensor_types or {})[spi.source or ''] then
         local az, el, rng = M.look(pos, spi)
-        if pos.heading_deg then f.rel_azimuth, f.rel_roll = (az - pos.heading_deg) % 360, 0 end
-        if pos.alt_m and spi.alt_m then f.rel_elevation, f.slant_range = el, rng end
+        if pos.alt_m and spi.alt_m then
+            f.slant_range = rng
+            -- no pod angles without the attitude, nor inverted, where a viewer
+            -- has no roll to rebuild the direction with
+            if f.platform_heading and pitch and math.abs(bank) <= 90 then
+                f.rel_azimuth, f.rel_elevation, f.rel_roll = M.relative(f.platform_heading, pitch, bank, az, el)
+            end
+        end
         f.hfov, f.vfov = f.hfov or tonumber(spi.hfov), f.vfov or tonumber(spi.vfov)
         if f.hfov and f.slant_range then f.target_width = 2 * f.slant_range * math.tan(math.rad(f.hfov / 2)) end
         f.center_lat, f.center_lon, f.center_elevation = spi.lat, spi.lon, spi.alt_m
