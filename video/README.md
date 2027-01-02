@@ -29,6 +29,11 @@ the copy inside a zip you have not checked yet. The release key's fingerprint is
 
 ## Install
 
+The release page has `DCS-Video-Downlink-Setup.cmd`: double-click it and it
+downloads the newest release, checks its signature and installs it, and later
+updates or removes it. It also has a package for Open Mod Manager, the `.ozp`
+file (put it in your channel's `Library` folder). Or by hand:
+
 1. Close DCS and unzip this release.
 2. In that folder, run PowerShell:
    `powershell -ExecutionPolicy Bypass -File .\install.ps1`
@@ -62,7 +67,7 @@ say), so set its address in the window as above.
 
 1. Ask your server admin for your own client certificate (`.p12`), the
    server's CA file (`truststore.p12`), the server's name and its TLS port.
-2. Copy `ArmaTAK-TAK-server.example.lua` (in the release's `lua` folder) to
+2. Copy `ArmaTAK-TAK-server.example.lua` (in `Saved Games\DCS\Mods\tech\ArmaTAK-SADL` once installed) to
    `Saved Games\DCS\Config\ArmaTAK-TAK-server.lua` and fill in the server.
 3. Put the two files in `Saved Games\DCS\Config\ArmaTAK-TAK\`, named
    `client.p12` and `truststore.p12`. If the certificate's password is not
@@ -92,5 +97,8 @@ This edition has no updater: get a newer zip from the releases page and run
 ffmpeg's logs, and the TAK Server file and
 certificate folder. It keeps your settings file `Config\ArmaTAK-SADL.lua`; delete that
 yourself if you wrote a password or token in it.
+
+If you installed with Open Mod Manager, uninstalling there leaves
+`ArmaTAK-TAK-server.lua` and the `ArmaTAK-TAK` folder: delete them yourself.
 
 Licence: GPL-3.0, see `LICENSE`.

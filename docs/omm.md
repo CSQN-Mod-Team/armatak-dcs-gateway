@@ -5,6 +5,17 @@ Pilots can install and update DCS Data Gateway with
 `https://omm.clearedhot.ca`. It is public: anyone with the address can download
 what is published there.
 
+## From a release file
+
+Each release on the
+[Releases page](https://github.com/CSQN-Mod-Team/armatak-dcs-gateway/releases)
+has an OMM package, `ArmaTAK-DCS-Gateway_v<version>.ozp` or, for DCS Video
+Downlink, `DCS-Video-Downlink_v<version>.ozp`. Put it in the `Library` folder of
+the OMM channel whose target is your DCS folder in Saved Games, then select it in
+Local Library and press Install. Install one of the two editions, not both.
+
+The download server described below, `https://omm.clearedhot.ca`, is closed.
+
 ## For pilots
 
 Start DCS once before, so that its folder in Saved Games exists.

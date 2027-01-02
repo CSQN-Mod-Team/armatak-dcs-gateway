@@ -12,6 +12,14 @@ release time, rename "Unreleased" to the new version and date.
   (TLS with your own certificate), so that everyone on it can tap the jet and
   watch. Off until you set it up: `Config\ArmaTAK-TAK-server.lua`, see the
   edition's README.
+- A new setup file for pilots that needs no Open Mod Manager,
+  `setup\DCS-Data-Gateway-Pilot-Setup.cmd`: double-click it and it downloads the
+  newest release, checks its signature and installs, updates or removes the
+  gateway. It will not install over a copy that Open Mod Manager put there.
+  Not yet tried by a pilot.
+- Each release, of the gateway and of DCS Video Downlink, now also carries an
+  Open Mod Manager package (`.ozp`) and a setup file, to download from the
+  release page (docs/omm.md).
 - Security: ffmpeg's log could hold the stream password when the video server
   did not answer. It is now taken out before the log is written, and out of the
   logs already on your PC when DCS next loads the gateway. Delete any copy of

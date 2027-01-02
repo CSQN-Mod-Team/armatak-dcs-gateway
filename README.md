@@ -14,7 +14,11 @@ both reported back correctly.
 - **Get the build** from the [Releases page](../../releases). The notes give
   the install steps, what is new and a "Not tested yet" list. Builds marked
   as prereleases have not been flown much.
-- **Install.** Close DCS. Right-click the downloaded gateway zip, choose
+- **Install with the setup file.** Download `DCS-Data-Gateway-Pilot-Setup.cmd`
+  from the release page and double-click it. It gets the newest release, checks
+  its signature, installs it, and later updates or removes it. Windows may warn
+  that the file is from the internet.
+- **Install by hand.** Close DCS. Right-click the downloaded gateway zip, choose
   Properties, tick **Unblock**, then unzip it and run
   `powershell -ExecutionPolicy Bypass -File install.ps1` in that folder. Your
   settings are kept. Unless the notes say otherwise, pilots, the DCS server
@@ -148,6 +152,7 @@ python -m unittest hub\test_tak_server.py    # the hub's TAK Server link, agains
 python -m unittest tests\suite\test_run_suite.py   # the one-command suite (tests\suite\README.md): how it runs the tests above
 powershell -ExecutionPolicy Bypass -File tests\test_install_release.ps1   # release signature check
 powershell -ExecutionPolicy Bypass -File tests\test_install_server.ps1    # install.ps1 -ServerOnly
+powershell -ExecutionPolicy Bypass -File tests\test_pilot_setup.ps1       # the pilots' setup file
 powershell -ExecutionPolicy Bypass -File tests\test_setup.ps1   # the pilot's Open Mod Manager setup file (temp folders only)
 powershell -File install.ps1      # into %USERPROFILE%\Saved Games\DCS
 ```
