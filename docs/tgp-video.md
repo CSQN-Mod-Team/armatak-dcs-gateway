@@ -253,7 +253,7 @@ The way to the picture comes from DCS Advanced Recording System (MIT, see
 | `fps`, `height`, `bitrate_k` | `25`, `480`, `1500` | |
 | `encoder` | `'auto'` | tries `h264_nvenc`, `h264_amf`, `h264_qsv`, `libx264` in turn |
 | `types` | A-10C II, A-10C, F/A-18C, F-16C, AH-64D, OH-58D | aircraft that stream |
-| `sensor`, `sensor_fov` | `true`, `4` | `<sensor>` line of sight while the TGP owns the SPI |
+| `sensor`, `sensor_fov` | `true`, `4` | `<sensor>` line of sight while the TGP owns the SPI; `sensor_fov` is the angle drawn when the pod's zoom cannot be read (below) |
 | `klv` | `false` | put KLV metadata into a `udp://` or `srt://` (video lease) stream; the KLV MARKER button in the window overrides it (below) |
 | `alias` | `'<callsign> TGP'` (OH-58D `MMS`) | name of the feed in ATAK |
 | `mediamtx` | `nil` | publish to a MediaMTX server (below); sets `url` and `advertise_url` |
@@ -312,10 +312,12 @@ with or without it. To set it in the settings file instead:
 tgp_video = { klv = true }
 ```
 
-A choice made with the button is used before the settings file. The stream then also carries MISB ST 0601 metadata, five updates a second:
-the time, the jet's position, altitude and heading, and, while the TGP owns
-the SPI (A-10C II), the pod's angles, slant range and the ground point at the
-centre of the picture. ATAK's manual says its video player can mark that
+A choice made with the button is used before the settings file. The stream then also carries MISB ST 0601 metadata, five packets a second, each sent
+once with the time it was sampled: a mission ID that reads `DCS SIMULATION`,
+the jet's position, altitude and heading, an identifier for this install (the
+MIIS core identifier, kept in `Saved Games\DCS\Config\ArmaTAK-TGP-klv-id.txt`),
+and, while the TGP owns the SPI (A-10C II), the pod's angles, slant range and
+the ground point at the centre of the picture. ATAK's manual says its video player can mark that
 point on the map and lock on to it, for live **UDP** streams with KLV; a video
 lease is watched over RTSP, so ATAK may not show the marker there. **Not yet
 tried with ATAK or in DCS.**
@@ -329,10 +331,32 @@ tried with ATAK or in DCS.**
   (its messages: `Logs\ArmaTAK-TGP-ffmpeg-klv.log`).
 - A MediaMTX server must be new enough to pass KLV on (1.22.1, which
   CloudTAK's media-infra builds, does).
-- Pitch and roll are sent as 0 and the pod's angles are given from a level
-  jet: the gateway does not read the attitude.
-- The field of view is `sensor_fov`, not the pod's real zoom, and the picture's
-  corners are not sent.
+- What the gateway does not know is left out: the jet's pitch and roll, the
+  pod's field of view and target width where the zoom cannot be read (see
+  Limits), and the picture's corners. The pod's angles are still given from a
+  level jet.
+- Over `udp://` the metadata is asynchronous KLV, with no time stamp of the
+  stream's (MISB ST 1402). If you restream that UDP with `ffmpeg -c copy`
+  yourself, ffmpeg holds the video back; the gateway's own second ffmpeg for a
+  video lease is given a stamp on this PC, which it takes off again.
+- **Time** is UTC. `klv_misp_time = true` sends MISP time as the standard wants
+  (29 s ahead of UTC, with the leap seconds beside it). Not yet tried with a
+  viewer.
+- **Security marking:** none is sent unless you set all three, with two-letter
+  country codes:
+
+  `classifying_country` may also be `NATO`; an object country can't be yet.
+
+  `object_countries = 'map'` names the countries of the mission's DCS map (Georgia
+  for Caucasus, several for Syria or Kola), whatever point the pod looks at. On a
+  map the gateway has no list for, no marking is sent and the log says so.
+
+  ```lua
+  tgp_video = { klv = true,
+      klv_security = { classification = 'UNCLASSIFIED', classifying_country = 'NATO', object_countries = 'map' } }
+  ```
+
+- The stream does not yet meet STANAG 4609.
 - Positions are in the same map frame as the jet's CoT.
 
 ### MediaMTX / CloudTAK video server
@@ -480,7 +504,14 @@ without one it listens (`mode=listener`), as before.
 ## Limits
 
 - The stream is only as good as the exported MFCD: its size sets the detail.
-- The pod's zoom is not read, so the drawn field of view uses `sensor_fov`.
+- The field of view follows the pod's zoom in the A-10C (Litening), F/A-18C
+  (Litening, ATFLIR) and F-16C (Litening, Sniper FLIR), with the pod page on
+  the right display. It goes into the map cone and the KLV.
+- AH-64D, front seat with the TADS as the sight: the view is unknown until you
+  first press the field of view switch (W, M, N or Z). In the back seat it is
+  never known.
+- Where the angle is not known (those, the OH-58D, a pod page on another
+  display) the cone uses `sensor_fov` and the KLV leaves the field of view out.
 - With the gateway hub, the PPLI reaches ATAK through the hub, but the video does
   not: `url` / `advertise_url` must be reachable from the EUD (RTSP server on
   the WAN, or a VPN). A CloudTAK lease (above) is such a server.

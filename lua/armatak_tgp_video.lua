@@ -118,12 +118,22 @@ M.DEFAULTS = {
     -- wins; then the hub's lease; then the cloudtak token.
     hub_lease = true,
     sensor = true,              -- <sensor> line of sight while the TGP owns the SPI
-    sensor_fov = 4,             -- degrees (the pod's zoom is not read)
+    -- degrees, when the pod's zoom cannot be read (armatak_pod_fov.lua; never
+    -- in the OH-58D). While it can, the live angle is sent instead.
+    sensor_fov = 4,
     sensor_types = { TGP = true },
     -- true: put KLV metadata (MISB ST 0601) into the stream, so ATAK can mark
     -- the point the pod looks at. udp:// and srt:// (a video lease) addresses
     -- (armatak_klv.lua); srt takes a second ffmpeg.
     klv = false,
+    -- KLV time: false sends UTC, true MISP time (ST 0603, 29 s ahead of UTC,
+    -- with the leap seconds beside it), as the standard wants.
+    klv_misp_time = false,
+    -- The security marking in the KLV (ST 0102). Nothing is sent without all
+    -- three:  { classification = 'UNCLASSIFIED', classifying_country = 'CA',
+    --           object_countries = 'CA' }
+    -- object_countries = 'map': the countries the mission's map covers.
+    klv_security = nil,
     restart_s = 5,              -- restart a stream that stopped (1 at least; the wait doubles, to a minute, while it stops at once)
     -- A stream that stops sooner is tried again with the next encoder ('auto')
     -- or after a longer wait. Well over the 3 s ffmpeg waits for an SRT server
@@ -254,6 +264,13 @@ local function readFile(path)
     return s
 end
 
+local function writeFile(path, text)
+    local f = io.open(path, 'wb')
+    if not f then return false end
+    f:write(text); f:close()
+    return true
+end
+
 -- The viewport rectangle from DCS's selected monitor setup.
 -- writedir: Saved Games\DCS\ ; installdir: the DCS install (optional).
 -- -> { x, y, w, h, name } | nil, why
@@ -362,7 +379,10 @@ function M.forward_command(o, port)
     local args = { q(ff), '-hide_banner -loglevel warning' .. (o.keys and '' or ' -nostdin'),
         '-fflags nobuffer -probesize 500000 -analyzeduration 1000000 -f mpegts',
         '-i ' .. q(string.format('udp://127.0.0.1:%d?timeout=5000000&fifo_size=100000&overrun_nonfatal=1', port)),
-        '-map 0 -c copy' }
+        -- ffmpeg waits for the next KLV packet before it writes the pictures
+        -- after it; no longer than 0.1 s, or a pause in the metadata (no
+        -- position, a busy game) freezes the video
+        '-map 0 -c copy -max_interleave_delta 100000' }
     if o.mux_delay_s ~= false then args[#args + 1] = string.format('-muxdelay %g', d) end
     args[#args + 1] = '-f mpegts -flush_packets 1 ' .. q(M.srt_url(o.url))
     return table.concat(args, ' ')
@@ -501,11 +521,12 @@ function M.look(pos, pt)
     return az, math.deg(math.atan2(dz, ground)), math.sqrt(ground * ground + dz * dz)
 end
 
-function M.sensor_detail(pos, pt, fov)
+function M.sensor_detail(pos, pt, fov, vfov)
     local az, el, rng = M.look(pos, pt)
     fov = tonumber(fov) or 4
+    vfov = tonumber(vfov) or fov
     return string.format('<sensor azimuth="%.1f" elevation="%.1f" roll="0.0" fov="%.2f" vfov="%.2f" range="%d"'
-        .. ' north="0.0" model="TGP" type="r-e" version="0.6"/>', az, el, fov, fov, math.floor(rng + 0.5))
+        .. ' north="0.0" model="TGP" type="r-e" version="0.6"/>', az, el, fov, vfov, math.floor(rng + 0.5))
 end
 
 -- Where ffmpeg.exe is, for ffmpeg = 'auto'. fs = { exists = fn(path) -> bool,
@@ -935,13 +956,7 @@ function S:set_klv(on)
     local d, path = self.dirs or {}, self:klv_file()
     local saved = false
     if path then
-        local write = d.klv_write or function(p, s)
-            local f = io.open(p, 'wb')
-            if not f then return false end
-            f:write(s); f:close()
-            return true
-        end
-        local ok, done = pcall(write, path, on and 'on\n' or 'off\n')
+        local ok, done = pcall(d.klv_write or writeFile, path, on and 'on\n' or 'off\n')
         saved = ok and done ~= false
     end
     if on ~= (self.o.klv and true or false) then
@@ -968,11 +983,42 @@ function S:klv_cannot(ro)
     return nil
 end
 
+-- The sensor and platform IDs of the KLV core identifier: made once by the DLL
+-- and kept in their own file, one pair per install. nil with an older DLL.
+function S:klv_core_id()
+    local d = self.dirs or {}
+    local path = d.klv_id_file or (d.writedir and (d.writedir .. 'Config\\ArmaTAK-TGP-klv-id.txt')) or nil
+    local function bytes(hex) return (hex:gsub('%x%x', function(x) return string.char(tonumber(x, 16)) end)) end
+    if path then
+        local ok, src = pcall(d.klv_read or readFile, path)
+        if ok and type(src) == 'string' then
+            local a, b = src:match('^(%x+)%s+(%x+)')
+            if a and #a == 32 and #b == 32 then return { sensor = bytes(a), platform = bytes(b) } end
+        end
+    end
+    if not self.core_id then
+        if not self.N.uuid then return nil end
+        local okA, a = pcall(self.N.uuid)
+        local okB, b = pcall(self.N.uuid)
+        if not (okA and okB and type(a) == 'string' and type(b) == 'string' and #a == 16 and #b == 16) then return nil end
+        self.core_id = { sensor = a, platform = b }
+    end
+    if path then
+        local function hex(x) return (x:gsub('.', function(c) return string.format('%02x', c:byte()) end)) end
+        local text = hex(self.core_id.sensor) .. '\n' .. hex(self.core_id.platform) .. '\n'
+        local ok, done = pcall(d.klv_write or writeFile, path, text)
+        if not ok or done == false then self.log('video: the KLV core identifier could not be saved') end
+    end
+    return self.core_id
+end
+
 -- With klv on, a relay in the DLL takes ffmpeg's output and adds the metadata.
 -- A udp:// stream goes from the relay to its address. For srt:// (a video
 -- lease) the relay hands it to a second ffmpeg on this PC, which publishes it.
 -- -> the options to give ffmpeg (ro unchanged without a relay)
 local KLV_EVERY_S = 0.2
+local FOV_EVERY_S = 0.5   -- how often the pod page is read for its zoom
+local APACHE = 'AH-64D_BLK_II'
 function S:klv_open(ro)
     self:klv_close()
     self.klv_fail = nil
@@ -992,7 +1038,12 @@ function S:klv_open(ro)
         self:klv_note('klv: ' .. self.klv_fail)
         return ro
     end
-    self.klv = { id = id, K = K, next = 0, forward = srt and M.forward_command(ro, outPort) or nil }
+    local security, why = K.security(ro.klv_security)
+    if ro.klv_security and not security and why ~= 'map' then
+        self.log('video: klv_security needs classification, classifying_country and object_countries; no marking is sent')
+    end
+    self.klv = { id = id, K = K, next = 0, forward = srt and M.forward_command(ro, outPort) or nil,
+                 marking = ro.klv_security, core_id = self:klv_core_id() }
     self.log('video: KLV metadata on' .. (srt and ', through a second ffmpeg' or (', to ' .. host .. ':' .. port)))
     local r = {}
     for k, v in pairs(ro) do r[k] = v end
@@ -1017,32 +1068,91 @@ function S:klv_close()
     self.klv = nil
 end
 
+-- The pod's live field of view -> hfov, vfov in degrees, or nil when the zoom
+-- cannot be read. dirs.indication(id) gives the cockpit page's text. Read at
+-- most every FOV_EVERY_S: the page is long.
+function S:live_fov()
+    local read, now, unit = self.dirs and self.dirs.indication, self.now or 0, self.unit_type
+    if not read then return nil end
+    local c = self.fov_read
+    if not c or c.unit ~= unit or now < c.at or now - c.at >= FOV_EVERY_S then
+        c = { unit = unit, at = now }
+        self.fov_read = c
+        local ok, F = pcall(require, 'armatak_pod_fov')
+        local id = ok and F.indication_id(unit)
+        if unit == APACHE and self.dirs.apache then
+            local okA, h, v = pcall(self.dirs.apache.fov, self.dirs.apache)
+            if okA then c.h, c.v = h, v end
+        elseif id then
+            local okR, text = pcall(read, id)
+            if okR then c.h, c.v = F.fov(unit, text) end
+        end
+    end
+    return c.h, c.v
+end
+
+-- Every frame: the Apache's view switch shows only while it is held.
+function S:frame(now)
+    if self.unit_type == APACHE and self.dirs and self.dirs.apache then self.dirs.apache:frame(now) end
+end
+
+function S:forget_view()
+    self.fov_read = nil
+    if self.dirs and self.dirs.apache then self.dirs.apache:forget() end
+end
+
+-- The marking for this sample. With object_countries = 'map' it follows the
+-- mission's theatre (dirs.theatre), so it is worked out each time.
+function S:klv_security()
+    local d, theatre, m = self.dirs or {}, nil, self.klv.marking
+    local onMap = type(m) == 'table' and tostring(m.object_countries):lower() == 'map'
+    if onMap and type(d.theatre) == 'function' then
+        local ok, t = pcall(d.theatre)
+        if ok and type(t) == 'string' then theatre = t end
+    end
+    local security, why = self.klv.K.security(self.klv.marking, theatre)
+    if why == 'map' then
+        self:klv_note('klv: no marking is sent: ' .. (theatre and ('no country list for the map ' .. theatre) or 'the map is not known yet'))
+    end
+    return security
+end
+
 -- Is it time for new metadata?
 function S:klv_due(now) return self.id ~= nil and self.klv ~= nil and now >= self.klv.next end
 
 -- The jet (pos, as for the PPLI) and its SPI, put into the stream. The look
 -- point is sent only while a sensor_types source owns the SPI. utc: epoch
--- seconds. Pitch and roll are sent as 0 and the pod's angles are given from a
--- level jet, which is consistent: the gateway does not read the attitude.
+-- seconds of the sample (default: the DLL's clock). What is not known is left
+-- out: pitch and roll (not read yet), and the field of view and target width
+-- when the zoom cannot be read and the SPI does not say it (hfov, vfov in
+-- degrees). The pod's angles are still given from a level jet.
 function S:klv_update(now, pos, spi, utc)
     if not self.klv or not pos or not pos.lat then return end
     self.klv.next = now + KLV_EVERY_S
+    local K = self.klv.K
+    local us = utc and utc * 1000000 or (self.N.utc_us and self.N.utc_us()) or os.time() * 1000000
     local f = {
-        time_us = (utc or os.time()) * 1000000,
+        time_us = math.floor(us + 0.5),
+        mission_id = K.MISSION_ID, security = self:klv_security(), core_id = self.klv.core_id,
         platform = self.unit_type, sensor = self.unit_type == 'OH58D' and 'MMS' or 'TGP',
         coordinates = 'Geodetic WGS84',
-        platform_heading = pos.heading_deg or 0, platform_pitch = 0, platform_roll = 0,
-        sensor_lat = pos.lat, sensor_lon = pos.lon, sensor_alt = pos.alt_m or 0,
+        platform_heading = pos.heading_deg,
+        sensor_lat = pos.lat, sensor_lon = pos.lon, sensor_alt = pos.alt_m,
     }
+    -- the zoom is the picture's, wherever the pod looks
+    f.hfov, f.vfov = self:live_fov()
+    if self.o.klv_misp_time then
+        f.time_us, f.leap_seconds = f.time_us + K.MISP_OFFSET_US, K.LEAP_SECONDS
+    end
     if type(spi) == 'table' and spi.lat and spi.lon and (self.o.sensor_types or {})[spi.source or ''] then
         local az, el, rng = M.look(pos, spi)
-        local fov = tonumber(self.o.sensor_fov) or 4
-        f.hfov, f.vfov = fov, fov
-        f.rel_azimuth, f.rel_elevation, f.rel_roll = (az - (pos.heading_deg or 0)) % 360, el, 0
-        f.slant_range = rng
-        f.center_lat, f.center_lon, f.center_elevation = spi.lat, spi.lon, spi.alt_m or 0
+        if pos.heading_deg then f.rel_azimuth, f.rel_roll = (az - pos.heading_deg) % 360, 0 end
+        if pos.alt_m and spi.alt_m then f.rel_elevation, f.slant_range = el, rng end
+        f.hfov, f.vfov = f.hfov or tonumber(spi.hfov), f.vfov or tonumber(spi.vfov)
+        if f.hfov and f.slant_range then f.target_width = 2 * f.slant_range * math.tan(math.rad(f.hfov / 2)) end
+        f.center_lat, f.center_lon, f.center_elevation = spi.lat, spi.lon, spi.alt_m
     end
-    pcall(self.N.klv_set, self.klv.id, self.klv.K.packet(f))
+    pcall(self.N.klv_set, self.klv.id, K.packet(f))
 end
 
 -- Can this aircraft stream at all (enabled, and a listed type)?
@@ -1185,6 +1295,7 @@ end
 function S:reset(reason)
     self:stop(reason)
     self.unit_type, self.unit_name = nil, nil
+    self:forget_view()
     self:fresh(true)
     self:leases_retry()
 end
@@ -1204,6 +1315,7 @@ end
 
 -- unit_name: the player's DCS unit name, for {unit} in the stream address.
 function S:tick(now, unit_type, unit_name)
+    self.now = now
     for _, k in ipairs({ 'closing', 'closing_fwd' }) do
         if self[k] then
             local ok, alive, code = pcall(self.N.proc_alive, self[k])
@@ -1216,6 +1328,7 @@ function S:tick(now, unit_type, unit_name)
     if unit_type ~= self.unit_type or unit_name ~= self.unit_name then
         if self.id or self.rt_since then self:stop('aircraft ' .. tostring(unit_type) .. ' ' .. tostring(unit_name)) end
         self.unit_type, self.unit_name = unit_type, unit_name
+        self:forget_view()
         self:fresh()
     end
     self:ingame_probe(now, unit_type)
@@ -1364,7 +1477,8 @@ function S:detail(pos, spi)
     local x = M.video_detail(url, uid, alias)
     if self.o.sensor and type(spi) == 'table' and spi.lat and spi.lon
         and (self.o.sensor_types or {})[spi.source or ''] then
-        x = x .. M.sensor_detail(pos, spi, self.o.sensor_fov)
+        local h, vf = self:live_fov()
+        x = x .. M.sensor_detail(pos, spi, h or self.o.sensor_fov, vf)
     end
     return x
 end

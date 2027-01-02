@@ -58,14 +58,17 @@ that (MIT and BSD do), and keep its copyright notice. Nothing from DCS itself.
    log or a chat.
 5. Publish release `vX.Y.Z` with the zip and its `.sig.json` in the public
    repository, `CSQN-Mod-Team/armatak-dcs-gateway`. Never replace a published zip.
+   Attach two more files, made from the signed zip (its `.sig.json` beside it):
+   `python tools/make_omm_repo.py <zip> --package --out <folder>` writes the
+   Open Mod Manager package (`.ozp`) and the setup file. Every release carries
+   both. DCS Video Downlink releases too (tag `video-vX.Y.Z`, signed as
+   `dcs-video-downlink`, never in `latest.json`).
 6. Last, because this is what offers the update to everyone: commit
    `<zip name>.sig.json` there as `latest.json`, unchanged, on `main`. Leave
    this out for a version that only testers should have.
 7. Run `tools\Check-Published.ps1` (GitHub may serve the old `latest.json` for
    five minutes).
-8. The Open Mod Manager repository takes the signed zip from the release on
-   Mondays, or sooner if published by hand (docs/omm.md).
-9. If the release needs a matching ArmaTAK build, name the ArmaTAK commit in
+8. If the release needs a matching ArmaTAK build, name the ArmaTAK commit in
    the notes.
 
 This repo has no GitHub workflows, so tags and releases here start nothing.

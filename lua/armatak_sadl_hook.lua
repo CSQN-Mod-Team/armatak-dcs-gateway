@@ -244,6 +244,7 @@ local okE, EP = pcall(require, 'armatak_eplrs')
 local okX, EPX = pcall(require, 'armatak_eplrs_proxy')
 local okTV, TV = pcall(require, 'armatak_tgp_video')
 if not okTV then TV = nil end
+local okFOV, FOV = pcall(require, 'armatak_pod_fov')
 local okIDM, IDM = pcall(require, 'armatak_idm')
 if not okIDM then IDM = nil end
 local idmSlots = nil   -- rotating TG point slots (armatak_idm.slots)
@@ -306,8 +307,12 @@ elseif TV and N.proc_start and type(cfg.tgp_video) == 'table' then
     cfg.tgp_video.log_path = cfg.tgp_video.log_path or (WD .. 'Logs\\ArmaTAK-TGP-ffmpeg.log')
     local inst = lfs.currentdir() or ''
     if inst ~= '' and not inst:match('[\\/]$') then inst = inst .. '\\' end
+    local page = okFOV and FOV.reader(Export, net, N.log) or nil   -- a cockpit display's text
     tgp = TV.new(cfg.tgp_video, N, N.log, { writedir = WD, installdir = inst ~= '' and inst or nil,
                                          outputs = N.display_outputs,
+                                         -- the pod page's text, for its zoom
+                                         indication = page,
+                                         apache = okFOV and FOV.apache(net, page, N.log) or nil,
                                          player = function() return net.get_player_info(net.get_my_player_id(), 'name') end,
                                          -- a video lease from the server's hub (the link is made further down)
                                          hub_send = function(t) return tgpHubSend ~= nil and tgpHubSend(t) end,
@@ -368,6 +373,8 @@ local function missionInfo()
     end
     return missionKept
 end
+-- The mission's map, for the pod video's KLV marking.
+if tgp then tgp.dirs.theatre = function() local info = missionInfo(); return info and info.theatre end end
 -- AH-64D: its own IDM id and a sender id from the mission's datalink presets,
 -- looked up once per aircraft. -> own, sender
 local function idmNetIds(unit)
@@ -1737,6 +1744,10 @@ end
 
 function cb.onSimulationFrame()
     local now = DCS.getRealTime()
+    if tgp then   -- before the poll interval: a switch press is short
+        local okF, errF = pcall(tgp.frame, tgp, now)
+        if not okF then N.log('video frame error: ' .. tostring(errF)) end
+    end
     if now < nextPoll then return end
     nextPoll = now + cfg.poll_interval
     SLOW.on = (cfg.slow_tick_ms or 50) > 0
@@ -1845,7 +1856,7 @@ function cb.onSimulationFrame()
             local okSpi, snap = pcall(SHARED.gateway.spi)
             local spi = okSpi and type(snap) == 'table' and snap or nil   -- as for the CoT <sensor>
             -- the same map frame as the jet's CoT, so the marker lands beside it
-            tgp:klv_update(now, (outCopy(pos)), spi and (outCopy(spi)), os.time())
+            tgp:klv_update(now, (outCopy(pos)), spi and (outCopy(spi)))
         end)
         if not okK then N.log('video klv error: ' .. tostring(errK)) end
     end

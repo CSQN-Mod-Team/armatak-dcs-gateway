@@ -25,7 +25,6 @@ namespace {
 
 constexpr size_t TS = 188;
 constexpr size_t DATAGRAM = 7 * TS;
-constexpr uint64_t KLV_EVERY = 9000;   // of the 90 kHz clock: ten times a second at most
 
 uint32_t crc32mpeg(const uint8_t* p, size_t n) {
     uint32_t c = 0xFFFFFFFFu;
@@ -100,20 +99,18 @@ bool Injector::rewritePmt(const uint8_t* p, std::vector<uint8_t>& out) {
     return true;
 }
 
-void Injector::addKlv(uint64_t pts, std::vector<uint8_t>& out) {
+// One asynchronous KLV PES (ST 1402): no PTS or DTS; the time of the sample is
+// inside the packet. stamp_: the picture's PTS, for a second ffmpeg only.
+void Injector::addKlv(const uint8_t* pts, std::vector<uint8_t>& out) {
     std::vector<uint8_t> pes = { 0x00, 0x00, 0x01, 0xBD };   // private_stream_1
-    const size_t plen = 3 + 5 + klv_.size();
+    const size_t plen = 3 + (pts ? 5 : 0) + klv_.size();
     if (plen > 0xFFFF) return;
     pes.push_back(static_cast<uint8_t>(plen >> 8));
     pes.push_back(static_cast<uint8_t>(plen & 0xFF));
     pes.push_back(0x84);   // data_alignment_indicator: a KLV packet starts here
-    pes.push_back(0x80);   // PTS only
-    pes.push_back(0x05);
-    pes.push_back(static_cast<uint8_t>(0x21 | ((pts >> 29) & 0x0E)));
-    pes.push_back(static_cast<uint8_t>(pts >> 22));
-    pes.push_back(static_cast<uint8_t>(0x01 | ((pts >> 14) & 0xFE)));
-    pes.push_back(static_cast<uint8_t>(pts >> 7));
-    pes.push_back(static_cast<uint8_t>(0x01 | ((pts << 1) & 0xFE)));
+    pes.push_back(pts ? 0x80 : 0x00);   // PTS only, or neither
+    pes.push_back(pts ? 0x05 : 0x00);
+    if (pts) pes.insert(pes.end(), pts, pts + 5);
     pes.insert(pes.end(), klv_.begin(), klv_.end());
 
     for (size_t off = 0; off < pes.size();) {
@@ -148,17 +145,14 @@ std::vector<uint8_t> Injector::process(const uint8_t* data, size_t n) {
         if (pid == 0) readPat(p);
         else if (pid == pmtPid_ && rewritePmt(p, out)) { announced_ = true; continue; }
         else if (pid == videoPid_ && unitStart(p) && announced_ && !klv_.empty()) {
-            const size_t o = payload(p);
-            if (o + 14 <= TS && p[o] == 0 && p[o + 1] == 0 && p[o + 2] == 1 && (p[o + 7] & 0x80)) {
-                const uint8_t* t = p + o + 9;
-                const uint64_t pts = (static_cast<uint64_t>(t[0] & 0x0E) << 29) | (static_cast<uint64_t>(t[1]) << 22) |
-                                     (static_cast<uint64_t>(t[2] & 0xFE) << 14) | (static_cast<uint64_t>(t[3]) << 7) |
-                                     (static_cast<uint64_t>(t[4]) >> 1);
-                if (!haveLast_ || pts - lastPts_ >= KLV_EVERY || pts < lastPts_) {
-                    addKlv(pts, out);
-                    haveLast_ = true;
-                    lastPts_ = pts;
-                }
+            const uint8_t* pts = nullptr;
+            if (stamp_) {   // wait for a picture that says its time
+                const size_t o = payload(p);
+                if (o + 14 <= TS && p[o] == 0 && p[o + 1] == 0 && p[o + 2] == 1 && (p[o + 7] & 0x80)) pts = p + o + 9;
+            }
+            if (!stamp_ || pts) {
+                addKlv(pts, out);
+                klv_.clear();
             }
         }
         out.insert(out.end(), p, p + TS);
@@ -177,7 +171,7 @@ using sock_t = int;
 const sock_t BAD = -1;
 void closeSock(sock_t s) { ::close(s); }
 #endif
-// Metadata this old is not repeated: the jet has gone or the game has stopped.
+// Metadata this old is not sent: the pictures have stopped since it was sampled.
 constexpr auto STALE = std::chrono::seconds(3);
 }  // namespace
 
@@ -187,11 +181,13 @@ struct Relay {
     std::atomic<bool> running{ true };
     std::mutex mx;
     std::string packet;
+    bool fresh = false;   // not handed to the injector yet
     std::chrono::steady_clock::time_point at{};
+    bool forFfmpeg = false;   // a second ffmpeg on this PC takes the stream on
     std::thread th;
 
     void run() {
-        Injector inj;
+        Injector inj(forFfmpeg);
         std::vector<uint8_t> buf(65536);
         while (running) {
             fd_set fds;
@@ -203,7 +199,9 @@ struct Relay {
             if (got <= 0) continue;
             {
                 std::lock_guard<std::mutex> lk(mx);
-                inj.set(std::chrono::steady_clock::now() - at < STALE ? packet : std::string());
+                if (std::chrono::steady_clock::now() - at >= STALE) inj.set(std::string());
+                else if (fresh) inj.set(packet);
+                fresh = false;
             }
             const std::vector<uint8_t> o = inj.process(buf.data(), static_cast<size_t>(got));
             for (size_t off = 0; off < o.size(); off += DATAGRAM) {
@@ -237,7 +235,8 @@ Relay* open(const std::string& host, int& port, int ttl, const std::string& ifac
     WSADATA wd;
     WSAStartup(MAKEWORD(2, 2), &wd);
 #endif
-    if (port == 0) port = freePort();
+    const bool forFfmpeg = port == 0;
+    if (forFfmpeg) port = freePort();
     addrinfo hints{}, *res = nullptr;
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_DGRAM;
@@ -246,6 +245,7 @@ Relay* open(const std::string& host, int& port, int ttl, const std::string& ifac
         return nullptr;
     }
     Relay* r = new Relay;
+    r->forFfmpeg = forFfmpeg;
     std::memcpy(&r->dest, res->ai_addr, sizeof r->dest);
     freeaddrinfo(res);
     r->in = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
@@ -282,6 +282,7 @@ Relay* open(const std::string& host, int& port, int ttl, const std::string& ifac
 void set(Relay* r, const std::string& packet) {
     std::lock_guard<std::mutex> lk(r->mx);
     r->packet = packet;
+    r->fresh = true;
     r->at = std::chrono::steady_clock::now();
 }
 

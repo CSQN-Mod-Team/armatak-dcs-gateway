@@ -16,6 +16,8 @@
 //            a free port on this PC is chosen and returned
 //   klv_set(id, packet)                          -- the metadata to put in
 //   klv_stop(id)
+//   us = utc_us()      -- the PC clock: microseconds since 1970, UTC
+//   bytes = uuid()     -- 16 random bytes as a version 4 UUID, or nil
 //
 // ffmpeg is asked to quit, not killed, because a kill takes its GPU work (the
 // NVENC session and the Desktop Duplication capture) away in the middle: the
@@ -26,6 +28,7 @@
 // the pipe) and stdout/stderr (a pipe into the log file, or NUL): not the gateway's sockets.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <bcrypt.h>
 #include <dxgi.h>
 #include <atomic>
 #include <cstdio>
@@ -443,6 +446,24 @@ int l_klv_stop(lua_State* L) {
     return 1;
 }
 
+// The time of a KLV sample: os.time() only has whole seconds.
+int l_utc_us(lua_State* L) {
+    FILETIME ft;
+    GetSystemTimePreciseAsFileTime(&ft);
+    const ULONGLONG t = (static_cast<ULONGLONG>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
+    lua_pushnumber(L, static_cast<double>((t - 116444736000000000ULL) / 10));   // 100 ns since 1601
+    return 1;
+}
+
+int l_uuid(lua_State* L) {
+    unsigned char b[16];
+    if (BCryptGenRandom(nullptr, b, sizeof b, BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0) { lua_pushnil(L); return 1; }
+    b[6] = static_cast<unsigned char>((b[6] & 0x0F) | 0x40);
+    b[8] = static_cast<unsigned char>((b[8] & 0x3F) | 0x80);
+    lua_pushlstring(L, reinterpret_cast<const char*>(b), sizeof b);
+    return 1;
+}
+
 }  // namespace
 
 // Stops every child (gateway shutdown): those that take keys get
@@ -469,6 +490,7 @@ void proc_open(lua_State* L) {
         {"proc_start", l_proc_start}, {"proc_alive", l_proc_alive}, {"proc_stop", l_proc_stop},
         {"proc_quit", l_proc_quit},
         {"klv_start", l_klv_start}, {"klv_set", l_klv_set}, {"klv_stop", l_klv_stop},
+        {"utc_us", l_utc_us}, {"uuid", l_uuid},
         {"display_outputs", l_display_outputs},
         {nullptr, nullptr}};
     luaL_register(L, "armatak_sadl", fns);

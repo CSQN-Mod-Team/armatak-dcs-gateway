@@ -126,6 +126,17 @@ local function ownShip()
     }
 end
 
+-- The mission's map, for the KLV marking. DCS builds the whole mission on each
+-- call, so it is kept until the next mission.
+local theatre = nil
+local function missionTheatre()
+    if not theatre then
+        local ok, t = pcall(function() return DCS.getCurrentMission().mission.theatre end)
+        if ok then theatre = t end
+    end
+    return theatre
+end
+
 -- ---------------------------------------------------------------- video
 local tgp, tgpWhy
 if cfg.tgp_video.enabled == false then
@@ -144,7 +155,7 @@ else
             return out
         end,
     }
-    tgp = TV.new(cfg.tgp_video, N, N.log, { writedir = WD, installdir = inst ~= '' and inst or nil,
+    tgp = TV.new(cfg.tgp_video, N, N.log, { theatre = missionTheatre, writedir = WD, installdir = inst ~= '' and inst or nil,
                                             outputs = N.display_outputs, player = playerName, fs = fs })
     N.log('video: ready (' .. (tgp.on and 'autostart' or 'start it from the window') .. ')')
 end
@@ -178,7 +189,7 @@ end
 local function sendKlv(now)
     if not tgp:klv_due(now) then return end
     local pos = ownShip()
-    if pos then tgp:klv_update(now, pos, spi, os.time()) end
+    if pos then tgp:klv_update(now, pos, spi) end
 end
 
 -- ---------------------------------------------------------------- window
@@ -283,7 +294,7 @@ local function step(name, fn, now)
 end
 
 function cb.onSimulationStart()
-    spi, nextSpi, nextOut = nil, 0, 0
+    spi, nextSpi, nextOut, theatre = nil, 0, 0, nil
 end
 
 function cb.onSimulationFrame()

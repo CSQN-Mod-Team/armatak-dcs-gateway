@@ -29,6 +29,11 @@ the copy inside a zip you have not checked yet. The release key's fingerprint is
 
 ## Install
 
+The release page has `DCS-Video-Downlink-Setup.cmd`: double-click it and it
+downloads the newest release, checks its signature and installs it, and later
+updates or removes it. It also has a package for Open Mod Manager, the `.ozp`
+file (put it in your channel's `Library` folder). Or by hand:
+
 1. Close DCS and unzip this release.
 2. In that folder, run PowerShell:
    `powershell -ExecutionPolicy Bypass -File .\install.ps1`
