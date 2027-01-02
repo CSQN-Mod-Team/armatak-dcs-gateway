@@ -47,9 +47,11 @@ function M.load(writedir)
         v = tostring(v or default)
         return (v:match('^%a:[\\/]') or v:match('^\\\\')) and v or dir .. v
     end
+    -- only check_name = false turns the name check off: a blank server_name does not
+    local name = tostring(t.server_name or ''):match('^%s*(.-)%s*$')
     local cfg = {
         host = host, port = port,
-        server_name = t.check_name == false and '' or tostring(t.server_name or host),
+        server_name = t.check_name == false and '' or (name ~= '' and name or host),
         ca = file(t.ca, 'truststore.p12'), ca_password = tostring(t.ca_password or 'atakatak'),
         cert = file(t.cert, 'client.p12'),
         send_viewer_login = t.send_viewer_login ~= false,
@@ -57,12 +59,15 @@ function M.load(writedir)
     for _, k in ipairs({ 'cert', 'ca' }) do
         local fh = io.open(cfg[k], 'rb')
         if not fh then
-            return nil, (k == 'cert' and 'your certificate' or 'the server\'s CA file')
-                .. ' is not there: ' .. cfg[k]:sub(#writedir + 1)
+            local shown = cfg[k]:sub(1, #writedir) == writedir and cfg[k]:sub(#writedir + 1) or cfg[k]
+            return nil, (k == 'cert' and 'your certificate' or 'the server\'s CA file') .. ' is not there: ' .. shown
         end
         fh:close()
     end
     local pw = readAll(dir .. 'password.txt')
+    if pw and (pw:sub(1, 2) == '\255\254' or pw:sub(1, 2) == '\254\255') then
+        return nil, 'Config\\ArmaTAK-TAK\\password.txt is saved as UTF-16: save it as UTF-8'
+    end
     cfg.cert_password = pw and (pw:match('^([^\r\n]*)') or '') or 'atakatak'   -- TAK's own default
     return cfg
 end

@@ -102,7 +102,8 @@ What is sent, and who sees it:
   your lease has one. Anyone who sees the jet can open the stream.
   `send_viewer_login = false` keeps the login out of what the TAK Server gets;
   the copy sent on your own network (multicast) still has it. The password for
-  publishing is never sent to the TAK Server.
+  publishing is never sent to the TAK Server: if your video server uses one
+  login for both, the login is left out.
 - The connection is TLS with your certificate, out only. Anyone with
   `client.p12` and its password can connect as you, so keep them on your PC.
   While you stream, Windows holds the certificate's key in your user account;

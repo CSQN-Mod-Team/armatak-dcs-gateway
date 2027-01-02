@@ -423,7 +423,7 @@ bool connection(Session& ss, const Certs& certs, std::string& why) {
 void work(std::shared_ptr<Session> ss) {
     WSADATA wd;
     if (WSAStartup(MAKEWORD(2, 2), &wd) != 0) { ss->set("retrying", "no network"); ss->done = true; return; }
-    {
+    try {
         Certs certs;
         std::string why;
         if (!certs.load(ss->s, why)) {
@@ -432,14 +432,18 @@ void work(std::shared_ptr<Session> ss) {
             ULONGLONG wait = 2000;
             while (!ss->stop) {
                 ss->set("connecting");
-                if (connection(*ss, certs, why)) wait = 2000;
+                const ULONGLONG since = GetTickCount64();
+                // a server that lets us in and at once drops us is not tried every two seconds
+                if (connection(*ss, certs, why) && GetTickCount64() - since >= 30000) wait = 2000;
                 if (ss->stop) break;
                 ss->set("retrying", why);
                 for (ULONGLONG end = GetTickCount64() + wait; !ss->stop && GetTickCount64() < end;) Sleep(kStepMs);
                 wait = (std::min)(wait * 2, static_cast<ULONGLONG>(30000));
             }
         }
-    }                                            // the stored key is deleted here
+    } catch (...) {                              // never take DCS down with us
+        ss->set("off", "internal error");
+    }                                            // the stored key is deleted by then
     WSACleanup();
     ss->done = true;
 }

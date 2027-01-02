@@ -37,11 +37,13 @@ local function loadConfig()
     fh:close()
     if src:sub(1, 3) == '\239\187\191' then src = src:sub(4) end
     local chunk, lerr = loadstring(src, '@' .. path)
-    if not chunk then L(log.ERROR, 'config not loaded: ' .. tostring(lerr)); return end
+    -- Lua's message quotes the line, which may hold a token: only its number is logged
+    local function where(e) return 'line ' .. (tostring(e):match(':(%d+):') or '?') end
+    if not chunk then L(log.ERROR, 'config not loaded: Config\\ArmaTAK-SADL.lua has a mistake at ' .. where(lerr)); return end
     local env = setmetatable({}, { __index = { math = math, string = string, tonumber = tonumber } })
     setfenv(chunk, env)
     local ok, err = pcall(chunk)
-    if not ok then L(log.ERROR, 'config not loaded: ' .. tostring(err)); return end
+    if not ok then L(log.ERROR, 'config not loaded: Config\\ArmaTAK-SADL.lua failed at ' .. where(err)); return end
     if env.enabled == false then cfg.enabled = false end
     for _, k in ipairs({ 'tgp_video', 'cot_output', 'composer' }) do
         if type(env[k]) == 'table' then
@@ -182,8 +184,14 @@ local function publishSecrets()
     local o = tgp.o
     local t = {}
     if type(o.mediamtx) == 'table' then t[#t + 1] = o.mediamtx.publish_pass end
-    local custom = o.advertise_url == nil or o.advertise_url == ''
-    if custom and type(o.url) == 'string' then t[#t + 1] = o.url:match('://[^/@:]*:([^/]*)@') end
+    if type(o.url) == 'string' then
+        -- the login in the publishing address, wherever the link to watch comes from
+        t[#t + 1] = o.url:match('://[^/@:]*:([^/]*)@')
+        -- RTMP publishes with a key that ends its path: with no address of its
+        -- own to watch, that path is what the link would show
+        local path = o.url:gsub('%?.*$', ''):match('^%s*rtmps?://[^/]+/(.*)$')
+        if path and (o.advertise_url == nil or o.advertise_url == '') then t[#t + 1] = path:match('([^/]+)/*%s*$') end
+    end
     return t
 end
 

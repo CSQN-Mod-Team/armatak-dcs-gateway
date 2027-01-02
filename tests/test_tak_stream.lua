@@ -50,6 +50,12 @@ c, why = load_with("tak_server = { host = 'tak.example.com', ca_password = 'hunt
 check('typing mistake: nothing quoted', c == nil and why and not why:find('hunter2', 1, true), why)
 c, why = load_with("tak_server = { host = 'tak.example.com', cert = 'other.p12' }")
 check('missing certificate named', c == nil and why and why:find('other.p12', 1, true), why)
+c, why = load_with("tak_server = { host = 'tak.example.com', cert = [[D:\\keys\\mine.p12]] }")
+check('missing certificate elsewhere named in full', c == nil and why and why:find('D:\\keys\\mine.p12', 1, true), why)
+c = load_with("tak_server = { host = 'tak.example.com', server_name = '  ' }")
+check('a blank server_name keeps the name check', c and c.server_name == 'tak.example.com', c and c.server_name)
+c, why = load_with("tak_server = { host = 'tak.example.com' }", { [DIR .. 'password.txt'] = '\255\254s\0' })
+check('a UTF-16 password file is said to be one', c == nil and why and why:find('UTF-16', 1, true), why)
 
 -- what the server gets
 local function ev(url) return '<event><contact callsign="pub-1"/><__video uid="u" url="' .. url

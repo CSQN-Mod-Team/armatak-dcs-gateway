@@ -150,7 +150,8 @@ if ($Uninstall) {
     # What the gateway saved on its own that can hold a stream password. An
     # install over an old one, or a swap between editions, keeps these.
     foreach ($f in 'Config\ArmaTAK-TGP-address.txt', 'Config\ArmaTAK-TGP-lease.json',
-                   'Logs\ArmaTAK-TGP-ffmpeg.log', 'Logs\ArmaTAK-TGP-ffmpeg-klv.log') {
+                   'Logs\ArmaTAK-TGP-ffmpeg.log', 'Logs\ArmaTAK-TGP-ffmpeg-klv.log',
+                   'Logs\ArmaTAK-TGP-lease-curl.cfg', 'Logs\ArmaTAK-TGP-lease-reply.json', 'Logs\ArmaTAK-TGP-lease-status.txt') {
         $p = Join-Path $SavedGames $f
         if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force; Write-Host "Removed $p" }
     }
@@ -175,7 +176,7 @@ $fullParts = @($composerHook, $hubHook, (Join-Path $mod 'Gateway-Tools.ps1'), (J
                (Join-Path $mod 'Install-Release.ps1'), (Join-Path $mod 'installed-by-omm.txt'))
 if ($video) {
     if (Test-Path (Join-Path $mod 'installed-by-omm.txt')) {
-        throw 'The full gateway here was installed with Open Mod Manager: uninstall it there first.'
+        throw 'Open Mod Manager installed DCS Video Downlink or the full gateway here: uninstall it there first.'
     }
     if (-not $ReplaceGateway -and @($fullParts | Where-Object { Test-Path $_ }).Count) {
         throw 'The full DCS Data Gateway is installed here, and DCS Video Downlink would replace it. Run again with -ReplaceGateway to do that.'

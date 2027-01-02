@@ -8,6 +8,12 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
+- Security: a stream stopped while the video lease was still being asked for
+  could leave your CloudTAK token and the stream passwords in files in `Logs`.
+  They are now removed, and `install.ps1 -Uninstall` removes them too.
+- A mistake in `ArmaTAK-SADL.lua` no longer puts that line, which can hold a
+  token, into DCS Video Downlink's log.
+- A pilot with no name of their own now gets a video lease label of their own.
 - A video lease with a login for watching should now open in ATAK from the jet
   without typing it: the login is in the address ATAK plays, not only in the
   link. Checked with ffmpeg, not yet in ATAK.

@@ -1067,6 +1067,7 @@ function S:stop(reason)
     if self.fwd then self.closing_fwd = self:quit(self.fwd) or self.closing_fwd end
     self:klv_close()
     self.id, self.fwd, self.started = nil, nil, nil
+    if self.lease then self.lease:abandon() end
 end
 
 -- Mission end: stop, and try again (every encoder) in the next mission.
@@ -1106,7 +1107,7 @@ function S:tick(now, unit_type, unit_name)
         self:fresh()
     end
     if not self:wanted(unit_type) then
-        if self.id then self:stop('not wanted') end
+        if self.id then self:stop('not wanted') elseif self.lease then self.lease:abandon() end
         return
     end
     if self.id then

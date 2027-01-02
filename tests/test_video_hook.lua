@@ -33,7 +33,10 @@ package.preload['lfs'] = function()
     return { writedir = function() return root .. '/tests/no_writedir/' end, currentdir = function() return '' end,
              attributes = function() return nil end, dir = function() return function() return nil end end }
 end
-package.preload['log'] = function() return { INFO = 1, ERROR = 2, WARNING = 3, write = function() end } end
+local dcsLog = {}       -- dcs.log
+package.preload['log'] = function()
+    return { INFO = 1, ERROR = 2, WARNING = 3, write = function(...) dcsLog[#dcsLog + 1] = tostring(select('#', ...) > 0 and select(-1, ...)) end }
+end
 
 local native = { out = {}, procs = {}, logs = {}, tak = { starts = 0, stops = 0 } }
 package.preload['armatak_sadl'] = function()
@@ -87,6 +90,7 @@ io.open = function(path, mode)
         return { read = function() return src end, close = function() end }
     end
     if type(path) == 'string' and path:find('ArmaTAK-SADL.lua', 1, true) then
+        if native.sadl then return { read = function() return native.sadl end, close = function() end } end
         local src = "tgp_video = { region = { x = 0, y = 0, w = 600, h = 600 }, monitor = 0, ffmpeg = 'ffmpeg.exe', encoder = 'libx264' }"
         return { read = function() return src end, close = function() end }
     end
@@ -184,6 +188,42 @@ end
 check('the cloudtak file is used', leased)
 check('the token is not logged', not leaked)
 callbacks.onSimulationStop()
+
+-- the same login to publish and to watch, typed into both addresses: the TAK
+-- Server gets the link without it
+native.cloudtak = nil
+native.sadl = "tgp_video = { region = { x = 0, y = 0, w = 600, h = 600 }, monitor = 0, ffmpeg = 'ffmpeg.exe', encoder = 'libx264', "
+    .. "url = 'rtsp://pub:s3cretpub@media.example.com:8554/jet', advertise_url = 'rtsp://pub:s3cretpub@media.example.com:8554/jet' }"
+widgets, hotkeys = {}, {}
+dofile(root .. '/lua/armatak_video_hook.lua')
+callbacks.onSimulationStart()
+run(3)
+hotkeys['Ctrl+Shift+D']()
+run(1)
+local first = #native.tak + 1
+find('START STREAM').click()
+run(4)
+local told, secret = false, false
+for i = first, #native.tak do
+    if native.tak[i]:find('__video', 1, true) then told = true end
+    if native.tak[i]:find('s3cretpub', 1, true) then secret = true end
+end
+check('TAK Server: the video link without the publishing password', told and not secret, #native.tak - first + 1)
+find('STOP STREAM').click()
+run(1)
+callbacks.onSimulationStop()
+
+-- a mistake in the settings file: its line, which may hold a token, is not logged
+native.sadl = "tgp_video = { cloudtak = { token = 'etl.in-the-settings }"
+before = #dcsLog
+widgets, hotkeys = {}, {}
+dofile(root .. '/lua/armatak_video_hook.lua')
+local said, quoted = false, false
+for i = before + 1, #dcsLog do
+    if dcsLog[i]:find('config not loaded', 1, true) then said = true end
+    if dcsLog[i]:find('etl.in-the-settings', 1, true) then quoted = true end
+end
+check('a settings mistake is said without quoting it', said and not quoted)
 
 print(string.format('%d passed, %d failed', passed, failed))
 os.exit(failed == 0 and 0 or 1)
