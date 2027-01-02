@@ -1286,9 +1286,21 @@ end
 -- Should a CoT 9-line event `e` go into this client's jet? -> bool, why
 local function cotForMe(e)
     local unit = playerUnitName()
+    local _, seat = CREW.get()
     local ownCs = (cfg.cot_output and cfg.cot_output.callsign) or missionCallsign() or unit
     local to = LI.addressed_to(e, CO.uid(unit), ownCs)
     if to == 'other' and unit and unit ~= ownCs then to = LI.addressed_to(e, nil, unit) end
+    -- The other seat of a two-seater has a contact of its own (uid .s2, callsign
+    -- plus the seat's name). It is the same jet: the first seat takes those too.
+    if to == 'other' and seat == 1 and unit and unit ~= '' then
+        local t = CREW.video()
+        if TV and TV.SEAT_NAMES[t or ''] then
+            local name = ' ' .. TV.seat_name(t, 2)
+            for _, cs in ipairs({ ownCs, missionCallsign() or unit, unit }) do
+                if LI.addressed_to(e, CO.uid(unit, 2), cs .. name) == 'me' then to = 'me' end
+            end
+        end
+    end
     if to == 'me' then return true, 'addressed to this jet' end
     if to == 'other' then return false, 'addressed to another aircraft' end
     local rule = cfg.cot_unaddressed or 'single_player'

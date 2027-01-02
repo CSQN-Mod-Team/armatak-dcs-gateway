@@ -912,5 +912,64 @@ do
     callbacks.onSimulationStop()
 end
 
+-- Multicrew: the AH-64D's CPG, in slot '<unit>_2', which DCS's unit functions
+-- do not know (they answer '')
+do
+    local wasUnit, wasProp, wasType, wasNet, wasExport = DCS.getPlayerUnit, DCS.getUnitProperty, DCS.getUnitType, net, Export
+    local A = addon.api.cfg
+    local seat = ''     -- '_2': this PC is in the second seat
+    DCS.getPlayerUnit = function() return '16777472' .. seat end
+    DCS.getUnitProperty = function(id, p)
+        if id ~= '16777472' then return '' end
+        return p == DCS.UNIT_CALLSIGN and 'Uzi11' or 'Gunship 1'
+    end
+    DCS.getUnitType = function(id) return id == '16777472' and 'AH-64D_BLK_II' or '' end
+    net = { get_my_player_id = function() return 2 end,
+            get_player_info = function(_, k) if k == 'slot' then return '16777472' .. seat end return 'PilotBob' end }
+    Export = { LoGetSelfData = function()
+                   return { Name = 'AH-64D_BLK_II', LatLongAlt = { Lat = 42, Long = 42, Alt = 1000 }, Heading = 0, UnitName = 'PilotBob' }
+               end,
+               LoGetVectorVelocity = function() return { x = 100, y = 0, z = 0 } end }
+    callbacks.onSimulationStart()
+
+    DCS.isMultiplayer = function() return true end
+    local function nineLine(uid, lat, marti)
+        local d = cot9(uid, lat, marti)
+        d.data = d.data:gsub('<creator ', '<creator uid="ANDROID-GEKKO" ')
+        return d
+    end
+    local function injects(uid, lat, dest)
+        local n = #native.injected
+        native.queue = { nineLine(uid, lat, dest and ('<marti><dest ' .. dest .. '/></marti>')) }
+        frame()
+        return #native.injected - n
+    end
+    -- a 9-line to the second seat's contact: the first seat's gateway takes it
+    seat = ''
+    check('first seat: takes a 9-line to the CPG\'s uid', injects('tgt-cpg-uid', '41.71', 'uid="DCS-Gunship_1.s2"') == 2)
+    check('first seat: takes a 9-line to the CPG\'s callsign', injects('tgt-cpg-cs', '41.72', 'callsign="Uzi 1-1 CPG"') == 2)
+    check('first seat: and to the unit name with the seat', injects('tgt-cpg-unit', '41.73', 'callsign="GUNSHIP1 CPG"') == 2)
+    check('first seat: not another jet\'s CPG, by callsign', injects('tgt-cpg-2', '41.74', 'callsign="Uzi 1-2 CPG"') == 0)
+    check('first seat: not another jet\'s CPG, by uid', injects('tgt-cpg-3', '41.75', 'uid="DCS-Gunship_2.s2"') == 0)
+    A.cot_output.callsign = 'Maverick'      -- set by hand on this PC only
+    check('first seat: its own set callsign with the seat', injects('tgt-cpg-set', '41.76', 'callsign="Maverick CPG"') == 2)
+    check('first seat: and the CPG under the mission callsign still', injects('tgt-cpg-set2', '41.77', 'callsign="Uzi 1-1 CPG"') == 2)
+    A.cot_output.callsign = nil
+    seat = '_2'
+    check('second seat: its own contact as before (the first seat injects)', injects('tgt-s2-own', '41.78', 'callsign="Uzi 1-1 CPG"') == 0)
+    check('second seat: its uid as before', injects('tgt-s2-uid', '41.79', 'uid="DCS-Gunship_1.s2"') == 0)
+    check('second seat: the jet\'s callsign as before', injects('tgt-s2-jet', '41.80', 'callsign="Uzi 1-1"') == 0)
+    callbacks.onSimulationStop()
+
+    -- a single-seat jet has no second contact: nothing changes
+    DCS.getPlayerUnit, DCS.getUnitProperty, DCS.getUnitType, net, Export = wasUnit, wasProp, wasType, wasNet, wasExport
+    callbacks.onSimulationStart()
+    check('A-10C: a .s2 uid is not this jet', injects('tgt-a10-s2', '41.81', 'uid="DCS-Hog_1-1.s2"') == 0)
+    check('A-10C: nor a callsign with a seat', injects('tgt-a10-seat', '41.82', 'callsign="Hog 1-1 SEAT 2"') == 0)
+    check('A-10C: its own callsign as before', injects('tgt-a10-cs', '41.83', 'callsign="Hog 1-1"') == 2)
+    DCS.isMultiplayer = nil
+    callbacks.onSimulationStop()
+end
+
 print(string.format('%d passed, %d failed', passed, failed))
 if failed > 0 then error('tests failed') end
