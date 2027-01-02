@@ -336,7 +336,7 @@ If there is still nothing after 15 minutes, the 9-line never reached the hub. Us
 
 The gateway can stream what your targeting pod display shows, so a JTAC can watch it in ATAK or in TABTAK, ArmaTAK’s tablet. It works by moving that cockpit display onto a hidden second screen and recording it there.
 
-Streaming supports the A-10C II, A-10C, F/A-18C, F-16C, AH-64D and OH-58D. Only the A-10C and A-10C II have been proven in the jet so far.
+Streaming supports the A-10C II, A-10C, F/A-18C, F-16C, AH-64D and OH-58D. Only the A-10C and A-10C II have been proven in the jet so far. Releases after 0.9.1 can also stream without the hidden screen, and from more aircraft; see Stream without the hidden screen.
 
 *Diagram: The pod page goes to a hidden screen, ffmpeg records it, and the video goes to the local network or to a video server. (The video goes to one of the two destinations. The pilot sets it in the TGP VIDEO tab or the settings file, or it comes from the server's hub.)*
 
@@ -440,7 +440,7 @@ With the hub or a token, the TGP VIDEO tab shows GETTING LEASE while it waits, t
 3. Press **Ctrl+Shift+D** and open the TGP VIDEO tab.
 4. Press **START STREAM**. The status changes from OFF to STARTING, then to STREAMING with a running time.
 5. Leave the TGP page on that display. The JTAC sees whatever it shows.
-6. Press **STOP STREAM** when you are done, and before you leave the mission. A stream that is left on starts again by itself, also in your next slot or on another server.
+6. Press **STOP STREAM** when you are done, and before you leave the mission. A stream that is left on starts again by itself in your next slot, also on another server. Up to version 0.9.1 it also goes on from the DCS menus, with whatever is on that part of the screen.
 
 &#91;image: The TGP VIDEO tab before streaming, with START STREAM and OFF, and while streaming, with STOP STREAM and a running time\]
 
@@ -451,6 +451,27 @@ The shortcut changes DCS’s display settings for that session and puts them bac
 ```
 & "$env:USERPROFILE\Saved Games\DCS\Mods\tech\ArmaTAK-SADL\Start-DCS-TGP.cmd" -Restore
 ```
+
+### Stream without the hidden screen
+
+In releases after 0.9.1, the gateway can copy the pod display inside DCS instead of recording a hidden screen. You then need ffmpeg, but no shortcut, display driver or monitor setup. This is experimental, and it is off until you turn it on.
+
+1. Add this line at the end of `Saved Games\DCS\Config\ArmaTAK-SADL.lua`. If you have no such file, see Settings. If the file already has a `tgp_video` line of yours, put `capture = 'ingame'` inside that one instead.
+
+```
+tgp_video = { capture = 'ingame' }
+```
+
+2. Restart DCS with its normal icon, then follow steps 2 to 6 above. When it works, the TGP VIDEO tab says `copied inside DCS`.
+
+Good to know:
+
+- **Aircraft:** it works in the A-10C II, A-10C, F/A-18C and F-16C, and from the front seat of the AH-64D with TADS as the sight. That was checked in DCS 2.9.34, in single player. The OH-58D still needs the hidden screen.
+- **More aircraft:** the F-15E, AV-8B, Ka-50 and Ka-50 III can only stream this way. They have not been checked in DCS yet. The F-15E and AV-8B send the pod’s own picture, without the symbols on your display.
+- **Servers:** it hooks into parts of DCS that are not documented, and nobody has tested whether a server’s integrity check accepts it. If you are not sure, ask the server’s host first, or leave it off.
+- **If it stops working:** the tab says why, and the gateway records the hidden screen instead if you started DCS from the shortcut. A DCS update can cause this, or at worst make DCS crash. Take the setting out then, and go back to the shortcut.
+- **Outside views:** the video holds the last cockpit picture until you are back in the cockpit.
+- **Frame rate:** it cost 3 to 5 % in three parked jets on one PC.
 
 ### Mark the pod’s aim point in ATAK
 
@@ -700,6 +721,7 @@ These go inside `tgp_video = { }`.
 | --- | --- | --- |
 | `enabled` | `true` | Turns the video feature on or off |
 | `autostart` | `false` | Starts streaming without pressing START STREAM |
+| `capture` | `'ddagrab'` | After 0.9.1. `'ingame'` copies the display inside DCS instead of recording the hidden screen; see Stream without the hidden screen |
 | `mux_delay_s` | `0.1` | Keeps the video delay short. Set it to false if a player stutters |
 | `klv` | `false` | Adds the aim point data for ATAK to the video. A choice made with the KLV MARKER button is used instead |
 | `klv_security` | None | After 0.9.1. The security marking in that data. All three parts are needed, for example `{ classification = 'UNCLASSIFIED', classifying_country = 'NATO', object_countries = 'map' }`. `'map'` lists every country the mission’s map shows |
@@ -754,6 +776,8 @@ Start with the pilot’s log, `Saved Games\DCS\Logs\ArmaTAK-SADL.log`. It record
 | --- | --- |
 | TGP VIDEO tab says the display is not set up, or is on your main screen | Close DCS and start it from the DCS - TGP stream shortcut |
 | ON - WAITING | Take a slot in a supported jet |
+| Your aircraft streams only with the capture inside DCS | Turn that on; see Stream without the hidden screen |
+| Capture inside DCS is not working | Press STOP STREAM, then START STREAM. If the line says “until DCS restarts”, restart DCS. If it keeps coming back, see Stream without the hidden screen |
 | TRYING AGAIN | The video server is away or refuses the stream, or your lease has run out. Read the reason on the tab, then check the video address and your connection. Your network must let the video out on UDP port 8890. The gateway keeps trying by itself; to try at once, press STOP STREAM, then START STREAM |
 | FAILED | Read the line on the tab that starts with Problem, put that right and restart DCS. If it says that ffmpeg did not start, run `winget install Gyan.FFmpeg` first. Other usual causes: DCS was not started from the DCS - TGP stream shortcut, or the address in your settings file has a mistake |
 | STREAMING, but the picture is not the pod | Put the TGP page back on the right-hand display |
@@ -789,6 +813,7 @@ Not tested yet, as of 2 January 2027:
 - The setup file, or the Open Mod Manager package from a release page, used by a pilot.
 - The KLV marker in ATAK on a video lease, where ATAK may not show it. WinTAK did, in a test without DCS.
 - After 0.9.1: the pod’s zoom in the map drawing and in the video data, in flight.
+- After 0.9.1: video copied inside DCS on a server, in VR or with a pilot flying, and in the F-15E, AV-8B, Ka-50 and Ka-50 III at all.
 - An update from the HELP tab with a real release, and sending a real bug report.
 - The desktop shortcut that `Start-DCS-TGP.cmd` makes, after an OMM install.
 - Installing the display driver and ffmpeg by pressing Yes when `Start-DCS-TGP.cmd` offers them.
@@ -796,7 +821,7 @@ Not tested yet, as of 2 January 2027:
 - Answers to a JTAC behind a real home router. They worked through a simulated one.
 - The composer between two players on a multiplayer server.
 - The hub with a real DCS server, on the same machine or another one, including whether pilots pair with it when pure scripts are on.
-- Video from any aircraft other than the A-10C and A-10C II. For the OH-58D, the display names and the picture’s shape come from forum posts, not from the module.
+- Video from the hidden screen in any aircraft other than the A-10C and A-10C II. For the OH-58D, the display names and the picture’s shape come from forum posts, not from the module.
 - Two A-10C II 9-lines answered out of order, and a 9-line sent just after a respawn.
 - Pod video through an automatic CloudTAK lease, from the hub or a pilot’s own token.
 - The distance in a helicopter 9-line that starts from a battle position (BP). The gateway reads it as kilometres.
@@ -810,6 +835,7 @@ Problems in older versions:
 
 - **Passwords in a log:** up to version 0.9.0, ffmpeg’s log could hold the stream password when the video server did not answer. Later versions take it out, also from logs already on your PC. Delete any copy of `ArmaTAK-TGP-ffmpeg.log` that you have shared, or change the password.
 - **The jet’s arrow in ATAK:** up to version 0.9.1, it points a few degrees off, because it is measured from the DCS map’s grid. In the Caucasus it was up to about 5 degrees. Positions are right. Later releases measure it from true north, which has not been compared in ATAK yet.
+- **The video after a mission:** up to version 0.9.1, a stream that you leave on goes on from the DCS menus after the mission, with whatever is on that part of the screen, until you quit DCS. Press STOP STREAM before you leave a mission. Later releases stop it for you.
 
 Limits of DCS itself:
 
