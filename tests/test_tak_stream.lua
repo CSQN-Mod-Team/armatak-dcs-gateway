@@ -59,6 +59,8 @@ check('viewer login goes by default', M.for_server(read, true, { 'pub-pass' }) =
 local bare = M.for_server(read, false, {})
 check('viewer login can be kept out', bare:find('url="rtsp://video.example.com:8554/abc"', 1, true)
     and not bare:find('watch', 1, true), bare)
+bare = M.for_server((read:gsub('address="', 'address="viewer:watch@')), false, {})
+check('and out of the address', bare:find('address="video.example.com"', 1, true) and not bare:find('watch', 1, true), bare)
 local own = ev('rtsp://pilot:s3c&amp;ret@video.example.com/abc')
 local out = M.for_server(own, true, { 's3c&ret' })
 check('publish password never sent', not out:find('s3c', 1, true) and out:find('__video', 1, true), out)

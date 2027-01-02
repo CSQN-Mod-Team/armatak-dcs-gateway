@@ -85,7 +85,7 @@ function M.for_server(xml, send_viewer_login, secrets)
     return (xml:gsub('<__video.-</__video>', function(v)
         leak = holds(v) or v:find('streamid=publish', 1, true) ~= nil
         if leak or not send_viewer_login then
-            v = v:gsub('(url="%a[%w+.-]*://)[^"]*@', '%1')
+            v = v:gsub('(url="%a[%w+.-]*://)[^"]*@', '%1'):gsub('( address=")[^"]*@', '%1')
         end
         if holds(v) or v:find('streamid=publish', 1, true) then return '' end
         return v

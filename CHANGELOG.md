@@ -8,6 +8,8 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
+- A video lease with a login for watching now opens in ATAK from the jet without
+  typing it: the login is in the address ATAK plays, not only in the link.
 - DCS Video Downlink also reads a CloudTAK login from its own file,
   `Config\ArmaTAK-TGP-cloudtak.lua`, so a unit can hand it to pilots without
   changing their settings.

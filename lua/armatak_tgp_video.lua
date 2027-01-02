@@ -450,6 +450,10 @@ end
 function M.video_detail(url, uid, alias)
     local proto, host, port, path = M.parse_url(url)
     if not proto then return '' end
+    -- ATAK plays from the ConnectionEntry, not from url: a login for watching
+    -- has to be in its address too (user:pass@host, as ATAK's own entries are)
+    local login = url:match('^%s*%a[%w+.-]*://([^/?#]*)@')
+    if login then host = login .. '@' .. host end
     return string.format('<__video uid="%s" url="%s"><ConnectionEntry uid="%s" alias="%s" protocol="%s" address="%s" port="%d" path="%s"'
         .. ' roverPort="-1" rtspReliable="%d" ignoreEmbeddedKLV="false" networkTimeout="12000" bufferTime="-1"/></__video>',
         esc(uid), esc(url), esc(uid), esc(alias), esc(proto), esc(host), port or -1, esc(path),
