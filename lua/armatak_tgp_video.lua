@@ -216,6 +216,8 @@ local function copy(t)
 end
 
 -- Defaults overlaid with the user's settings (nested tables key by key).
+-- ingame_user: the pilot's own ingame_displays entries, which the overlaid
+-- table cannot tell from the built-in ones (S:ingame_display).
 function M.options(user)
     local o = copy(M.DEFAULTS)
     for k, v in pairs(user or {}) do
@@ -225,6 +227,8 @@ function M.options(user)
             o[k] = v
         end
     end
+    local mine = (user or {}).ingame_displays
+    o.ingame_user = type(mine) == 'table' and mine or {}
     return o
 end
 
@@ -371,12 +375,29 @@ function M.monitor_viewport(names, writedir, installdir, read)
     return nil, 'monitor setup "' .. setup .. '" does not export ' .. table.concat(type(names) == 'table' and names or { names }, ' or ')
 end
 
+-- The viewports screen capture looks for when nothing is picked.
+local function viewportNames(o, unit_type)
+    local vp = o.viewport or {}
+    return (type(vp) == 'string' and { vp }) or vp[unit_type] or vp.default or { 'RIGHT_MFCD' }
+end
+
+-- Do the pilot's settings look for others than the built-in ones?
+local function ownViewport(o, unit_type)
+    local function list(n) return type(n) == 'table' and table.concat(n, ',') or tostring(n) end
+    return list(viewportNames(o, unit_type)) ~= list(viewportNames(M.DEFAULTS, unit_type))
+end
+
+-- A capture area fixed by the settings (region, aircraft), not 'auto'.
+local function fixedRegion(o, unit_type)
+    local r = (o.aircraft or {})[unit_type] or o.region
+    return r ~= nil and r ~= 'auto'
+end
+
 -- The capture rectangle for an aircraft type. -> { x, y, w, h } | nil, why
 function M.region_for(o, unit_type, dirs, viewports)
     local r = (o.aircraft or {})[unit_type] or o.region
     if r == 'auto' or r == nil then
-        local vp = o.viewport or {}
-        local names = viewports or (type(vp) == 'string' and { vp }) or vp[unit_type] or vp.default or { 'RIGHT_MFCD' }
+        local names = viewports or viewportNames(o, unit_type)
         if not dirs or not dirs.writedir then return nil, 'region auto: no Saved Games path' end
         local why
         r, why = M.monitor_viewport(names, dirs.writedir, dirs.installdir, dirs.read)
@@ -937,6 +958,12 @@ local function choice(unit_type, id)
     for _, c in ipairs(M.CHOICES[unit_type or ''] or {}) do if c.id == id then return c end end
 end
 
+-- Has this aircraft a display that can be copied inside DCS?
+local function copiable(unit_type)
+    for _, c in ipairs(M.CHOICES[unit_type or ''] or {}) do if c.targets then return true end end
+    return false
+end
+
 -- The displays offered in this seat: its own first, then the other seat's (one
 -- person can change seats in the same PC without DCS saying so).
 function S:choices(unit_type, seat)
@@ -949,35 +976,72 @@ function S:choices(unit_type, seat)
     return mine
 end
 
+-- The display this seat streams when nothing is picked (settings aside).
+function S:usual(unit_type, seat)
+    seat = seat or self.seat or 1
+    local first
+    for _, x in ipairs(self:choices(unit_type, seat)) do
+        -- another seat than the first: its own display comes before the default
+        if seat > 1 and x.seat == seat then
+            if x.def then return x end
+            first = first or x
+        elseif x.def and not first then
+            return x
+        end
+    end
+    return first
+end
+
 -- -> the display in use, and whether the pilot picked it (nil: none listed)
 function S:chosen(unit_type, seat)
     seat = seat or self.seat or 1
     local c = choice(unit_type, self.picks[tostring(unit_type) .. '/' .. seat])
     if c then return c, true end
-    local first
-    for _, x in ipairs(self:choices(unit_type, seat)) do
-        -- another seat than the first: its own display comes before the default
-        if seat > 1 and x.seat == seat then
-            if x.def then return x, false end
-            first = first or x
-        elseif x.def and not first then
-            return x, false
-        end
+    return self:usual(unit_type, seat), false
+end
+
+-- With nothing picked, the pilot's own settings may stream something else than
+-- the usual display. Then DISPLAY has a step of its own for them.
+function S:own_step(unit_type)
+    if self.o.capture == 'ingame' then
+        if self.o.ingame_user[unit_type] ~= nil then return true end
+        -- copied inside DCS: a viewport setting changes nothing
+        if copiable(unit_type) and not self.rt_why then return false end
     end
-    return first, false
+    return ownViewport(self.o, unit_type)
+end
+
+-- A fixed capture area shows the same picture whatever is picked: only a
+-- display copied inside DCS can change it.
+function S:display_locked(unit_type)
+    return fixedRegion(self.o, unit_type)
+        and not (self.o.capture == 'ingame' and self.N.rt_open ~= nil and copiable(unit_type))
 end
 
 -- The button of the TGP tab: the next display in the list, remembered for this
--- aircraft and seat. A running stream restarts on it. -> true | false, why
+-- aircraft and seat. Coming round to the usual one forgets the pick; settings
+-- of the pilot's own are a step instead. A running stream restarts.
+-- -> true | false, why
 function S:next_display(unit_type, seat)
     seat = seat or self.seat or 1
     local list = self:choices(unit_type, seat)
-    if #list < 2 then return false, 'this aircraft has one display to pick' end
-    local cur = self:chosen(unit_type, seat)
-    local i = 1
-    for k, c in ipairs(list) do if c == cur then i = k % #list + 1 end end
+    local own = self:own_step(unit_type)
+    if #list + (own and 1 or 0) < 2 then return false, 'this aircraft has one display to pick' end
+    if self:display_locked(unit_type) then return false, 'your settings fix the area captured' end
+    local cur, picked = self:chosen(unit_type, seat)
+    local nxt = list[1]                     -- from the settings' step: the first
+    if picked or not own then
+        for k, c in ipairs(list) do
+            if c == cur then
+                nxt = list[k % #list + 1]
+                if own and k == #list then nxt = nil end    -- after the last: the settings
+            end
+        end
+    end
+    if not own and nxt == self:usual(unit_type, seat) then nxt = nil end
+    local label = nxt and nxt.label or (own and 'from your settings') or self:usual(unit_type, seat).label
     local key = tostring(unit_type) .. '/' .. seat
-    self.picks[key] = list[i].id
+    self.picks[key] = nxt and nxt.id or nil
     self.fov_seek = nil     -- the pod page is looked for afresh
     local d, path = self.dirs or {}, self:display_file()
     local saved = false
@@ -994,20 +1058,41 @@ function S:next_display(unit_type, seat)
         local ok, done = pcall(write, path, table.concat(L, '\n') .. '\n')
         saved = ok and done ~= false
     end
-    self:stop('display ' .. list[i].label)
+    self:stop('display ' .. label)
     self:fresh()
-    self.log('video: display ' .. list[i].label .. ' for ' .. key .. ' (pilot)' .. (saved and '' or ', not saved to disk'))
+    self.log('video: display ' .. label .. ' for ' .. key .. ' (pilot)' .. (saved and '' or ', not saved to disk'))
     return true
 end
 
--- What the capture inside DCS copies: the picked display, else the aircraft's
--- usual one (ingame_displays), else this seat's own.
+-- What the capture inside DCS copies: the display picked; else the pilot's own
+-- ingame_displays entry (false: the screen); else this seat's own display, or
+-- the aircraft's usual one.
 function S:ingame_display(unit_type)
     local c, picked = self:chosen(unit_type)
+    if picked then return c.targets and c or nil end          -- nil: a screen-capture-only choice
+    local own = self.o.ingame_user[unit_type or '']
+    if own ~= nil then return type(own) == 'table' and own or nil end
     local usual = (self.o.ingame_displays or {})[unit_type or '']
-    if c and c.targets and (picked or (self.seat or 1) > 1 or type(usual) ~= 'table') then return c end
-    if picked then return nil end          -- a screen-capture-only choice
+    if c and c.targets and ((self.seat or 1) > 1 or type(usual) ~= 'table') then return c end
     return type(usual) == 'table' and usual or nil
+end
+
+-- Screen capture of a picked display: its viewport, unless the monitor setup
+-- does not export it. Then the usual one, so that the stream still starts.
+-- -> viewports (nil: the usual ones), the display not shown (nil: none)
+function S:screen_viewport(unit_type)
+    local c, picked = self:chosen(unit_type)
+    if not picked then return nil end
+    if M.region_for(self.o, unit_type, self.dirs, c.viewport) then return c.viewport end
+    return nil, c
+end
+
+-- The display a viewport shows, as the tab names it.
+function S:label_of(viewport, unit_type, seat)
+    for _, c in ipairs(self:choices(unit_type, seat)) do
+        if c.viewport[1] == viewport then return c.label end
+    end
+    return tostring(viewport)
 end
 
 -- ---------------------------------------------------------------- in-game capture
@@ -1343,11 +1428,12 @@ function S:klv_update(now, pos, spi, utc)
 end
 
 -- The stream's address for this player. Two crew in one aircraft must not share
--- one: the second seat's {unit} is '<unit>-2', and on the built-in LAN address
--- it takes the next port. -> options | nil, why
+-- one: the second seat's {unit} is '<unit>_s2' ('<unit>-2' could be the name
+-- of another jet), and on the built-in LAN address it takes the next port.
+-- -> options | nil, why
 function S:resolve(unit_name, seat)
     seat = seat or self.seat or 1
-    if seat > 1 and unit_name and unit_name ~= '' then unit_name = unit_name .. '-' .. seat end
+    if seat > 1 and unit_name and unit_name ~= '' then unit_name = unit_name .. '_s' .. seat end
     local ro, why = M.resolve(self.o, { unit = unit_name })
     if ro and seat > 1 and ro.url == M.DEFAULTS.url then
         ro.url = ro.url:gsub(':(%d+)$', function(p) return ':' .. (tonumber(p) + seat - 1) end)
@@ -1421,21 +1507,40 @@ function S:status(now, unit_type, unit_name, seat)
     elseif self.own_address then
         st.address = { from = 'settings', shown = st.url_shown }
     end
-    local c = st.supported and self:chosen(unit_type, seat) or nil
-    if c then st.display = { id = c.id, label = c.label, count = #self:choices(unit_type, seat) } end
+    local ingame = self:ingame_type(unit_type) and not self.rt_why
+    local c, picked
+    if st.supported then c, picked = self:chosen(unit_type, seat) end
+    if c then
+        local own = self:own_step(unit_type)
+        st.display = { id = c.id, label = c.label, count = #self:choices(unit_type, seat) + (own and 1 or 0),
+                       settings = (own and not picked) or nil }     -- on the "my settings" step
+        if not ingame and fixedRegion(self.o, unit_type) then
+            st.display.fixed, st.display.locked = true, self:display_locked(unit_type)
+        elseif not picked then
+            -- what the settings point to is not the usual display: say so instead of naming that
+            if ingame then st.display.own = type(self.o.ingame_user[unit_type]) == 'table' or nil
+            else st.display.own = ownViewport(self.o, unit_type) or nil end
+        end
+    end
     if seat > 1 or (M.SEAT_NAMES[unit_type or ''] and st.supported) then st.seat = M.seat_name(unit_type, seat) end
     st.klv = { on = self.o.klv and true or false }
     if st.klv.on then
         if self.id then st.klv.why = self.klv == nil and self.klv_fail or nil
         else st.klv.why = self:klv_cannot(ro) end
     end
-    if self:ingame_type(unit_type) and not self.rt_why then
+    if ingame then
         st.ingame = true          -- no screen to report on
         return st
     end
     st.ingame_why = self:ingame_type(unit_type) and self.rt_why or nil
     local d = self:display(now, unit_type)
     st.region, st.region_why, st.output, st.hidden = d.region, d.region_why, d.output, d.hidden
+    if d.not_shown and st.display then
+        -- the pick the monitor setup does not export, and what is streamed instead
+        st.display.not_shown = d.not_shown.label
+        st.display.streamed = self:label_of(d.region.name, unit_type, seat)
+        st.display.in_dcs = d.not_shown.targets ~= nil or nil
+    end
     return st
 end
 
@@ -1449,10 +1554,10 @@ function S:display(now, unit_type)
     local d = self.kept_display
     if d and now and d.type == unit_type and now >= d.at and now - d.at < DISPLAY_KEEP_S then return d end
     d = { type = unit_type, at = now }
-    local c, picked = self:chosen(unit_type)
-    local r, rwhy = M.region_for(self.o, unit_type or 'default', self.dirs, picked and c.viewport or nil)
+    local viewports, not_shown = self:screen_viewport(unit_type)
+    local r, rwhy = M.region_for(self.o, unit_type or 'default', self.dirs, viewports)
     if r then
-        d.region = r
+        d.region, d.not_shown = r, not_shown
         local capture = self.o.capture == 'ingame' and (self.o.ingame_fallback or 'ddagrab') or self.o.capture
         if capture == 'ddagrab' or capture == nil then
             local out = M.pick_output(self.dirs and self.dirs.outputs, r.x, r.y, r.w, r.h)
@@ -1598,10 +1703,10 @@ function S:tick(now, unit_type, unit_name, seat)
     if not ro then self.dead = true; self:note('off: ' .. tostring(rwhy)); return end
     ro.ffmpeg = self:ffmpeg()
     ro.keys = self.N.proc_quit ~= nil
-    local c, picked = self:chosen(unit_type)
-    ro.picked_viewport = picked and c.viewport or nil
     ro = self:ingame(now, unit_type, ro)
     if not ro then return end
+    local not_shown
+    if ro.capture ~= 'ingame' then ro.picked_viewport, not_shown = self:screen_viewport(unit_type) end
     ro = self:klv_open(ro)
     local cmd, why = M.command(ro, unit_type, self.encs[self.ei], self.dirs)
     if not cmd then self.dead = true; self:klv_close(); self:note('off for ' .. tostring(unit_type) .. ': ' .. tostring(why)); return end
@@ -1638,6 +1743,10 @@ function S:tick(now, unit_type, unit_name, seat)
     self.id, self.started = id, now
     self.last_why = nil
     self.log('video: streaming ' .. tostring(unit_type) .. ' (pid ' .. tostring(info) .. '): ' .. M.redact(cmd))
+    if not_shown then
+        self.log('video: the monitor setup does not export ' .. not_shown.viewport[1] .. ' (' .. not_shown.label
+            .. ', picked), so the usual display is streamed')
+    end
 end
 
 -- The ffmpeg command as it may be logged: without the publish password

@@ -112,6 +112,13 @@ function M.tgp_lines(st)
     elseif st.ingame_why then
         add('Capture inside DCS is not working (' .. tostring(st.ingame_why) .. '), so the screen is captured.')
     end
+    local d = type(st.display) == 'table' and st.display or nil
+    if d and d.not_shown then
+        add('Your monitor setup does not show the ' .. d.not_shown .. ', so the ' .. d.streamed .. ' is streamed instead'
+            .. (not d.in_dcs and '.'
+                or st.ingame_why and ' until capture inside DCS works.'
+                or ('. To stream the ' .. d.not_shown .. ', capture inside DCS (capture = \'ingame\').')))
+    end
     if st.region then
         local where = st.output and (st.output.name or ('screen ' .. tostring(st.output.idx))) or '?'
         if st.hidden == true then
@@ -132,10 +139,16 @@ function M.tgp_lines(st)
         add(f)
     end
     add('')
-    if type(st.display) == 'table' then
-        add('Keep the ' .. (st.aircraft == 'OH58D' and 'MMS' or 'TGP') .. ' page on the ' .. st.display.label
-            .. ': that display is what ATAK sees.'
-            .. ((st.display.count or 1) > 1 and ' The DISPLAY button picks another; the choice is kept for this aircraft and seat.' or ''))
+    if d then
+        local where, what = 'on the ' .. (d.streamed or d.label), 'display'
+        if d.fixed then where, what = 'inside the fixed capture area in your settings', 'area'
+        elseif d.own then where = 'on the display from your settings' end
+        add('Keep the ' .. (st.aircraft == 'OH58D' and 'MMS' or 'TGP') .. ' page ' .. where .. ': that ' .. what
+            .. ' is what ATAK sees.'
+            .. (d.locked and ' DISPLAY cannot change it.'
+                or (d.count or 1) <= 1 and ''
+                or d.fixed and ' The DISPLAY button tries another display inside DCS.'
+                or ' The DISPLAY button picks another; the choice is kept for this aircraft and seat.'))
     else
         add('Keep the TGP page on the right MFCD / DDI / MFD (AH-64D: the CPG TEDAC; OH-58D: the MMS on the right MFD): that display is what ATAK sees.')
     end
@@ -593,9 +606,12 @@ function M.create(handlers, opts)
         ui.tgpSave:setEnabled(live)
         ui.tgpKlv:setEnabled(live)
         local d = live and type(st.display) == 'table' and st.display or nil
-        ui.tgpDisplay:setEnabled(d ~= nil and (d.count or 1) > 1)
-        ui.tgpDisplay:setText('DISPLAY: ' .. (d and d.label or '-') .. (live and st.seat and ('   (your seat: ' .. st.seat .. ')') or '')
-            .. (d and (d.count or 1) > 1 and '   - press to change' or ''))
+        local can = d ~= nil and (d.count or 1) > 1 and not d.locked
+        ui.tgpDisplay:setEnabled(can)
+        ui.tgpDisplay:setText('DISPLAY: '
+            .. (d and (d.fixed and 'fixed area (settings)' or d.settings and 'your settings' or d.label) or '-')
+            .. (live and st.seat and ('   (your seat: ' .. st.seat .. ')') or '')
+            .. (can and '   - press to change' or ''))
         ui.tgpKlv:setText('KLV MARKER: ' .. (live and type(st.klv) == 'table' and st.klv.on and 'ON' or 'OFF'))
         ui.tgpClear:setEnabled(live and type(st.address) == 'table' and st.address.from == 'window')
         ui.tgpState:setText(state)

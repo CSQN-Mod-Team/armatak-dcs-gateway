@@ -1038,14 +1038,38 @@ do
 
     s = new({ capture = 'ddagrab', mediamtx = { host = 'map.example.com', path = '{unit}' } })
     s:tick(0, 'A-10C_2', 'Hog11', 2)
-    check('crew: {unit} differs by seat', has(procs_[#procs_], 'publish:Hog11-2'), procs_[#procs_])
+    check('crew: {unit} differs by seat', has(procs_[#procs_], 'publish:Hog11_s2'), procs_[#procs_])
+    -- 'Uzi-1-2' is a DCS unit of its own: the second seat of 'Uzi-1' is not it
+    check('crew: second seat {unit} is no other unit', s:resolve('Uzi-1', 2).url ~= s:resolve('Uzi-1-2', 1).url,
+        s:resolve('Uzi-1', 2).url)
+
+    -- the pilot's own ingame_displays entry stands in either seat until they
+    -- pick; false keeps screen capture
+    files.display = nil
+    local function starts(user, unit, seat)
+        local n = #opened
+        local x = new(user)
+        x:tick(0, unit, 'U1', seat)
+        return x, #opened > n and last()[1] or 'screen'
+    end
+    local x0, got = starts({ ingame_displays = { ['F-16C_50'] = false } }, 'F-16C_50')
+    check('settings false: screen capture', got == 'screen' and has(procs_[#procs_], 'ddagrab'), got)
+    x0:next_display('F-16C_50'); x0:tick(1, 'F-16C_50', 'U1')
+    check('settings false: DISPLAY still picks', has(last()[1], 'MFD_LCD_F16_LEFT'), last()[1])
+    files.display = nil
+    local _, got2 = starts({ ingame_displays = { ['AH-64D_BLK_II'] = { targets = 'MY_CPG' } } }, 'AH-64D_BLK_II', 2)
+    check('settings entry: second seat', got2 == 'MY_CPG', got2)
+    local _, got3 = starts({ ingame_displays = { ['AH-64D_BLK_II'] = false } }, 'AH-64D_BLK_II', 2)
+    check('settings false: second seat', got3 == 'screen', got3)
 
     -- screen capture: the picked display's viewport
     files.display = 'A-10C_2/1=left\n'
     s = new({ capture = 'ddagrab' })
+    local both = s.dirs.read
+    s.dirs.read = function(p) return files5[p] or both(p) end      -- a setup that exports LEFT_MFCD too
     st = s:status(0, 'A-10C_2', 'Hog11')
-    check('display: screen capture looks for its viewport', (st.region and st.region.name == 'LEFT_MFCD')
-        or has(st.region_why, 'LEFT_MFCD'), st.region_why or st.region.name)
+    check('display: screen capture looks for its viewport', st.region and st.region.name == 'LEFT_MFCD',
+        st.region_why or st.region.name)
 
     local CO = require('armatak_cot_out')
     local pos = { unit = 'Ap1', callsign = 'Hammer', lat = 1, lon = 2, seat = 2, seat_name = 'CPG' }
@@ -1054,6 +1078,188 @@ do
     pos.seat = 1
     xml = CO.ppli(pos, 0, {})
     check('crew: first seat unchanged', has(xml, 'uid="DCS-Ap1"') and has(xml, 'callsign="Hammer"'), xml)
+end
+
+-- ---------------------------------------------------------------- what is streamed, what the tab says, DISPLAY
+do
+    local Ut = require('armatak_dl_ui')
+    local procs_, opened, logs_, rt_state, pick = {}, {}, {}, 'ok', nil
+    local N = {
+        proc_start = function(cmd) procs_[#procs_ + 1] = cmd; return #procs_, 100 end,
+        proc_alive = function() return true end, proc_stop = function() end, proc_quit = function() return false end,
+        rt_open = function(names) opened[#opened + 1] = names; return true end,
+        rt_status = function() return rt_state, 'because', 1024, 1024, 1 end, rt_close = function() end,
+    }
+    -- a monitor setup of its own; without one, the shortcut's (RIGHT_MFCD, TEDAC)
+    local function setup(lua) return function(p) if p:find('MonitorSetup', 1, true) then return lua end return read(p) end end
+    local BOTH = setup('LEFT_MFCD = { x = 100, y = 0, width = 400, height = 400 }\n'
+        .. 'RIGHT_MFCD = { x = 1920 + 100, y = 40, width = 801, height = 800 }')
+    local NEITHER = setup('CENTER = {}')
+    local function new(user, reader)
+        user.encoder, user.ffmpeg, user.autostart = 'libx264', 'ffmpeg', true
+        local d = {}
+        for k, v in pairs(dirs) do d[k] = v end
+        d.read = reader or read
+        d.display_file = 'display.txt'
+        d.display_read = function() return pick end
+        d.display_write = function(_, s) pick = s; return true end
+        return TV.new(user, N, function(m) logs_[#logs_ + 1] = m end, d)
+    end
+    local function tab(s, unit, seat)
+        local st = s:status(0, unit, 'U1', seat)
+        return select(3, Ut.tgp_lines(st)), st
+    end
+
+    -- a pick the monitor setup does not export: the usual display is streamed
+    -- instead, and the tab says so
+    pick = 'FA-18C_hornet/1=left\n'
+    local s = new({ capture = 'ddagrab' })
+    s:tick(0, 'FA-18C_hornet', 'U1')
+    check('not shown: the usual display is streamed', s:running() and not s.dead
+        and has(procs_[#procs_], 'offset_x=100:offset_y=40:video_size=800x800'), s.last_why)
+    local body = tab(s, 'FA-18C_hornet')
+    check('not shown: the tab says so', has(body, 'Your monitor setup does not show the LEFT DDI, so the RIGHT DDI is streamed instead.'
+        .. " To stream the LEFT DDI, capture inside DCS (capture = 'ingame')."), body)
+    check('not shown: keep the page on the one streamed', has(body, 'page on the RIGHT DDI:'), body)
+    check('not shown: logged', has(table.concat(logs_, '|'), 'does not export LEFT_MFCD'))
+    check('not shown: the pick stays', pick == 'FA-18C_hornet/1=left\n', pick)
+    -- a setup that exports it: captured, and nothing said
+    s = new({ capture = 'ddagrab' }, BOTH)
+    s:tick(0, 'FA-18C_hornet', 'U1')
+    body = tab(s, 'FA-18C_hornet')
+    check('shown: the pick is captured', has(procs_[#procs_], 'video_size=400x400') and not has(body, 'does not show'), body)
+    -- capture inside DCS failing: the same on the screen
+    rt_state = 'failed'
+    s = new({ capture = 'ingame' })
+    s:tick(0, 'FA-18C_hornet', 'U1')
+    check('not shown, capture inside DCS failed: the usual display', s:running() and has(procs_[#procs_], 'video_size=800x800'), s.last_why)
+    body = tab(s, 'FA-18C_hornet')
+    check('not shown, capture inside DCS failed: the tab says so',
+        has(body, 'does not show the LEFT DDI, so the RIGHT DDI is streamed instead until capture inside DCS works.'), body)
+    rt_state = 'ok'
+    -- a screen-capture-only aircraft: capture inside DCS is no way there
+    pick = 'OH58D/1=left\n'
+    s = new({ capture = 'ingame' })
+    s:tick(0, 'OH58D', 'U1')
+    body = tab(s, 'OH58D')
+    check('not shown, screen only', s:running() and has(body, 'does not show the LEFT MFD, so the RIGHT MFD is streamed instead.')
+        and not has(body, 'inside DCS') and has(body, 'Keep the MMS page on the RIGHT MFD:'), body)
+    -- neither the pick nor the usual one: off, with the reason
+    pick = 'A-10C_2/1=left\n'
+    s = new({ capture = 'ddagrab' }, NEITHER)
+    s:tick(0, 'A-10C_2', 'U1')
+    body = tab(s, 'A-10C_2')
+    check('neither shown: off', not s:running() and s.dead and has(s.last_why, 'does not export RIGHT_MFCD')
+        and not has(body, 'streamed instead'), s.last_why)
+
+    -- nothing picked and the settings say what is streamed: not the usual name
+    pick = nil
+    s = new({ capture = 'ddagrab', viewport = 'LEFT_MFCD' }, BOTH)
+    body = tab(s, 'A-10C_2')
+    check('own viewport: from your settings', has(body, 'page on the display from your settings:') and not has(body, 'RIGHT MFCD:'), body)
+    s = new({ capture = 'ingame', ingame_displays = { ['FA-18C_hornet'] = { targets = 'MINE' } } })
+    body = tab(s, 'FA-18C_hornet')
+    check('own ingame display: from your settings', has(body, 'page on the display from your settings:') and not has(body, 'RIGHT DDI:'), body)
+    s = new({ capture = 'ingame', viewport = 'LEFT_MFCD' })
+    body = tab(s, 'FA-18C_hornet')
+    check('a viewport while captured inside DCS changes nothing', has(body, 'page on the RIGHT DDI:'), body)
+    s = new({ capture = 'ddagrab', viewport = 'RIGHT_MFCD' })
+    body = tab(s, 'A-10C_2')
+    check('a viewport that is the usual one: its name', has(body, 'page on the RIGHT MFCD:'), body)
+
+    -- a fixed area and screen capture: DISPLAY cannot change the picture
+    local FIXED = { x = 0, y = 0, w = 600, h = 600 }
+    for what, user in pairs({ region = { region = FIXED }, aircraft = { aircraft = { ['A-10C_2'] = FIXED } } }) do
+        user.capture, user.monitor = 'ddagrab', 0
+        pick = nil
+        s = new(user)
+        s:tick(0, 'A-10C_2', 'U1')
+        local n = #procs_
+        local done = s:next_display('A-10C_2')
+        check(what .. ' fixed: DISPLAY does not restart or save', done == false and s:running() and #procs_ == n and pick == nil, pick)
+        body = tab(s, 'A-10C_2')
+        check(what .. ' fixed: the tab says so', has(body, 'page inside the fixed capture area in your settings:')
+            and has(body, 'DISPLAY cannot change it') and not has(body, 'RIGHT MFCD'), body)
+    end
+    -- inside DCS the displays can still be picked, but not a screen-only one
+    pick = nil
+    s = new({ capture = 'ingame', region = FIXED, monitor = 0 })
+    s:tick(0, 'A-10C_2', 'U1')
+    check('fixed area, capture inside DCS: DISPLAY picks', s:next_display('A-10C_2') == true and pick == 'A-10C_2/1=left\n', pick)
+    check('fixed area, screen-only aircraft: DISPLAY cannot', s:next_display('OH58D') == false)
+
+    -- the window: the button is off when it can change nothing
+    local function widget(text)
+        local w = { text = text, enabled = true }
+        return setmetatable(w, { __index = function(_, k)
+            if k == 'setText' then return function(x, v) x.text = v end end
+            if k == 'getText' then return function(x) return x.text or '' end end
+            if k == 'setEnabled' then return function(x, v) x.enabled = v end end
+            return function() end
+        end })
+    end
+    for _, k in ipairs({ 'Window', 'Panel', 'Static', 'EditBox', 'Button' }) do
+        package.preload[k] = function() return { new = widget } end
+    end
+    package.preload.Skin = function() return setmetatable({}, { __index = function() return function() return {} end end }) end
+    local ui = Ut.create({ on_hide = function() end }, {})
+    local function button(user, reader)
+        ui.set_tgp(new(user, reader):status(0, 'A-10C_2', 'U1'))
+        return ui.tgpDisplay
+    end
+    pick = nil
+    local b = button({ capture = 'ddagrab', region = FIXED, monitor = 0 })
+    check('window: DISPLAY off for a fixed area', b.enabled == false and b.text == 'DISPLAY: fixed area (settings)', b.text)
+    b = button({ capture = 'ddagrab' })
+    check('window: DISPLAY on otherwise', b.enabled == true and b.text == 'DISPLAY: RIGHT MFCD   - press to change', b.text)
+    b = button({ capture = 'ddagrab', viewport = 'LEFT_MFCD' }, BOTH)
+    check('window: your settings', b.enabled == true and has(b.text, 'DISPLAY: your settings'), b.text)
+    -- false keeps the screen: the usual display on it, but a step of its own in the cycle
+    b = button({ capture = 'ingame', ingame_displays = { ['A-10C_2'] = false } })
+    check('window: the settings step of a false entry', has(b.text, 'DISPLAY: your settings'), b.text)
+    check('settings false: the display is still named',
+        has(ui.tgpBox.text, 'page on the RIGHT MFCD:'), ui.tgpBox.text)
+    -- an entry of the pilot's own for an aircraft with no display to copy
+    pick = nil
+    s = new({ capture = 'ingame', ingame_displays = { OH58D = { targets = 'MY_MMS' } } })
+    local steps = {}
+    for i = 1, 3 do s:next_display('OH58D'); steps[i] = (pick or ''):match('OH58D/1=(%a+)') or '-' end
+    check('cycle: OH58D entry: right, left, the settings', table.concat(steps, ' ') == 'right left -', table.concat(steps, ' '))
+
+    -- back to the usual display: nothing saved, so the settings stay in charge
+    pick = nil
+    s = new({ capture = 'ingame' })
+    s:next_display('FA-18C_hornet'); s:next_display('FA-18C_hornet')
+    check('cycle: another display is saved', pick == 'FA-18C_hornet/1=left\n', pick)
+    s:next_display('FA-18C_hornet')
+    local c, picked = s:chosen('FA-18C_hornet')
+    check('cycle: the usual display removes the saved pick', c.id == 'right' and picked == false and not has(pick, 'FA-18C'), pick)
+
+    -- the pilot's own settings are a step of their own
+    pick = nil
+    s = new({ capture = 'ingame', ingame_displays = { ['F-16C_50'] = { targets = 'MY_TARGET' } } })
+    s:tick(0, 'F-16C_50', 'U1')
+    local _, st = tab(s, 'F-16C_50')
+    check('cycle: starts on the settings', opened[#opened] == 'MY_TARGET' and st.display.count == 3, opened[#opened])
+    local seen = {}
+    for i = 1, 3 do
+        s:next_display('F-16C_50'); s:tick(i, 'F-16C_50', 'U1')
+        seen[i] = opened[#opened]
+    end
+    check('cycle: left, right, then the settings again', has(seen[1], 'F16_LEFT') and has(seen[2], 'F16_RIGHT') and seen[3] == 'MY_TARGET',
+        table.concat(seen, ' '))
+    check('cycle: the settings step saves no pick', not has(pick, 'F-16C'), pick)
+
+    pick = nil
+    s = new({ capture = 'ddagrab', viewport = 'LEFT_MFCD' }, BOTH)
+    local looked = {}
+    for i = 1, 4 do
+        local x = s:status(i * 20, 'A-10C_2', 'U1')
+        looked[i] = tostring(x.region and x.region.name) .. (x.display.own and '*' or '')
+        s:next_display('A-10C_2')
+    end
+    check('cycle: screen capture: the settings, left, right, the settings',
+        table.concat(looked, ' ') == 'LEFT_MFCD* LEFT_MFCD RIGHT_MFCD LEFT_MFCD*', table.concat(looked, ' '))
 end
 
 -- ---------------------------------------------------------------- the pod's zoom on a picked display
