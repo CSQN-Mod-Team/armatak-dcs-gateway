@@ -1273,6 +1273,9 @@ function S:status(now, unit_type, unit_name)
         return st
     end
     st.ingame_why = self:ingame_type(unit_type) and self.rt_why or nil
+    -- A screen to set up is only news for a jet that can stream, and before a
+    -- slot only where the screen is what gets captured.
+    if (unit_type and not st.supported) or (not unit_type and self.o.capture == 'ingame') then return st end
     local d = self:display(now, unit_type)
     st.region, st.region_why, st.output, st.hidden = d.region, d.region_why, d.output, d.hidden
     return st

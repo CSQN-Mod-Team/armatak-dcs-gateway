@@ -1013,6 +1013,15 @@ do
     s:tick(0, 'A-10C_2')
     check('ingame old dll uses the screen', #started == 1 and has(started[1].cmd, 'ddagrab'))
 
+    -- before a slot, or in a jet with no stream, there is no screen to set up
+    s = TV.new({ capture = 'ingame' }, N, function() end, bare)
+    local none, f14 = s:status(0, nil), s:status(0, 'F-14B')
+    check('ingame: no screen report before a slot', none.region == nil and none.region_why == nil, none.region_why)
+    check('no screen report for a jet with no stream', not f14.supported and f14.region_why == nil, f14.region_why)
+    s = TV.new({}, N, function() end, bare)
+    check('screen capture still reports the screen before a slot', s:status(0, nil).region_why ~= nil)
+    check('screen capture: nothing about the screen for a jet with no stream', s:status(1, 'F-14B').region_why == nil)
+
     -- off by default
     opened, started = 0, {}
     s = TV.new({ encoder = 'libx264', ffmpeg = 'ffmpeg', autostart = true }, N, function() end, dirs)

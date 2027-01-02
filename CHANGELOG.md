@@ -38,8 +38,9 @@ release time, rename "Unreleased" to the new version and date.
   did not answer. It is now taken out before the log is written, and out of the
   logs already on your PC when DCS next loads the gateway. Delete any copy of
   that log you have shared, or change the password.
-- `install.ps1 -Uninstall` now removes the saved stream address, the lease and
-  ffmpeg's logs. Installing over an old version keeps them.
+- `install.ps1 -Uninstall` now removes the saved stream address, the lease, the
+  KLV MARKER choice and ffmpeg's logs. Installing over an old version keeps
+  them.
 - TGP VIDEO tab: pressing Enter in the stream address box saves it, and
   START STREAM saves a pasted address first. If that address cannot be used,
   the tab says why and the stream does not start.
@@ -60,6 +61,9 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Video Downlink 1.1.0 - 2027-01-02 (prerelease)
 
+- **Security: the pod stream stops when you leave a mission.** In 1.0.x it
+  started again from the menus and sent whatever was on that part of the screen
+  until DCS closed. With 1.0.x, press STOP STREAM before you leave a mission.
 - **No hidden screen needed** in the A-10C II, A-10C, F/A-18C, F-16C and AH-64D:
   the pod picture is copied from the cockpit display inside DCS (experimental),
   with no virtual screen driver, monitor setup or shortcut. ffmpeg is still
@@ -76,6 +80,9 @@ release time, rename "Unreleased" to the new version and date.
   `DCS SIMULATION`, with no made-up pitch, roll or field of view. A security
   marking (`klv_security`; `object_countries = 'map'` names every country the
   DCS map shows) and MISP time (`klv_misp_time`) can be set.
+- The TGP VIDEO tab says when `Config\ArmaTAK-SADL.lua` has a mistake and when
+  a viewer login was not saved, and no longer asks for the desktop shortcut
+  before you take a slot.
 - The release also carries `DCS-Video-Downlink-Setup.cmd` and an Open Mod
   Manager package (`.ozp`).
 - The live pod zoom listed under Unreleased is in the full gateway only.

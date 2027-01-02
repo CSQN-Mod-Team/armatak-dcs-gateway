@@ -183,6 +183,16 @@ find('START STREAM').click()
 run(3)
 check('START saves first', addr:getText() == '' and (native.procs[#native.procs] or ''):find('publish:def', 1, true),
       native.procs[#native.procs])
+-- a viewer login typed on its own is not saved: the window says so, and keeps it
+local viewer = boxes[2]
+local function shown(text)
+    for _, w in ipairs(widgets) do if type(w.text) == 'string' and w.text:find(text, 1, true) then return w.text end end
+end
+viewer:setText('viewer:secret')
+viewer.key(viewer, 'return')
+check('a viewer login on its own is said not to be saved', shown('Viewer login not saved'))
+check('and it stays in the box', viewer:getText() == 'viewer:secret', viewer:getText())
+viewer:setText('')
 
 -- The stream must stop when the pilot is no longer in the jet, although DCS
 -- still names it: it would send whatever is on the screen in the menus.
@@ -267,6 +277,21 @@ callbacks.onSimulationStart()
 run(5)
 check('no screen area set: captured inside DCS', native.rt == true and (native.procs[1] or ''):find('pipe:0', 1, true),
       native.procs[1])
+
+-- a mistake in the settings file: none of it is used, and the window says so
+callbacks.onSimulationStop()
+settings = "tgp_video = { capture = 'ddagrab' ,, }"
+native.procs, native.rt, callbacks, widgets, hotkeys = {}, nil, nil, {}, {}
+dofile(root .. '/lua/armatak_video_hook.lua')
+callbacks.onSimulationStart()
+run(3)
+hotkeys['Ctrl+Shift+D']()
+run(2)
+local body
+for _, w in ipairs(widgets) do
+    if type(w.text) == 'string' and w.text:find('Aircraft: ', 1, true) then body = w.text end
+end
+check('a mistake in the settings file is shown in the window', body and body:find('ArmaTAK-SADL.lua has a mistake (line 1, ', 1, true), body)
 
 print(string.format('%d passed, %d failed', passed, failed))
 os.exit(failed == 0 and 0 or 1)

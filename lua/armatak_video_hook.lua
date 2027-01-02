@@ -29,6 +29,13 @@ local cfg = {
     composer = { hotkey = 'Ctrl+Shift+D', tgp_hotkey = nil, window_x = 120, window_y = 120, welcome = true },
 }
 
+local cfgError   -- why the settings file was not used, for the window
+local function badConfig(why)
+    L(log.ERROR, 'config not loaded: ' .. tostring(why))
+    local line, what = tostring(why):match(':(%d+): (.*)$')
+    cfgError = line and ('line ' .. line .. ', ' .. what) or tostring(why)
+end
+
 local function loadConfig()
     -- not loadfile: it rejects a UTF-8 byte-order mark (Notepad adds one)
     local path = WD .. 'Config\\ArmaTAK-SADL.lua'
@@ -38,11 +45,11 @@ local function loadConfig()
     fh:close()
     if src:sub(1, 3) == '\239\187\191' then src = src:sub(4) end
     local chunk, lerr = loadstring(src, '@' .. path)
-    if not chunk then L(log.ERROR, 'config not loaded: ' .. tostring(lerr)); return end
+    if not chunk then badConfig(lerr); return end
     local env = setmetatable({}, { __index = { math = math, string = string, tonumber = tonumber } })
     setfenv(chunk, env)
     local ok, err = pcall(chunk)
-    if not ok then L(log.ERROR, 'config not loaded: ' .. tostring(err)); return end
+    if not ok then badConfig(err); return end
     if env.enabled == false then cfg.enabled = false end
     for _, k in ipairs({ 'tgp_video', 'cot_output', 'composer' }) do
         if type(env[k]) == 'table' then
@@ -251,7 +258,9 @@ end
 
 local function status()
     if not tgp then return { enabled = false, why = tgpWhy } end
-    return tgp:status(DCS.getRealTime(), playerUnitType(), playerUnitName())
+    local st = tgp:status(DCS.getRealTime(), playerUnitType(), playerUnitName())
+    st.settings_error = cfgError
+    return st
 end
 
 local function refresh()

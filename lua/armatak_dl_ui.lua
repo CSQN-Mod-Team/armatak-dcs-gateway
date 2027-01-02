@@ -63,6 +63,10 @@ function M.tgp_lines(st)
     elseif st.on then state = 'STARTING'
     else state = 'OFF' end
 
+    if st.settings_error then
+        add('Settings file Config\\ArmaTAK-SADL.lua has a mistake (' .. tostring(st.settings_error)
+            .. '), so none of it is used. Fix it and restart DCS.')
+    end
     if not st.aircraft then
         add('Aircraft: none yet. Take a slot in an ' .. M.TGP_TYPES .. '.')
     elseif st.supported then
@@ -377,7 +381,13 @@ function M.create(handlers, opts)
     end
     -- Saves what is in the address box; an empty box keeps the saved address.
     saveTyped = function()
-        if not (ui.tgpAddr:getText() or ''):find('%S') then return true end
+        if not (ui.tgpAddr:getText() or ''):find('%S') then
+            -- a viewer login is saved with an address, never on its own
+            if (ui.tgpViewer:getText() or ''):find('%S') then
+                ui.tgpAddrNote:setText('Viewer login not saved: paste the address too, then press SAVE ADDRESS.')
+            end
+            return true
+        end
         return saveAddress()
     end
     -- Enter in the address or viewer login box saves too.
