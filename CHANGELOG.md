@@ -8,15 +8,17 @@ release time, rename "Unreleased" to the new version and date.
 
 ## Unreleased
 
-- A video lease with a login for watching now opens in ATAK from the jet without
-  typing it: the login is in the address ATAK plays, not only in the link.
+- A video lease with a login for watching should now open in ATAK from the jet
+  without typing it: the login is in the address ATAK plays, not only in the
+  link. Checked with ffmpeg, not yet in ATAK.
 - DCS Video Downlink also reads a CloudTAK login from its own file,
   `Config\ArmaTAK-TGP-cloudtak.lua`, so a unit can hand it to pilots without
   changing their settings.
 - DCS Video Downlink can send your jet, with its video link, to a TAK Server
-  (TLS with your own certificate), so that everyone on it can tap the jet and
-  watch. Off until you set it up: `Config\ArmaTAK-TAK-server.lua`, see the
-  edition's README.
+  (TLS with your own certificate), so that people in your group on it can tap the
+  jet and watch. Off until you set it up: `Config\ArmaTAK-TAK-server.lua`, see the
+  edition's README. `install.ps1 -Uninstall` removes its files. Not yet tried in
+  DCS, with a real TAK Server or in ATAK.
 - A new setup file for pilots that needs no Open Mod Manager,
   `setup\DCS-Data-Gateway-Pilot-Setup.cmd`: double-click it and it downloads the
   newest release, checks its signature and installs, updates or removes the

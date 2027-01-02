@@ -32,7 +32,9 @@ the copy inside a zip you have not checked yet. The release key's fingerprint is
 The release page has `DCS-Video-Downlink-Setup.cmd`: double-click it and it
 downloads the newest release, checks its signature and installs it, and later
 updates or removes it. It also has a package for Open Mod Manager, the `.ozp`
-file (put it in your channel's `Library` folder). Or by hand:
+file (put it in your channel's `Library` folder; the first time, start
+`Mods\tech\ArmaTAK-SADL\Start-DCS-TGP.cmd`, which makes the desktop shortcut).
+Or by hand:
 
 1. Close DCS and unzip this release.
 2. In that folder, run PowerShell:
@@ -61,15 +63,19 @@ this edition. Leases handed out by a server's hub are not available here.
 
 A CloudTAK login can also sit in its own file, so that the window gets the
 video lease by itself: `Saved Games\DCS\Config\ArmaTAK-TGP-cloudtak.lua` with
-`cloudtak = { url = 'https://map.example.com', token = '...' }`. Whoever has the
+`cloudtak = { url = 'https://map.example.com', token = '...' }`. Add
+`secure = true` in that table for separate publishing and watching logins. An
+address saved in the window (CLEAR removes it), or an address or `cloudtak`
+login in `ArmaTAK-SADL.lua`, is used instead of this file. Whoever has the
 token can act as its CloudTAK account, so use an account without admin rights.
 Every pilot gets a lease of their own, with one account or many.
 
 ## Send your jet to a TAK Server
 
-Everyone connected to your TAK Server can then tap your jet and watch, wherever
-they are. The video itself still comes from your video server (a CloudTAK lease,
-say), so set its address in the window as above.
+People in your group on your TAK Server can then tap your jet and watch, wherever
+they can reach your video server. The video itself comes from that server (a
+CloudTAK lease, say), so set its address in the window, or use the CloudTAK file,
+as above.
 
 1. Ask your server admin for your own client certificate (`.p12`), the
    server's CA file (`truststore.p12`), the server's name and its TLS port.
@@ -77,35 +83,45 @@ say), so set its address in the window as above.
    `Saved Games\DCS\Config\ArmaTAK-TAK-server.lua` and fill in the server.
 3. Put the two files in `Saved Games\DCS\Config\ArmaTAK-TAK\`, named
    `client.p12` and `truststore.p12`. If the certificate's password is not
-   `atakatak`, write it in `password.txt` there.
+   `atakatak`, write it in `password.txt` there. If the password of
+   `truststore.p12` is not `atakatak`, set `ca_password` in the server file. A
+   PEM or DER CA file works too: put it there and set `ca = 'ca.pem'` (its name)
+   in the server file.
 4. Restart DCS and press **START STREAM**. The window says whether the server
    is connected.
 
-Who sees what:
+What is sent, and who sees it:
 
+- While you stream, about once a second: your position, altitude, course, speed,
+  callsign, aircraft type, mission unit name and the video link, and in the
+  A-10C II the pod's line of sight. Nothing is sent while you are not streaming.
 - The TAK Server gives your jet to everyone who shares a group with your
   certificate. For everyone to see it, the admin puts it in the group they are
   all in.
 - The video link goes with the jet, **including the login for watching**, if
   your lease has one. Anyone who sees the jet can open the stream.
-  `send_viewer_login = false` keeps it out. The password for publishing is
-  never sent.
+  `send_viewer_login = false` keeps the login out of what the TAK Server gets;
+  the copy sent on your own network (multicast) still has it. The password for
+  publishing is never sent to the TAK Server.
 - The connection is TLS with your certificate, out only. Anyone with
   `client.p12` and its password can connect as you, so keep them on your PC.
   While you stream, Windows holds the certificate's key in your user account;
-  it is removed again when the stream ends.
+  it is removed again when the stream ends (a DCS crash can leave it there).
 
 ## Updates and removal
 
 This edition has no updater: get a newer zip from the releases page and run
-`install.ps1` again, which keeps your saved stream address. To remove it:
-`.\install.ps1 -Uninstall`, which also removes the saved address, the lease and
-ffmpeg's logs, and the TAK Server file and
-certificate folder. It keeps your settings file `Config\ArmaTAK-SADL.lua`; delete that
-yourself if you wrote a password or token in it.
+`install.ps1` again, which keeps your saved stream address and TAK Server files.
+To remove it: `.\install.ps1 -Uninstall` (or Remove in the setup file). That also
+removes the saved address, the lease, ffmpeg's logs, the TAK Server file, the
+certificate folder (with your certificate) and `ArmaTAK-TGP-cloudtak.lua`. It
+keeps your settings file `Config\ArmaTAK-SADL.lua`; delete that yourself if you
+wrote a password or token in it.
 
-If you installed with Open Mod Manager, uninstalling there leaves
-`ArmaTAK-TAK-server.lua`, the `ArmaTAK-TAK` folder and any
-`ArmaTAK-TGP-cloudtak.lua`: delete them yourself.
+If you installed with Open Mod Manager, uninstalling there leaves these in
+`Config`: `ArmaTAK-TAK-server.lua`, the `ArmaTAK-TAK` folder,
+`ArmaTAK-TGP-cloudtak.lua`, `ArmaTAK-TGP-address.txt` and
+`ArmaTAK-TGP-lease.json` (the last two can hold stream passwords). Delete them
+yourself.
 
 Licence: GPL-3.0, see `LICENSE`.
