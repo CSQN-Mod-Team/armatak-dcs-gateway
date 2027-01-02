@@ -47,6 +47,38 @@ int main() {
     rtpx::under(top, 4, 1, low, 0, 0);
     check("under: no picture changes nothing", top[0] == 50);
 
+    // the tables give what the sum gives, for every value
+    bool same = true;
+    for (uint32_t v = 0; v < 2048; ++v) {
+        uint8_t d[4];
+        const uint32_t word = v | (v << 11) | ((v >> 1) << 22);
+        rtpx::rowToBgr0(reinterpret_cast<const uint8_t*>(&word), d, 1, Fmt::r11g11b10f);
+        same = same && d[2] == rtpx::unit8(rtpx::smallFloat(v, 6)) && d[1] == d[2]
+               && d[0] == rtpx::unit8(rtpx::smallFloat(v >> 1, 5));
+    }
+    for (uint32_t v = 0; v < 65536; ++v) {
+        uint8_t d[4];
+        const uint16_t c[4] = { static_cast<uint16_t>(v), static_cast<uint16_t>(v), static_cast<uint16_t>(v), 0 };
+        rtpx::rowToBgr0(reinterpret_cast<const uint8_t*>(c), d, 1, Fmt::rgba16f);
+        same = same && d[0] == rtpx::unit8(rtpx::half(static_cast<uint16_t>(v))) && d[1] == d[0] && d[2] == d[0];
+    }
+    check("float tables match the sum", same);
+
+    // the frame is made off the render thread, from the pictures as they were read
+    rtpx::Picture symbols, sensor;
+    symbols.w = 2; symbols.h = 2; symbols.fmt = Fmt::rgba8;
+    symbols.px = { 0, 0, 0, 9,  255, 0, 0, 9,  0, 0, 0, 9,  0, 0, 0, 9 };
+    sensor.w = 1; sensor.h = 1; sensor.fmt = Fmt::bgra8;
+    sensor.px = { 40, 50, 60, 9 };
+    std::vector<uint8_t> frame, scratch;
+    rtpx::compose(symbols, sensor, frame, scratch);
+    const std::vector<uint8_t> mixed = { 40, 50, 60, 0,  40, 50, 255, 0,  40, 50, 60, 0,  40, 50, 60, 0 };
+    check("compose: the sensor picture under the symbols", frame == mixed);
+    sensor.w = 0;
+    rtpx::compose(symbols, sensor, frame, scratch);
+    const std::vector<uint8_t> plain = { 0, 0, 0, 0,  0, 0, 255, 0,  0, 0, 0, 0,  0, 0, 0, 0 };
+    check("compose: symbols alone without one", frame == plain);
+
     const uint8_t pic[8] = { 1, 2, 3, 0, 4, 5, 6, 0 };
     auto f = rtpx::bmp(pic, 2, 1);
     check("bmp", f.size() == 62 && f[0] == 'B' && f[1] == 'M' && f[18] == 2 && f[22] == 0xFF && f[54] == 1 && f[61] == 0);

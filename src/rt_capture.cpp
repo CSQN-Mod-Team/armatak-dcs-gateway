@@ -1,12 +1,14 @@
 // In-game capture of a cockpit display picture, for the pod video without a
-// second or hidden screen. PROTOTYPE: used only with tgp_video.capture =
-// 'ingame'; the screen capture stays the default and the fallback.
+// second or hidden screen. Used with tgp_video.capture = 'ingame' (DCS Video
+// Downlink's default); the screen capture is the full gateway's default and the
+// fallback.
 //
 // DCS draws each glass cockpit display into a picture in graphics memory. At
 // every Present (the render thread) this asks DCS's renderer for that picture
 // by name, copies the wanted part to a staging texture and reads it back a few
-// frames later without waiting for the GPU. video_proc.cpp writes the newest
-// frame to ffmpeg's stdin.
+// frames later without waiting for the GPU. Nothing more is done there than
+// copying the rows out: the conversion to the frame ffmpeg takes, and the
+// mixing with a sensor picture, happen on the thread that writes it (latest).
 //
 // It leans on parts of DCS that Eagle Dynamics does not document: three exports
 // of renderer.dll / dx11backend.dll, vtable slot 46 of DX11Renderer and two
@@ -45,6 +47,7 @@
 #include <wrl/client.h>
 #include <atomic>
 #include <cstdio>
+#include <cwchar>
 #include <mutex>
 #include <set>
 #include <string>
@@ -93,10 +96,21 @@ const char* resolve(Engine& e, void*& api) {
     return nullptr;
 }
 
-bool inModule(HMODULE m, const void* a) {
+HMODULE moduleAt(const void* a) {
     HMODULE found = nullptr;
     return GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                              static_cast<LPCWSTR>(a), &found) && found && (!m || found == m);
+                              static_cast<LPCWSTR>(a), &found) ? found : nullptr;
+}
+bool inModule(HMODULE m, const void* a) { return m && moduleAt(a) == m; }
+
+// The object's class is Direct3D 11's own, or a wrapper's that goes by its name.
+bool fromD3d11(const void* object) {
+    const HMODULE m = moduleAt(*static_cast<void* const*>(object));
+    wchar_t path[MAX_PATH];
+    const DWORD n = m ? GetModuleFileNameW(m, path, MAX_PATH) : 0;
+    if (!n || n >= MAX_PATH) return false;
+    const wchar_t* base = wcsrchr(path, L'\\');
+    return _wcsnicmp(base ? base + 1 : path, L"d3d11", 5) == 0;
 }
 
 // ---------------------------------------------------------------- state
@@ -105,6 +119,7 @@ struct Want {
     float crop[4] = { 0, 0, 1, 1 };
     int fps = 25;
     std::string under;              // the sensor picture to put beneath, or empty
+    unsigned open = 0;              // which rt_open this is
 };
 
 std::mutex g_mx;                    // want, state, the latest frame, probe request, seen names
@@ -112,8 +127,8 @@ Want g_want;
 bool g_wanted = false;
 std::string g_state = "off";        // off | waiting | ok | failed
 std::string g_why;                  // of 'failed' and 'waiting'; the name while 'ok'
-std::vector<uint8_t> g_frame;
-unsigned g_w = 0, g_h = 0;
+rtpx::Picture g_top, g_low;         // the newest pictures as read back; g_low 0 x 0: symbols only
+unsigned g_w = 0, g_h = 0, g_opens = 0;
 ULONGLONG g_frameAt = 0;
 uint64_t g_copied = 0;
 std::string g_probeDir;
@@ -157,7 +172,10 @@ struct Render {
     bool lowSet[RING] = {};
     unsigned lw = 0, lh = 0;
     DXGI_FORMAT lfmt = DXGI_FORMAT_UNKNOWN;
-    std::vector<uint8_t> lowWork;
+    unsigned opened = 0;                    // the rt_open the next two belong to
+    bool lowOff = false;                    // the sensor picture could not be read: not tried again
+    std::string lowWhy;                     // why it is left out now, as last logged
+    bool refsChecked = false;               // release() takes off the right count
     int head = 0, count = 0;
     rtpx::Box box{};
     unsigned tw = 0, th = 0;
@@ -165,7 +183,7 @@ struct Render {
     LARGE_INTEGER freq{}, due{}, statsAt{};
     unsigned presents = 0, copies = 0;
     double sumUs = 0, maxUs = 0;
-    std::vector<uint8_t> work;
+    rtpx::Picture rawTop, rawLow;           // the pictures being read back
 };
 // Never destroyed: a Present may come while the process is ending.
 Render& R() { static Render* r = new Render; return *r; }
@@ -187,23 +205,41 @@ void dropRing(Render& r) {
 bool native(HMODULE backend, void* itex, ComPtr<ID3D11Texture2D>& out) {
     if (!itex) return false;
     void** vt = *static_cast<void***>(itex);
-    if (!inModule(backend, vt)) return false;
+    // its own vtable, with the two functions in it that may be called
+    if (!inModule(backend, vt) || !inModule(backend, vt[TEX_INIT_SLOT]) || !inModule(backend, vt[TEX_DELETE_SLOT])) return false;
     void* res = *reinterpret_cast<void**>(static_cast<char*>(itex) + TEX_RESOURCE);
     if (!res) res = reinterpret_cast<void* (*)(void*)>(vt[TEX_INIT_SLOT])(itex);
-    if (!res || !inModule(nullptr, *static_cast<void**>(res))) return false;
+    if (!res || !fromD3d11(res)) return false;
     return SUCCEEDED(static_cast<IUnknown*>(res)->QueryInterface(IID_PPV_ARGS(&out)));
 }
+
+long* refsOf(void* itex) { return reinterpret_cast<long*>(static_cast<char*>(itex) + TEX_REFS); }
 
 // Gives back the reference getRenderTarget took. false: the count is not where
 // it should be, so nothing is touched (one reference is leaked instead).
 bool release(void* itex) {
-    long* refs = reinterpret_cast<long*>(static_cast<char*>(itex) + TEX_REFS);
+    long* refs = refsOf(itex);
     if (*refs < 1 || *refs > 100000) return false;
     if (InterlockedDecrement(refs) == 0) {
         void** vt = *static_cast<void***>(itex);
         reinterpret_cast<void (*)(void*)>(vt[TEX_DELETE_SLOT])(itex);
     }
     return true;
+}
+
+// Once per DCS run: looking a target up again must raise its count by exactly
+// one, or release() is not taking one off the count. Tried three times, as DCS
+// may touch it on another thread; each miss leaves one reference behind.
+bool countsReferences(Render& r, void* api, const char* name, void* first) {
+    for (int i = 0; i < 3; ++i) {
+        const long before = *refsOf(first);
+        EdPtr again{ nullptr };
+        r.eng.get(api, &again, name);
+        if (!again.p) return false;
+        if (again.p != first) return true;   // a new object each time: nothing to compare
+        if (*refsOf(first) == before + 1) return release(again.p);
+    }
+    return false;
 }
 
 // -> the texture of one named render target. nullptr result with why = nullptr:
@@ -214,7 +250,8 @@ const char* target(Render& r, void* api, const char* name, ComPtr<ID3D11Texture2
     r.eng.get(api, &o, name);
     if (!o.p) return nullptr;
     if (!native(r.eng.backend, o.p, out)) return "DCS's texture object is not as expected (DCS version changed?)";
-    if (!release(o.p)) { out.Reset(); return "DCS's texture object is not as expected (reference count)"; }
+    if (!r.refsChecked) r.refsChecked = countsReferences(r, api, name, o.p);
+    if (!r.refsChecked || !release(o.p)) { out.Reset(); return "DCS's texture object is not as expected (reference count)"; }
     return nullptr;
 }
 
@@ -222,6 +259,17 @@ void fail(const std::string& why) {
     setState("failed", why);
     std::lock_guard<std::mutex> lk(g_mx);
     g_wanted = false;
+}
+
+// The rows of a mapped staging texture, without their padding.
+void copyRows(rtpx::Picture& p, const D3D11_MAPPED_SUBRESOURCE& m, unsigned w, unsigned h, DXGI_FORMAT format) {
+    p.w = w;
+    p.h = h;
+    p.fmt = rtpx::fmtOf(static_cast<unsigned>(format));
+    const size_t line = w * rtpx::bytesPerPixel(p.fmt);
+    p.px.resize(line * h);
+    for (unsigned y = 0; y < h; ++y)
+        std::memcpy(p.px.data() + y * line, static_cast<const uint8_t*>(m.pData) + static_cast<size_t>(y) * m.RowPitch, line);
 }
 
 // Reads back the copies the GPU has finished.
@@ -238,23 +286,16 @@ void drain(Render& r) {
             low = SUCCEEDED(lhr);
         }
         if (SUCCEEDED(hr)) {
-            const rtpx::Fmt f = rtpx::fmtOf(static_cast<unsigned>(r.fmt));
-            r.work.resize(static_cast<size_t>(r.box.w) * r.box.h * 4);
-            for (unsigned y = 0; y < r.box.h; ++y)
-                rtpx::rowToBgr0(static_cast<const uint8_t*>(m.pData) + static_cast<size_t>(y) * m.RowPitch,
-                                r.work.data() + static_cast<size_t>(y) * r.box.w * 4, r.box.w, f);
+            copyRows(r.rawTop, m, r.box.w, r.box.h, r.fmt);
             r.ctx->Unmap(r.ring[r.head].Get(), 0);
+            r.rawLow.w = r.rawLow.h = 0;
             if (low) {
-                const rtpx::Fmt lf = rtpx::fmtOf(static_cast<unsigned>(r.lfmt));
-                r.lowWork.resize(static_cast<size_t>(r.lw) * r.lh * 4);
-                for (unsigned y = 0; y < r.lh; ++y)
-                    rtpx::rowToBgr0(static_cast<const uint8_t*>(l.pData) + static_cast<size_t>(y) * l.RowPitch,
-                                    r.lowWork.data() + static_cast<size_t>(y) * r.lw * 4, r.lw, lf);
+                copyRows(r.rawLow, l, r.lw, r.lh, r.lfmt);
                 r.ctx->Unmap(r.low[r.head].Get(), 0);
-                rtpx::under(r.work.data(), r.box.w, r.box.h, r.lowWork.data(), r.lw, r.lh);
             }
             std::lock_guard<std::mutex> lk(g_mx);
-            g_frame.swap(r.work);
+            std::swap(g_top, r.rawTop);   // the buffers go round: no copy, no new memory
+            std::swap(g_low, r.rawLow);
             g_w = r.box.w;
             g_h = r.box.h;
             g_frameAt = GetTickCount64();
@@ -265,7 +306,21 @@ void drain(Render& r) {
     }
 }
 
+// Says once why the sensor picture is not under the symbols (nullptr: it is again).
+void leftOut(Render& r, const std::string& name, const char* why) {
+    const std::string now = why ? why : "";
+    if (now == r.lowWhy) return;
+    r.lowWhy = now;
+    if (why) l16_logf("rt: sensor picture '%s' left out, the symbols go alone: %s", name.c_str(), why);
+    else l16_logf("rt: sensor picture '%s' used again", name.c_str());
+}
+
 void capture(Render& r, const Want& w) {
+    if (w.open != r.opened) {   // a new stream: try the sensor picture afresh
+        r.opened = w.open;
+        r.lowOff = false;
+        r.lowWhy.clear();
+    }
     void* api = nullptr;
     if (const char* why = resolve(r.eng, api)) { fail(why); return; }
     // still the function we know (or our own name watch in front of it)?
@@ -312,19 +367,27 @@ void capture(Render& r, const Want& w) {
         l16_logf("rt: '%s' is %ux%u format %d; copying %ux%u at %u,%u", used.c_str(), d.Width, d.Height,
                  static_cast<int>(d.Format), box.w, box.h, box.x, box.y);
     }
-    // The sensor picture, when this display has one apart from its symbols. None,
-    // or one that cannot be used (the pod is off), leaves the symbols alone.
+    // The sensor picture, when this display has one apart from its symbols. None
+    // (the pod is off), or one that cannot be used, leaves the symbols alone.
     ComPtr<ID3D11Texture2D> low;
     D3D11_TEXTURE2D_DESC ld{};
-    if (!w.under.empty()) {
-        if (const char* why = target(r, api, w.under.c_str(), low)) { fail(why); return; }
-        if (low) {
+    if (!w.under.empty() && !r.lowOff) {
+        if (const char* why = target(r, api, w.under.c_str(), low)) {
+            // not looked up again in this stream: each failed try may leave a reference behind
+            r.lowOff = true;
+            low.Reset();
+            leftOut(r, w.under, why);
+        } else if (low) {
             low->GetDesc(&ld);
             ComPtr<ID3D11Device> owner;
             low->GetDevice(&owner);
             if (rtpx::fmtOf(static_cast<unsigned>(ld.Format)) == rtpx::Fmt::none || ld.SampleDesc.Count > 1
-                || ld.Width < 64 || ld.Height < 64 || ld.Width > 4096 || ld.Height > 4096 || owner.Get() != r.dev.Get())
+                || ld.Width < 64 || ld.Height < 64 || ld.Width > 4096 || ld.Height > 4096 || owner.Get() != r.dev.Get()) {
                 low.Reset();
+                leftOut(r, w.under, "its size or format cannot be used");
+            } else {
+                leftOut(r, w.under, nullptr);
+            }
         }
     }
     if (low && (ld.Width != r.lw || ld.Height != r.lh || ld.Format != r.lfmt)) {
@@ -416,16 +479,15 @@ void present() {
             std::lock_guard<std::mutex> lk(g_mx);
             wanted = g_wanted;
             if (wanted) w = g_want;
+            // cleared here, under the lock, so that an rt_open that comes now is not lost
+            else g_work = false;
             dir.swap(g_probeDir);
             names.swap(g_probeNames);
             if (!dir.empty()) for (const auto& n : g_seen) names.push_back(n);
         }
         if (!dir.empty()) probe(r, dir, names);
         if (wanted) capture(r, w);
-        else {
-            if (r.ctx) dropRing(r);   // idle: hold nothing of DCS's graphics device
-            g_work = false;
-        }
+        else if (r.ctx) dropRing(r);   // idle: hold nothing of DCS's graphics device
     }
     QueryPerformanceCounter(&t1);
     const double us = static_cast<double>(t1.QuadPart - t0.QuadPart) * 1e6 / static_cast<double>(r.freq.QuadPart);
@@ -463,14 +525,18 @@ void faulted() {
 void presentCpp() {
     std::unique_lock<std::mutex> lk(g_renderMx, std::try_to_lock);
     if (!lk.owns_lock()) return;
-    try { present(); }
-    catch (...) { faulted(); }
+    present();
 }
 
 void guarded() {
     if (g_faulted.load() || t_depth > 1) return;
+    // built with /EHa: this catches C++ exceptions too (code e06d7363), and the
+    // destructors run on the way
     __try { presentCpp(); }
-    __except (EXCEPTION_EXECUTE_HANDLER) { faulted(); l16_logf("rt: fault %08lx, capture off", GetExceptionCode()); }
+    __except (EXCEPTION_EXECUTE_HANDLER) {
+        l16_logf("rt: fault %08lx, capture off", GetExceptionCode());
+        faulted();
+    }
 }
 
 HRESULT STDMETHODCALLTYPE hkPresent(IDXGISwapChain* sc, UINT sync, UINT flags) {
@@ -577,6 +643,7 @@ int l_open(lua_State* L) {
     if (const char* why = hookPresent()) return refuse(L, why);
     {
         std::lock_guard<std::mutex> lk(g_mx);
+        w.open = ++g_opens;
         g_want = w;
         g_wanted = true;
         g_state = "waiting";
@@ -657,9 +724,26 @@ bool frameSize(unsigned& w, unsigned& h) {
 }
 
 bool latest(std::vector<uint8_t>& out, unsigned w, unsigned h, unsigned maxAgeMs) {
-    std::lock_guard<std::mutex> lk(g_mx);
-    if (!g_frameAt || g_w != w || g_h != h || GetTickCount64() - g_frameAt > maxAgeMs) return false;
-    out = g_frame;
+    static std::mutex one;                    // one conversion at a time
+    static rtpx::Picture top, low;            // the pictures being converted
+    static std::vector<uint8_t> frame, scratch;
+    static uint64_t made = 0;                 // the copy `frame` was made from
+    std::lock_guard<std::mutex> alone(one);
+    bool fresh = false;
+    {
+        // only a swap under the lock: the render thread is never made to wait
+        std::lock_guard<std::mutex> lk(g_mx);
+        if (!g_frameAt || g_w != w || g_h != h || GetTickCount64() - g_frameAt > maxAgeMs) return false;
+        if (made != g_copied) {
+            made = g_copied;
+            std::swap(top, g_top);
+            std::swap(low, g_low);
+            fresh = true;
+        }
+    }
+    if (fresh) rtpx::compose(top, low, frame, scratch);
+    if (frame.size() != static_cast<size_t>(w) * h * 4) return false;
+    out = frame;
     return true;
 }
 
