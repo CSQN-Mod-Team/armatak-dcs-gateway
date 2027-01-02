@@ -23,7 +23,7 @@ It does nothing else. It writes nothing into your jet, takes no messages from an
 
 ## Aircraft
 
-Viewers see whatever is on the display below, so keep the pod page there while you stream. In the F-16C, another page shows on top of the pod picture, which may then be an old one.
+Viewers see whatever is on the display below, so keep the pod page there while you stream. In the F-16C, any other page shows on top of the pod picture, which may be old. The F-15E and AV-8B send the pod’s own picture. White hot or black hot does not change it.
 
 | Aircraft | Display that is streamed | How the picture is taken | Checked in DCS |
 | --- | --- | --- | --- |
@@ -32,10 +32,11 @@ Viewers see whatever is on the display below, so keep the pod page there while y
 | F/A-18C | Right DDI | Copied inside DCS | Yes, with the Litening pod |
 | F-16C | Right MFD | Copied inside DCS | Yes, with the Litening pod |
 | AH-64D | The TEDAC, from the front (CPG) seat, with TADS as the sight | Copied inside DCS | Yes |
+| F-15E and AV-8B | The pod’s own picture, without symbols | Copied inside DCS | Not yet |
 | Ka-50 and Ka-50 III | Shkval | Copied inside DCS | Not yet |
 | OH-58D | Right MFD, with the mast mounted sight on it | [Hidden screen](#the-hidden-screen) | Not yet |
 
-Version 1.1.0 does not support other aircraft yet, such as the F-14, F-15E, JF-17 and AV-8B.
+Version 1.1.0 does not support other aircraft yet, such as the F-14 and JF-17.
 
 ## Install
 
@@ -57,7 +58,7 @@ If you have the full DCS Data Gateway, the setup file asks before it replaces it
 ## Stream your pod
 
 1. Start DCS as usual and take a slot. In the OH-58D, start with the [hidden screen](#the-hidden-screen) instead.
-2. Put the pod page on the display in the table above.
+2. Put the pod page on the display in the table above. In the F-15E and AV-8B, open it on one of your displays and leave it there.
 3. Press **Ctrl+Shift+D**. The DCS VIDEO DOWNLINK window opens.
 4. Press **START STREAM**. The status changes to STARTING, then to STREAMING with a running time. If it still says STARTING after 15 seconds, the window says why.
 5. Press Ctrl+Shift+D again to close the window. The stream keeps running.
@@ -90,15 +91,15 @@ You need a video server that you and your viewers can both reach. CloudTAK has o
 3. Press **START STREAM**. This also saves the address for later flights. If you are already streaming, press **SAVE ADDRESS** instead. Once the running time passes 10 seconds, the server is taking the video.
 4. Send your viewers the address privately, but never the one with the stream login in it: see **Logins** below. They add it in ATAK’s Video tool.
 
-If the window says `Not saved`, it also says what is wrong with the address. **CLEAR** removes the saved address. The video then goes to the address in your settings file, or to your own network if there is none.
+If the window says `Not saved`, it also says why. **CLEAR** removes the saved address. The video then goes to the address in your settings file, or to your own network if there is none.
 
 - **Logins:** if the lease has logins, fill in both boxes before you press START STREAM, SAVE ADDRESS or Enter. Paste the address that has the stream login in it, and type the viewer login as `user:password` in the Viewer login box. Send your viewers the address with the viewer login in it, like `rtsp://<user>:<password>@<video server>:8554/<lease path>`. Never send them the stream login.
-- **No jet on their map:** only the video goes to the video server. Your jet’s position stays on your own network, unless KLV MARKER is on. Then it is inside the video too, and the button stays on for later flights.
+- **No jet on their map:** only the video goes to the video server. Your jet’s position stays on your own network, unless KLV MARKER is on. Then the video carries it on every flight.
 - **Keep it private:** anyone with the address can watch a lease that has no login. The saved address is plain text in `Saved Games\DCS\Config\ArmaTAK-TGP-address.txt`, with any password in it. Everyone on your own network, or on a VPN you are connected to, also gets the viewers’ address, with the viewer login in it.
 
 ## The hidden screen
 
-The program can also film the display on a second screen that exists only inside Windows. Use this in the OH-58D, and in the other jets when the window says that capture inside DCS is not working. The Ka-50 cannot use it.
+The program can also film the display on a second screen that exists only inside Windows. Use this in the OH-58D, and in the other jets when the window says that capture inside DCS is not working. The Ka-50, F-15E and AV-8B cannot use it.
 
 1. Quit DCS and start it with the **DCS - TGP stream** shortcut on your desktop. If you do not have it, as after an Open Mod Manager install, double-click `Saved Games\DCS\Mods\tech\ArmaTAK-SADL\Start-DCS-TGP.cmd`. That starts DCS the same way and makes the shortcut.
 2. If it offers to install Parsec’s display driver or ffmpeg, press **Yes**. If it asks for `DCS.exe`, choose the one in the `bin-mt` folder of DCS World. If it says that the hidden screen did not come up, press **No**, restart Windows and try again.
@@ -164,7 +165,7 @@ Copying the display inside DCS is new in 1.1.0 and experimental. It was checked 
 
 Not tested yet, as of 2 January 2027:
 
-- Any stream from the OH-58D or Ka-50, and the hidden screen outside the A-10C II.
+- Any stream from the OH-58D, Ka-50, F-15E or AV-8B, and the hidden screen outside the A-10C II.
 - A server’s integrity check, VR, and a real sortie with version 1.1.0.
 - Watching version 1.1.0 in ATAK, and which way the jet’s arrow points there.
 - The setup file or the Open Mod Manager package, used by a pilot.
